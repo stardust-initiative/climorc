@@ -13,7 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from climorc import machines, registry
 from climorc.exceptions import ClimorcError
-from climorc.utils.paths import config_search_path
+from climorc.utils.paths import config_search_path, writable_root
 
 
 def _find_config(name: str) -> Path | None:
@@ -36,7 +36,7 @@ _env_file = _find_config(".env")
 # `.env.local` beside `.env` layers over it (pydantic-settings: later files win). It is
 # where secrets go when `.env` itself is tracked in a config repo -- e.g. an API key
 # for `climorc observe` -- so the shared file stays secret-free.
-_env_local = (_env_file.parent if _env_file else Path.cwd()) / ".env.local"
+_env_local = (_env_file.parent if _env_file else writable_root()) / ".env.local"
 _env_file_cfg = {
     "env_file": (_env_file or ".env", _env_local),
     "env_file_encoding": "utf-8",
@@ -273,10 +273,9 @@ class GCPSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CLIMORC_GCP_", **_env_file_cfg)
 
     prefix: str = _prefix_field()
-    # GCP project for project-scoped admin operations — `image build` and
-    # `deploy-key create`. Empty (the default) falls back to the active `gcloud
-    # config` project at the call site (get_gcp_project_id()); set via
-    # CLIMORC_GCP_PROJECT to pin it rather than rely on gcloud's ambient config.
+    # GCP project every GCP command works in (get_gcp_project_id()). Defaults to
+    # `gcp.project` in clusters.yaml; CLIMORC_GCP_PROJECT overrides it. Empty falls
+    # back to the active `gcloud config` project.
     # NB: cluster deploy/destroy do NOT use this — they take the project from the
     # deployment's terraform.tfvars, the same source `terraform apply` reads.
     project: str = Field(default_factory=lambda: _registry_default("gcp", "project"))

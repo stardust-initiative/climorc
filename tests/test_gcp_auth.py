@@ -146,3 +146,23 @@ def test_adc_check_never_returns_token_material(mocker):
     result = adc_is_valid()
     assert result is True
     assert not isinstance(result, str)
+
+
+def test_project_id_prefers_the_configured_project(mocker):
+    """gcloud's active project may be anything; a configured one must win over it."""
+    from climorc import config
+    from climorc.gcp.auth import get_gcp_project_id
+
+    mocker.patch.object(config.settings.gcp, "project", "configured-project")
+    run = mocker.patch("subprocess.run", return_value=make_subprocess_result(stdout="ambient-project\n"))
+    assert get_gcp_project_id() == "configured-project"
+    run.assert_not_called()
+
+
+def test_project_id_falls_back_to_gcloud(mocker):
+    from climorc import config
+    from climorc.gcp.auth import get_gcp_project_id
+
+    mocker.patch.object(config.settings.gcp, "project", "")
+    mocker.patch("subprocess.run", return_value=make_subprocess_result(stdout="ambient-project\n"))
+    assert get_gcp_project_id() == "ambient-project"

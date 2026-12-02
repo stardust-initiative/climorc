@@ -30,7 +30,7 @@ def gcp_image_build(
 ) -> None:
     """Build the GCP Slurm cluster image with Packer, into the configured image family."""
     check_gcp_authentication()
-    project = settings.gcp.project or get_gcp_project_id()
+    project = get_gcp_project_id()
     bakery = tool_root() / _BAKERY
     build = [
         "packer",

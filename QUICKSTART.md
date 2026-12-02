@@ -137,6 +137,10 @@ climorc gcp deploy-key create --file cesm-deploy-key   # → GCP Secret Manager
 
 ## 4. Configure the repo (one-time, 3 files)
 
+> This guide configures climorc in place, inside the checkout. To keep your
+> configuration out of it instead (`~/.config/climorc`, or a config repo a team
+> shares), run `climorc init` and see [docs/config-repo.md](docs/config-repo.md).
+
 Copy the three global templates and set your prefix. Everything here is
 gitignored — nothing org-specific is ever committed.
 

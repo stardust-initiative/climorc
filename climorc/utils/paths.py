@@ -13,7 +13,8 @@ usable from inside its own checkout:
     The user's configuration — ``.env``, ``clusters.yaml``, ``bucket-sync.yaml``,
     and the Terraform deployment dirs / Ansible inventories those registries
     point at. Anchored on the **invocation context**, so a config directory that
-    is not the climorc checkout is actually found.
+    is not the climorc checkout is actually found, and falling back to the per-user
+    ``~/.config/climorc`` so that no directory (or repo) is needed at all.
 
 In a single-checkout install (clone climorc, run from it) the two resolve to the
 same directory, which is why the distinction was invisible until config moved
@@ -59,9 +60,22 @@ def project_root() -> Path:
 
     1. ``$CLIMORC_HOME`` — explicit, wins outright.
     2. The nearest ancestor of the **current directory** holding any of
-       :data:`CONFIG_MARKERS`.
-    3. :func:`tool_root` — the single-checkout case, where the climorc tree is
+       :data:`CONFIG_MARKERS` — a config repo you are standing in.
+    3. :func:`user_config_dir` (``~/.config/climorc``), when it holds a marker —
+       the per-user home ``climorc init`` creates, so no repo is needed at all.
+    4. :func:`tool_root` — the single-checkout case, where the climorc tree is
        also the config tree.
+    """
+    return located_root() or tool_root()
+
+
+def located_root() -> Path | None:
+    """The config root the user actually has (steps 1-3 of :func:`project_root`).
+
+    ``None`` means there is none: climorc is running on its bundled examples. Code that
+    *writes* config uses this rather than :func:`project_root`, because the fallback
+    there is climorc's own tree -- for an installed climorc that is site-packages, the
+    last place a user's registry should land.
     """
     home = os.environ.get("CLIMORC_HOME")
     if home:
@@ -69,10 +83,22 @@ def project_root() -> Path:
 
     cwd = Path.cwd().resolve()
     for parent in (cwd, *cwd.parents):
-        if any((parent / marker).is_file() for marker in CONFIG_MARKERS):
+        if _has_marker(parent):
             return parent
 
-    return tool_root()
+    user = user_config_dir()
+    if _has_marker(user):
+        return user
+    return None
+
+
+def writable_root() -> Path:
+    """Where climorc writes config it generates: the located root, else the user home."""
+    return located_root() or user_config_dir()
+
+
+def _has_marker(directory: Path) -> bool:
+    return any((directory / marker).is_file() for marker in CONFIG_MARKERS)
 
 
 def user_config_dir() -> Path:

@@ -112,6 +112,7 @@ Nothing to configure. Authenticate, ask the clouds what exists, and work:
 
 ```bash
 climorc gcp login                    # or: aws sso login --profile <profile>
+climorc init                         # creates ~/.config/climorc (found from any directory)
 climorc clusters discover --save     # writes ~/.config/climorc/clusters.yaml
 climorc clusters list
 climorc clusters retired            # historical inventory; never a deploy target
@@ -147,6 +148,13 @@ and resource name. Any derived value can be overridden per cluster, and an entry
 names its own `deployment_dir`/`ansible_inventory` is used exactly as written, so
 hand-maintained roots keep working. Full details, including every variable and where
 it belongs, are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+### Where that file lives
+
+In `~/.config/climorc` (`climorc init` creates it) if it's just you, or in a **config
+repository** if a team shares clusters: the same files plus a `pyproject.toml` that
+pins climorc (`climorc init ./acme-climorc --repo`). See
+[docs/config-repo.md](docs/config-repo.md).
 
 ## CLI Reference
 

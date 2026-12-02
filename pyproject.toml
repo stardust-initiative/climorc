@@ -1,6 +1,6 @@
 [project]
 name = "climorc"
-version = "0.1.0"
+version = "0.1.1"
 description = "CLI tool for managing CESM workloads on cloud HPC infrastructure (AWS ParallelCluster & GCP Cluster Toolkit)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -101,6 +101,8 @@ packages = ["climorc"]
 "bucket-sync/outputs.tf" = "climorc/_assets/bucket-sync/outputs.tf"
 "bucket-sync/providers.tf" = "climorc/_assets/bucket-sync/providers.tf"
 "bucket-sync/backend.tf" = "climorc/_assets/bucket-sync/backend.tf"
+# `climorc init` writes it into a new config root.
+".env.example" = "climorc/_assets/.env.example"
 # `doctor` reads the external-tool version floors from here.
 "pyproject.toml" = "climorc/_assets/pyproject.toml"
 

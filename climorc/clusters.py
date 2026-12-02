@@ -23,7 +23,7 @@ from climorc import config, discovery, machines
 from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
-from climorc.utils.paths import own_tool, project_root, user_config_dir
+from climorc.utils.paths import own_tool, user_config_dir, writable_root
 from climorc.workspace import render_deployment, render_inventory
 
 app = typer.Typer(help="Inspect the cluster registry (list, show, render, discover)")
@@ -176,12 +176,13 @@ def registry_path() -> Path:
     """The registry file `clusters add --write` edits.
 
     The one climorc is actually reading: an explicit CLIMORC_CLUSTERS_FILE, else
-    clusters.yaml at the config root. Never the .example -- that is the tracked
-    fallback a fresh checkout reads, and writing a real cluster into it would put
-    someone's topology in version control by surprise.
+    clusters.yaml at the config root, else the per-user config directory. Never the
+    .example, nor climorc's own tree -- for an installed climorc that is
+    site-packages, and in a checkout it would put someone's topology in version
+    control by surprise.
     """
     override = os.environ.get("CLIMORC_CLUSTERS_FILE")
-    return Path(override) if override else project_root() / "clusters.yaml"
+    return Path(override) if override else writable_root() / "clusters.yaml"
 
 
 @app.command("add")
@@ -261,7 +262,7 @@ def add(
 
 @app.command("discover")
 def discover(
-    save: bool = typer.Option(False, "--save", help="Write to the user config directory"),
+    save: bool = typer.Option(False, "--save", help="Write to your config root (default: ~/.config/climorc)"),
     region: list[str] = typer.Option([], "--region", help="Extra AWS region to search"),
 ) -> None:
     """Build a registry from the clusters that are actually running.
@@ -294,11 +295,12 @@ def discover(
 
     if not save:
         console.print(body.rstrip())
-        console.print("\n[dim]Review, then re-run with --save to write it to the user config directory.[/dim]")
+        console.print(f"\n[dim]Review, then re-run with --save to write it to {writable_root()}.[/dim]")
         return
-    target = user_config_dir() / "clusters.yaml"
+    target = writable_root() / "clusters.yaml"
     if target.exists():
         typer.confirm(f"{target} exists. Overwrite?", abort=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(f"# Discovered by `climorc clusters discover`. Buckets follow the naming convention.\n{body}")
-    console.print(f"[green]Wrote {target}[/green] — climorc now works from any directory.")
+    anywhere = " — climorc now works from any directory." if target.parent == user_config_dir() else ""
+    console.print(f"[green]Wrote {target}[/green]{anywhere}")

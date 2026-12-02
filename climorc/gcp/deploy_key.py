@@ -4,7 +4,6 @@ from pathlib import Path
 
 import typer
 
-from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.gcp.auth import check_gcp_authentication, get_gcp_project_id
 from climorc.utils.console import console
@@ -23,7 +22,7 @@ def gcp_deploy_key_create(
 ) -> None:
     """Store (or update) a deploy key in GCP Secret Manager."""
     check_gcp_authentication()
-    project = settings.gcp.project or get_gcp_project_id()
+    project = get_gcp_project_id()
     try:
         # Create the secret if it doesn't exist yet (ignore "already exists"), then
         # add the key as a new version.

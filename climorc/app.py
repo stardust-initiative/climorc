@@ -22,6 +22,7 @@ from climorc.gcp.deploy_key import app as gcp_deploy_key_app
 from climorc.gcp.images import app as gcp_image_app
 from climorc.gcp.partitions import app as gcp_partitions_app
 from climorc.gcp.ws import app as gcp_ws_app
+from climorc.init import init as init_cmd
 from climorc.observe import app as observe_app
 from climorc.sync import app as sync_app
 
@@ -90,6 +91,7 @@ app.add_typer(aws_app, name="aws")
 app.add_typer(sync_app, name="bucket-sync")
 app.add_typer(cost_app, name="cost")
 app.add_typer(observe_app, name="observe")
+app.command("init")(init_cmd)
 app.command("doctor")(doctor_cmd)
 
 

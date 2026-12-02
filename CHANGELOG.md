@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+### Added
+
+- `climorc init [DIR] [--repo]` — creates a config root: `~/.config/climorc` by
+  default, or a config repository with a `pyproject.toml` that pins climorc.
+  `.env.example` now ships in the wheel so an installed climorc can write it.
+- [docs/config-repo.md](docs/config-repo.md) — keeping configuration in a home folder
+  or a shared config repository; pinning, upgrading, hand-applied Terraform roots.
+
+### Fixed
+
+- GCP commands used gcloud's active project even when climorc was configured with one
+  (`gcp.project` in clusters.yaml or `CLIMORC_GCP_PROJECT`), so `climorc gcp cesm
+  status` could report no instances for a running cluster. The configured project now
+  wins; gcloud's is the fallback.
+- `~/.config/climorc` was searched for config files but not treated as the config
+  root: `doctor` reported its files missing, `cesm-configs/` and relative
+  `deployment_dir`s there were ignored, and `clusters add --write` with no config
+  anywhere wrote into climorc's own install directory. It is now a full config root,
+  and commands that write config never target climorc's tree.
+- `clusters discover --save` writes to the config root in use (a repo you are in),
+  falling back to `~/.config/climorc`.
+- `doctor` checks for the placeholder `myorg` prefix even without a `.env` (the prefix
+  can come from `clusters.yaml`).
+
 ## [0.1.0] - 2026-12-03
 
 First public release. climorc grew out of an internal tool that ran CESM production

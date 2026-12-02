@@ -32,7 +32,7 @@ import typer
 from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
-from climorc.utils.paths import own_tool, project_root, tool_root
+from climorc.utils.paths import config_search_path, own_tool, tool_root
 
 
 # --------------------------------------------------------------------------- #
@@ -359,7 +359,7 @@ def _check_gcp_auth() -> Result:
     try:
         with _quiet():
             check_gcp_authentication()
-            proj = settings.gcp.project or get_gcp_project_id()
+            proj = get_gcp_project_id()
         return Result("GCP auth", "ok", f"project {proj}")
     except Exception:
         return Result("GCP auth", "fail", "not authenticated", "climorc gcp login")
@@ -387,30 +387,38 @@ def _check_gcp_adc() -> Result:
     )
 
 
+def _config_file(name: str) -> Path | None:
+    """The file climorc actually reads for ``name`` -- the same search the CLI uses."""
+    return next((root / name for root in config_search_path() if (root / name).is_file()), None)
+
+
 def _check_config() -> list[Result]:
     out: list[Result] = []
-    env_exists = (project_root() / ".env").is_file()
-    if not env_exists:
-        out.append(Result(".env", "warn", "not found (using built-in defaults)", "cp .env.example .env"))
-    elif settings.aws.prefix == "myorg":
+    env = _config_file(".env")
+    out.append(
+        Result(".env", "ok", str(env))
+        if env
+        else Result(".env", "warn", "not found (using built-in defaults)", "climorc init")
+    )
+    if settings.aws.prefix == "myorg":
         out.append(
             Result(
                 "CLIMORC_PREFIX",
                 "warn",
                 "placeholder 'myorg' — buckets resolve to nonexistent myorg-*",
-                "set CLIMORC_PREFIX in .env",
+                "set `prefix:` in clusters.yaml (or CLIMORC_PREFIX in .env)",
             )
         )
     else:
         out.append(Result("CLIMORC_PREFIX", "ok", settings.aws.prefix))
-    for reg in ("clusters.yaml", "bucket-sync.yaml"):
-        exists = (project_root() / reg).is_file()
+    for reg, needed_for in (("clusters.yaml", "every cluster command"), ("bucket-sync.yaml", "`climorc bucket-sync`")):
+        found = _config_file(reg)
         out.append(
             Result(
                 reg,
-                "ok" if exists else "warn",
-                "present" if exists else f"not found — falling back to {reg}.example",
-                "" if exists else f"cp {reg}.example {reg}",
+                "ok" if found else "warn",
+                str(found) if found else f"not found (needed for {needed_for})",
+                "" if found or reg != "clusters.yaml" else "climorc init, then climorc clusters discover --save",
             )
         )
     return out

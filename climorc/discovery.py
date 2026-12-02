@@ -93,4 +93,5 @@ def add_to_registry(path: Path, cloud: str, alias: str, entry: dict) -> None:
         raise ClimorcError(f"cluster '{alias}' already exists in {path}; remove it first or pick another alias")
     clusters[alias] = entry
     section.setdefault("default_cluster", alias)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(doc, sort_keys=False, width=10_000))

@@ -37,6 +37,9 @@ def hermetic_settings(monkeypatch, tmp_path_factory):
     # the suite then reads them mid-flight: `deploy.sh` failed with "PROJECT_ID is
     # required" exactly that way. Every test renders into its own throwaway dir.
     monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path_factory.mktemp("workspace")))
+    # Same for the per-user config root: an operator's real ~/.config/climorc is part of
+    # the search path, and would answer for every test that expects none.
+    monkeypatch.setenv("CLIMORC_CONFIG_DIR", str(tmp_path_factory.mktemp("user-config")))
 
     # Pin the registry to the tracked example, so the suite does not depend on whether
     # a real `clusters.yaml` happens to exist beside it. Discovery is

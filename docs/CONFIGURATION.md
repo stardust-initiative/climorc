@@ -77,15 +77,24 @@ resolved in this order:
 
 1. **`$CLIMORC_HOME`** — explicit, wins outright.
 2. The nearest ancestor of **the directory you ran `climorc` in** containing any
-   of `clusters.yaml`, `bucket-sync.yaml` or `.env`.
-3. The climorc source tree itself.
+   of `clusters.yaml`, `bucket-sync.yaml` or `.env` — a config repo you are in.
+3. **`~/.config/climorc`** (`$CLIMORC_CONFIG_DIR`; `$XDG_CONFIG_HOME` is honoured),
+   when it holds one of those files — the per-user home `climorc init` creates.
+4. The climorc source tree itself.
+
+Each file is looked up along that path on its own, so a repo holding only a `.env`
+still reads `clusters.yaml` from `~/.config/climorc`. Commands that **write** config
+(`climorc init`, `clusters add --write`, `clusters discover --save`) write into the
+root from 1–3, else into `~/.config/climorc` — never into climorc's own tree.
+[config-repo.md](config-repo.md) covers choosing between a home folder and a repo.
 
 Anchoring on the invocation directory rather than on climorc's install location
 is what lets your configuration live in **its own repository**: keep a config
 repo holding `.env`, the registries and your Terraform deployment dirs, run
 `climorc` from anywhere inside it, and the tool picks it up. (3) keeps the
 single-checkout workflow — clone climorc, configure it in place, run it there —
-working with no setup.
+working with no setup. (4) is a checkout's convenience only: for an installed
+climorc it is site-packages, which is why writes never go there.
 
 One asymmetry is deliberate: when you set `$CLIMORC_HOME`, climorc does **not**
 fall back to the `.example` templates in its own tree. You named a root; if the
@@ -487,18 +496,22 @@ free.
 
 ## Fresh-org checklist
 
-To stand up `climorc` for a new organization, provide:
+To stand up `climorc` for a new organization:
 
-1. **`CLIMORC_PREFIX` / `prefix`** = your org short name — in `.env` and every
-   `terraform.tfvars`.
-2. **`.env`** — `cp .env.example .env`; set your AWS profile / GCP project /
-   service account vars as needed (this is the single home for the admin knobs
-   the CLI injects into ansible/gcluster/packer).
-3. **`clusters.yaml`** and **`bucket-sync.yaml`** — `cp` the `.example`s and edit
-   to your clusters (or keep the defaults to mirror this repo's topology).
-4. **Terraform `terraform.tfvars`** — in each root you deploy; fill account IDs,
-   role ARNs, project IDs, AMI/image IDs, buckets.
-5. **Terraform backend** — your state bucket in `backend.tf` (or `backend.hcl`).
+1. **A config root** — `climorc init --prefix <org> --gcp-project <project>` for
+   `~/.config/climorc`, or `climorc init ./<org>-climorc --repo ...` for a shared
+   config repository ([config-repo.md](config-repo.md)). This writes `.env` (every
+   knob, commented), `.env.local` (secrets, mode 600) and `clusters.yaml` with your
+   `prefix` and project.
+2. **Clusters** — `climorc clusters discover --save` for clusters that already run,
+   or `climorc clusters add <alias> --zone <zone> --write` for new ones.
+3. **`.env`** — set your AWS profile / service-account vars as needed (this is the
+   single home for the admin knobs the CLI injects into ansible/gcluster/packer).
+4. **`bucket-sync.yaml`** — only if you use `climorc bucket-sync`; start from
+   `bucket-sync.yaml.example`.
+5. **Hand-applied Terraform roots** (bucket-sync, cost monitoring, workstations) —
+   copy them into your config repo and add your `terraform.tfvars` and backend
+   ([config-repo.md](config-repo.md#terraform-you-apply-by-hand)).
 6. **Secrets** — store your GitHub deploy key(s) and ClickHouse credentials in the
    cloud secret managers.
 

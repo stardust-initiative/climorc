@@ -113,7 +113,17 @@ def check_gcp_authentication() -> None:
 
 
 def get_gcp_project_id() -> str:
-    """Get the current GCP project ID."""
+    """The GCP project climorc works in.
+
+    The configured project (``CLIMORC_GCP_PROJECT``, else ``gcp.project`` in
+    clusters.yaml) wins; gcloud's active project is only the fallback. Asking gcloud
+    first meant an operator whose gcloud default pointed at some unrelated project got
+    a confident "no instances" for a cluster that was running.
+    """
+    from climorc.config import settings
+
+    if settings.gcp.project:
+        return settings.gcp.project
     try:
         result = subprocess.run(
             ["gcloud", "config", "get-value", "project"], capture_output=True, text=True, check=True
