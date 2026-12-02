@@ -1,0 +1,520 @@
+#!/bin/bash
+# =============================================================================
+# Apply CESM Mods (Cloud-Agnostic)
+# =============================================================================
+# Clones/updates a CESM mods repository per-case and applies mods.
+# Supports both AWS (Secrets Manager) and GCP (Secret Manager).
+#
+# Usage:
+#   apply-cesm-mods                     # Clone the default mods repo's default ref, apply mods
+#   apply-cesm-mods -r <full-git-url>   # Clone a specific mods repo, apply mods
+#   apply-cesm-mods -r <alias>          # Clone a repo named in CESM_MODS_ALIASES
+#   apply-cesm-mods -b feature-branch   # Clone specific branch, apply mods
+#   apply-cesm-mods                     # Re-run: pulls latest and re-applies
+#   apply-cesm-mods -b other-branch     # Switch to branch, pull, apply
+#   apply-cesm-mods -b abc1234          # Checkout specific commit or tag
+#
+# Deploy-key secret precedence (first non-empty wins):
+#   1. -s/--secret, or CESM_MODS_SECRET set by the user  (explicit override)
+#   2. the alias's own "#secret"   (-r <alias>, or a full URL an alias names)
+#   3. CESM_MODS_DEFAULT_SECRET    (cluster default — for the DEFAULT repo only)
+#   4. cesm-github-deploy-key      (built-in fallback)
+# CESM_MODS_GH_ORG, CESM_MODS_REPO, CESM_MODS_DEFAULT_SECRET, CESM_MODS_REF and
+# CESM_MODS_ALIASES are written to /etc/profile.d/cesm-mods.sh by Ansible
+# (cesm-common) from the `cesm_mods:` block of climorc's clusters.yaml.
+# =============================================================================
+
+set -e
+
+# -----------------------------------------------------------------------------
+# Cloud Detection
+# -----------------------------------------------------------------------------
+
+detect_cloud_provider() {
+    if [ -d "/opt/amazon" ]; then
+        echo "aws"
+    elif curl -s --connect-timeout 1 -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/ &>/dev/null 2>&1; then
+        echo "gcp"
+    elif curl -s --connect-timeout 1 http://169.254.169.254/latest/meta-data/ &>/dev/null 2>&1; then
+        echo "aws"
+    else
+        echo "unknown"
+    fi
+}
+
+CLOUD_PROVIDER=$(detect_cloud_provider)
+
+# Both clouds mount shared storage at /shared
+CESM_DATA_ROOT="/shared/cesm"
+CAM_DIR="${CESM_DATA_ROOT}/CESM2.1.5/CESM2.1.5/components/cam"
+# Built-in last-resort deploy key secret name (see precedence above).
+FALLBACK_SECRET="cesm-github-deploy-key"
+
+# Shared CAM-restore helper — the restore step also exposed on its own as
+# `restore-cam` (repo: alongside this script; installed: /usr/local/bin/).
+CAM_RESTORE_LIB="${CAM_RESTORE_LIB:-$(dirname "${BASH_SOURCE[0]:-$0}")/lib_cam_restore.sh}"
+# shellcheck source=lib_cam_restore.sh
+# shellcheck disable=SC1090,SC1091
+. "$CAM_RESTORE_LIB"
+if [ "${CLOUD_PROVIDER}" = "aws" ]; then
+    AWS_REGION="${AWS_REGION:-eu-north-1}"
+fi
+
+# -----------------------------------------------------------------------------
+# Configuration
+# -----------------------------------------------------------------------------
+
+MODS_DIR="./.cesm-mods"
+# GitHub org (base) for the mods repo. Set CESM_MODS_GH_ORG to your org, e.g.
+# git@github.com:your-org. Used to compose the default repo.
+GH_ORG="${CESM_MODS_GH_ORG:-git@github.com:myorg}"
+# Default mods repo (a URL or an alias). Override per run with -r.
+REPO_SPEC="${CESM_MODS_REPO:-${GH_ORG}/cesm-mods.git}"
+DEPLOY_KEY="/tmp/deploy-key-$$"
+
+# Default values. The ref defaults to the cluster's CESM_MODS_REF (clusters.yaml
+# `cesm_mods.ref`), else main; -b always wins.
+BRANCH="${CESM_MODS_REF:-main}"
+REPO_ARG=""
+# Explicit override: a hand-set CESM_MODS_SECRET (or -s) wins for ANY repo.
+SECRET_OVERRIDE="${CESM_MODS_SECRET:-}"
+
+# -----------------------------------------------------------------------------
+# Repo aliases
+# -----------------------------------------------------------------------------
+# CESM_MODS_ALIASES holds entries separated by spaces and/or commas, each
+#   name=url[#secret]
+# e.g. "extra=git@github.com:myorg/extra-mods.git#extra-deploy-key
+#       main=git@github.com:myorg/cesm-mods.git"
+# The name ends at the FIRST "=" and the secret starts after the LAST "#", so
+# the "@" and ":" of an scp-style git URL never confuse the parse. (Secret
+# names in AWS Secrets Manager / GCP Secret Manager cannot contain "#".)
+# An alias without "#secret" uses the default precedence for its URL.
+
+ALIAS_NAMES=()
+ALIAS_URLS=()
+ALIAS_SECRETS=()
+
+parse_aliases() {
+    local entry name rest url secret
+    local -a entries=()
+    # Split on whitespace and commas without glob-expanding the entries.
+    IFS=$' \t\n,' read -r -d '' -a entries <<< "${CESM_MODS_ALIASES:-}" || true
+    for entry in "${entries[@]}"; do
+        [ -n "$entry" ] || continue
+        name="${entry%%=*}"
+        rest="${entry#*=}"
+        if [[ "$entry" != *=* ]] || [ -z "$rest" ] || [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "WARNING: ignoring malformed CESM_MODS_ALIASES entry '$entry' (want name=url[#secret])" >&2
+            continue
+        fi
+        if [[ "$rest" == *"#"* ]]; then
+            url="${rest%#*}"
+            secret="${rest##*#}"
+        else
+            url="$rest"
+            secret=""
+        fi
+        if [ -z "$url" ]; then
+            echo "WARNING: ignoring CESM_MODS_ALIASES entry '$entry' with an empty URL" >&2
+            continue
+        fi
+        ALIAS_NAMES+=("$name")
+        ALIAS_URLS+=("$url")
+        ALIAS_SECRETS+=("$secret")
+    done
+}
+
+# Comparable form of a repo URL: no trailing "/" or ".git".
+normalize_url() {
+    local u="${1%/}"
+    echo "${u%.git}"
+}
+
+# Prints the index of the alias named $1, or returns 1.
+alias_index_by_name() {
+    local i
+    for i in "${!ALIAS_NAMES[@]}"; do
+        if [ "${ALIAS_NAMES[$i]}" = "$1" ]; then
+            echo "$i"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Prints the index of the first alias whose URL matches $1, or returns 1.
+alias_index_by_url() {
+    local i want
+    want="$(normalize_url "$1")"
+    for i in "${!ALIAS_URLS[@]}"; do
+        if [ "$(normalize_url "${ALIAS_URLS[$i]}")" = "$want" ]; then
+            echo "$i"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Something `git clone` can use as a remote: scp-style user@host:path, a URL
+# with a scheme, or an absolute local path. A bare word is never one.
+is_repo_url() {
+    case "$1" in
+        ssh://*|git://*|http://*|https://*|file://*|/*) return 0 ;;
+    esac
+    [[ "$1" =~ ^[^/@:[:space:]]+@[^/:[:space:]]+:[^[:space:]]+$ ]]
+}
+
+list_aliases() {
+    local i
+    if [ "${#ALIAS_NAMES[@]}" -eq 0 ]; then
+        echo "  (none configured — add cesm_mods.aliases to climorc's clusters.yaml, then"
+        echo "   run 'climorc {aws,gcp} cluster configure <cluster>')"
+        return 0
+    fi
+    for i in "${!ALIAS_NAMES[@]}"; do
+        printf '  %-16s %s  (secret: %s)\n' "${ALIAS_NAMES[$i]}" "${ALIAS_URLS[$i]}" \
+            "${ALIAS_SECRETS[$i]:-default precedence}"
+    done
+}
+
+# resolve_repo SPEC — sets RESOLVED_URL, and RESOLVED_SECRET to the matching
+# alias's own secret (may be empty). Returns 1 if SPEC is neither an alias nor
+# a repo URL.
+resolve_repo() {
+    local idx
+    RESOLVED_URL=""
+    RESOLVED_SECRET=""
+    if idx="$(alias_index_by_name "$1")"; then
+        RESOLVED_URL="${ALIAS_URLS[$idx]}"
+        RESOLVED_SECRET="${ALIAS_SECRETS[$idx]}"
+        return 0
+    fi
+    if is_repo_url "$1"; then
+        RESOLVED_URL="$1"
+        # A full URL that an alias names still gets that alias's deploy key.
+        if idx="$(alias_index_by_url "$1")"; then
+            RESOLVED_SECRET="${ALIAS_SECRETS[$idx]}"
+        fi
+        return 0
+    fi
+    return 1
+}
+
+parse_aliases
+
+# -----------------------------------------------------------------------------
+# Parse Arguments
+# -----------------------------------------------------------------------------
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -r|--repo)
+            if [ -z "${2:-}" ]; then
+                echo "ERROR: $1 needs a git URL or an alias" >&2
+                exit 1
+            fi
+            REPO_ARG="$2"
+            shift 2
+            ;;
+        -s|--secret)
+            if [ -z "${2:-}" ]; then
+                echo "ERROR: $1 needs a secret name" >&2
+                exit 1
+            fi
+            SECRET_OVERRIDE="$2"
+            shift 2
+            ;;
+        -b|--branch)
+            BRANCH="$2"
+            shift 2
+            ;;
+        -p|--pull)
+            # Kept for backward compatibility — pull is now the default behavior
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: apply-cesm-mods [-r REPO] [-b REF] [-s SECRET]"
+            echo ""
+            echo "Clone/update CESM mods repository and apply to current case."
+            echo "The repository is cloned to ./.cesm-mods/ in the current directory."
+            echo "Re-running always pulls the latest changes (for branches)."
+            echo ""
+            echo "Options:"
+            echo "  -r, --repo REPO    Full Git URL, or an alias from CESM_MODS_ALIASES"
+            echo "                     (default: \$CESM_MODS_REPO, else \$CESM_MODS_GH_ORG/cesm-mods.git)"
+            echo "  -b, --branch REF   Branch, tag, or commit SHA (default: \$CESM_MODS_REF, else main)"
+            echo "  -s, --secret NAME  Deploy key secret name for this run (overrides all others)"
+            echo "  -h, --help         Show this help message"
+            echo ""
+            echo "Configured aliases (CESM_MODS_ALIASES):"
+            list_aliases
+            echo ""
+            echo "Examples:"
+            echo "  apply-cesm-mods                              # Clone the default mods repo, default ref"
+            echo "  apply-cesm-mods -r git@github.com:org/x.git  # Clone a specific repo"
+            echo "  apply-cesm-mods -r <alias>                   # Clone a configured alias"
+            echo "  apply-cesm-mods -b feature-x                 # Clone feature-x branch"
+            echo "  apply-cesm-mods                              # Re-run: pulls latest, re-applies"
+            echo "  apply-cesm-mods -b abc1234                   # Checkout specific commit"
+            echo "  apply-cesm-mods -b v1.2.0                    # Checkout specific tag"
+            echo ""
+            echo "Environment variables:"
+            echo "  CESM_MODS_GH_ORG          GitHub org base for the default repo (default: git@github.com:myorg)"
+            echo "  CESM_MODS_REPO            Default repo: full Git URL or alias (overridden by -r)"
+            echo "  CESM_MODS_ALIASES         Repo aliases, 'name=url[#secret]', space/comma separated"
+            echo "  CESM_MODS_SECRET          Name of the deploy key secret in AWS Secrets Manager / GCP"
+            echo "                            Secret Manager — an explicit override, used for ANY repo"
+            echo "  CESM_MODS_DEFAULT_SECRET  Cluster default secret, used for the default repo only"
+            echo "  CESM_MODS_REF             Default branch/tag/SHA when -b is not given (default: main)"
+            echo ""
+            echo "Secret precedence: -s / CESM_MODS_SECRET > the alias's #secret >"
+            echo "  CESM_MODS_DEFAULT_SECRET (default repo only) > ${FALLBACK_SECRET}"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            echo "Use -h or --help for usage information"
+            exit 1
+            ;;
+    esac
+done
+
+# -----------------------------------------------------------------------------
+# Verify Environment
+# -----------------------------------------------------------------------------
+# (After argument parsing, so --help works outside a case directory.)
+
+if [ ! -f "./README.case" ]; then
+    echo "ERROR: README.case not found in current directory" >&2
+    echo "This script must be run from within a CESM case directory." >&2
+    echo "" >&2
+    echo "Usage:" >&2
+    echo "  cd ${CESM_DATA_ROOT}/cases/YOUR_CASE" >&2
+    echo "  apply-cesm-mods" >&2
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Resolve repo + deploy key secret
+# -----------------------------------------------------------------------------
+# Runs BEFORE any secret fetch or clone, so a typo never touches ./.cesm-mods.
+
+DEFAULT_REPO_URL=""
+if resolve_repo "$REPO_SPEC"; then
+    DEFAULT_REPO_URL="$RESOLVED_URL"
+elif [ -z "$REPO_ARG" ]; then
+    echo "ERROR: CESM_MODS_REPO='$REPO_SPEC' is neither a git URL nor a configured alias." >&2
+    echo "Configured aliases:" >&2
+    list_aliases >&2
+    exit 1
+fi
+
+if [ -n "$REPO_ARG" ] && ! resolve_repo "$REPO_ARG"; then
+    echo "ERROR: '-r $REPO_ARG' is neither a git URL nor a configured alias." >&2
+    echo "" >&2
+    echo "Pass a full URL (e.g. -r git@github.com:<org>/<repo>.git) or one of the" >&2
+    echo "configured aliases:" >&2
+    list_aliases >&2
+    exit 1
+fi
+REPO_URL="$RESOLVED_URL"
+ALIAS_SECRET="$RESOLVED_SECRET"
+
+if [ -n "$SECRET_OVERRIDE" ]; then
+    SECRET_NAME="$SECRET_OVERRIDE"
+elif [ -n "$ALIAS_SECRET" ]; then
+    SECRET_NAME="$ALIAS_SECRET"
+elif [ -n "${CESM_MODS_DEFAULT_SECRET:-}" ] \
+    && [ "$(normalize_url "$REPO_URL")" = "$(normalize_url "$DEFAULT_REPO_URL")" ]; then
+    SECRET_NAME="$CESM_MODS_DEFAULT_SECRET"
+else
+    SECRET_NAME="$FALLBACK_SECRET"
+fi
+
+echo "Mods repo: $REPO_URL (deploy key secret: $SECRET_NAME)"
+
+# -----------------------------------------------------------------------------
+# Git SSH Setup Functions
+# -----------------------------------------------------------------------------
+
+setup_git_ssh_aws() {
+    echo "Fetching deploy key from AWS Secrets Manager..."
+    aws secretsmanager get-secret-value \
+        --secret-id "$SECRET_NAME" \
+        --region "$AWS_REGION" \
+        --query 'SecretString' \
+        --output text > "$DEPLOY_KEY"
+    chmod 600 "$DEPLOY_KEY"
+    export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o StrictHostKeyChecking=no"
+}
+
+setup_git_ssh_gcp() {
+    echo "Fetching deploy key from GCP Secret Manager..."
+    # Get the project ID from metadata
+    PROJECT_ID=$(curl -s -H "Metadata-Flavor: Google" \
+        http://169.254.169.254/computeMetadata/v1/project/project-id 2>/dev/null || echo "")
+
+    if [ -z "$PROJECT_ID" ]; then
+        echo "ERROR: Could not determine GCP project ID" >&2
+        exit 1
+    fi
+
+    gcloud secrets versions access latest \
+        --secret="$SECRET_NAME" \
+        --project="$PROJECT_ID" > "$DEPLOY_KEY"
+    chmod 600 "$DEPLOY_KEY"
+    export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o StrictHostKeyChecking=no"
+}
+
+setup_git_ssh() {
+    if [ "${CLOUD_PROVIDER}" = "gcp" ]; then
+        setup_git_ssh_gcp
+    else
+        setup_git_ssh_aws
+    fi
+}
+
+# Staging dir for a re-clone when the repo changes (see below).
+NEW_CLONE="${MODS_DIR}.new-$$"
+
+# Cleanup function
+cleanup() {
+    rm -f "$DEPLOY_KEY"
+    rm -rf "$NEW_CLONE"
+}
+trap cleanup EXIT
+
+# Clone the repo and check out the requested ref. `git clone -b` only accepts
+# a branch or tag name — passing a raw commit SHA fails with "Remote branch
+# not found in upstream origin". Cloning the default branch (which fetches all
+# branches) and then `git checkout "$BRANCH"` works for a branch, tag, OR a
+# commit SHA.
+clone_repo() {
+    local dest="${1:-$MODS_DIR}"
+    git clone "$REPO_URL" "$dest"
+    git -C "$dest" checkout "$BRANCH"
+}
+
+# -----------------------------------------------------------------------------
+# Clone/Update Repository
+# -----------------------------------------------------------------------------
+
+# Setup git SSH
+setup_git_ssh
+
+if [ -d "$MODS_DIR/.git" ]; then
+    # If the repo URL changed, re-clone from scratch. Read the URL as configured
+    # (not `remote get-url`, which applies url.*.insteadOf rewrites and would
+    # make an unchanged repo look changed).
+    CURRENT_ORIGIN=$(git -C "$MODS_DIR" config --get remote.origin.url 2>/dev/null || echo "")
+    if [ "$CURRENT_ORIGIN" != "$REPO_URL" ]; then
+        echo "Repo changed (was: $CURRENT_ORIGIN)"
+        echo "Re-cloning from $REPO_URL..."
+        # Clone beside the old checkout and swap only once that succeeded, so a
+        # wrong URL or deploy key never leaves the case without its mods clone.
+        rm -rf "$NEW_CLONE"
+        clone_repo "$NEW_CLONE"
+        rm -rf "$MODS_DIR"
+        mv "$NEW_CLONE" "$MODS_DIR"
+    else
+        cd "$MODS_DIR"
+
+        git fetch origin
+
+        # Check current ref
+        CURRENT_REF=$(git rev-parse --abbrev-ref HEAD)
+
+        if [ "$CURRENT_REF" != "$BRANCH" ]; then
+            echo "Switching to '$BRANCH'..."
+            git checkout "$BRANCH"
+        fi
+
+        # Pull only if on a branch (not a detached HEAD from a commit/tag)
+        if [ "$(git rev-parse --abbrev-ref HEAD)" != "HEAD" ]; then
+            echo "Pulling latest changes on branch '$BRANCH'..."
+            git pull origin "$BRANCH"
+        else
+            echo "Checked out '$BRANCH' (detached HEAD — no pull)"
+        fi
+
+        cd - > /dev/null
+    fi
+else
+    echo "Cloning mods repository (ref: $BRANCH)..."
+    clone_repo
+fi
+
+# Show current commit
+echo ""
+echo "Mods version: $(cd "$MODS_DIR" && git log -1 --format='%h %s' && cd - > /dev/null)"
+echo ""
+
+# -----------------------------------------------------------------------------
+# Apply Mods
+# -----------------------------------------------------------------------------
+
+SNAPSHOT_PATH="${CESM_DATA_ROOT}/cam-stock-snapshot.tar.gz"
+SNAPSHOT_CHECKSUM="${SNAPSHOT_PATH}.sha256"
+CAM_COMPONENTS_DIR="$(dirname "$CAM_DIR")"
+
+# Restore CAM to stock state from the snapshot before overlaying mods. The
+# shared helper does verify+extract; the MISSING-snapshot case is ours to
+# decide — unlike restore-cam we can still overlay mods onto the current tree,
+# so we warn and prompt rather than erroring out. (|| rc capture keeps `set -e`
+# from aborting on the helper's non-zero return codes.)
+rc=0
+cam_restore_from_snapshot "$SNAPSHOT_PATH" "$SNAPSHOT_CHECKSUM" "$CAM_COMPONENTS_DIR" || rc=$?
+
+if [ "$rc" -eq 2 ]; then
+    echo "WARNING: CAM snapshot not found at $SNAPSHOT_PATH" >&2
+    echo "  Mods will overlay on top of current CAM state." >&2
+    echo "  This may leave stale files from previous mods." >&2
+    echo "  Run 'sudo snapshot-cam' to create a clean snapshot." >&2
+    echo ""
+    read -p "  Continue anyway? [y/N] " -n 1 -r
+    echo ""
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        echo "Aborted."
+        exit 1
+    fi
+elif [ "$rc" -ne 0 ]; then
+    # Snapshot present but verify/extract failed — helper already explained why.
+    exit 1
+fi
+
+# Overlay src/cam/ onto the CAM component directory (existing files only)
+if [ -d "$MODS_DIR/src/cam" ]; then
+    echo "Applying CAM overlays from src/cam/..."
+    echo "  (only updating files that already exist in CAM tree)"
+    COPIED=0
+    SKIPPED=0
+    while IFS= read -r -d '' file; do
+        REL_PATH="${file#$MODS_DIR/src/cam/}"
+        TARGET="$CAM_DIR/$REL_PATH"
+        if [ -f "$TARGET" ]; then
+            mkdir -p "$(dirname "$TARGET")"
+            cp "$file" "$TARGET"
+            COPIED=$((COPIED + 1))
+        else
+            SKIPPED=$((SKIPPED + 1))
+        fi
+    done < <(find "$MODS_DIR/src/cam" -type f -print0)
+    chmod +x "$CAM_DIR/bld/configure" 2>/dev/null || true
+    echo "  CAM overlays: $COPIED copied, $SKIPPED skipped (not in CAM tree)"
+else
+    echo "Note: $MODS_DIR/src/cam not found, skipping CAM overlays"
+fi
+
+# Overlay src/case/ onto the current case directory
+if [ -d "$MODS_DIR/src/case" ]; then
+    echo "Applying case overlays from src/case/..."
+    cp -r "$MODS_DIR/src/case/"* ./
+    echo "  Case overlays applied"
+else
+    echo "Note: $MODS_DIR/src/case not found, skipping case overlays"
+fi
+
+echo ""
+echo "CESM mods applied successfully!"
+echo "You can now run ./case.setup and ./case.build"

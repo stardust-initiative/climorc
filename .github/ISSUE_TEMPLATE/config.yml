@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/stardust-initiative/climorc/security/advisories/new
+    about: Do NOT open a public issue. Report privately via GitHub Private Vulnerability Reporting (see SECURITY.md).

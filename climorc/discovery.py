@@ -1,0 +1,96 @@
+"""Turn a zone into a cluster entry, by asking the cloud what it can give you.
+
+The gap this closes: `climorc gcp partitions list --yaml` tells you what a zone offers,
+but you still have to paste the result into `clusters.yaml` and work out the rest of the
+entry yourself. For someone standing up their first cluster that is the difference
+between "two lines of YAML" and "read the configuration reference first".
+
+Resolution happens ONCE, here, and the answer is written down. Rendering never queries:
+a blueprint that changed shape because a cloud added a machine family would produce
+surprise `terraform plan` diffs on an unrelated run and break the render-matches-repo
+guarantee. This is the lockfile pattern (#224).
+"""
+
+from pathlib import Path
+
+import yaml
+
+from climorc import machines
+from climorc.exceptions import ClimorcError
+from climorc.registry import GCP_SHAPES
+
+
+def gcp_partitions_for_zone(offered: set[str]) -> list[str]:
+    """The families climorc can wire that this zone actually offers, default first.
+
+    Ordered by the capability table rather than by what the API returned, so the
+    default partition is deterministic: the first family climorc knows about that the
+    zone has. h4d before h3 before c2d is a preference (RDMA, then core count), not an
+    accident of iteration order.
+    """
+    return [name for name, fam in machines.GCP_FAMILIES.items() if fam["machine_type"] in offered]
+
+
+def aws_compute_for_az(offered: set[str]) -> list[str]:
+    """AWS compute types climorc knows, that this AZ offers, largest first."""
+    known = [t for t in machines.AWS_FAMILIES if t in offered]
+    return sorted(known, key=lambda t: machines.AWS_FAMILIES[t]["cores"], reverse=True)
+
+
+def gcp_buildable_partitions(offered: list[str]) -> tuple[list[str], list[str]]:
+    """Narrow what a zone offers to a set some blueprint template can actually wire.
+
+    Offering a family and being able to *build* a partition from it are different
+    questions, and only the second one produces a working registry entry. A zone with
+    h4d and c2d but no h3 offers two families climorc knows, but ``{h4d, c2d}`` matches
+    no template, so writing it down produced an entry that `normalize_gcp` then rejected
+    -- from the very command that composed it (#247).
+
+    Returns the largest template-covered subset of what is offered, plus the families
+    that had to be dropped so the caller can say so out loud. Widening the templates is
+    #224; until then, composing a buildable entry beats composing an accurate-looking one.
+    """
+    have = set(offered)
+    best: list[str] = []
+    for _shape, (_blueprint, parts) in GCP_SHAPES.items():
+        if set(parts) <= have and len(parts) > len(best):
+            best = list(parts)
+    dropped = [f for f in offered if f not in best]
+    return best, dropped
+
+
+def gcp_entry(zone: str, partitions: list[str], *, network: str | None = None) -> dict:
+    """A ready-to-write `clusters.yaml` entry for a GCP cluster."""
+    if not partitions:
+        raise ClimorcError(f"no machine family climorc can build is offered in {zone}")
+    entry: dict = {"zone": zone}
+    if network:
+        entry["network"] = network
+    entry["partitions"] = {p: ({"default": True} if i == 0 else {}) for i, p in enumerate(partitions)}
+    return entry
+
+
+def aws_entry(az: str, compute: list[str]) -> dict:
+    """A ready-to-write `clusters.yaml` entry for an AWS cluster."""
+    if not compute:
+        raise ClimorcError(f"no compute type climorc knows is offered in {az}")
+    return {"zone": az, "compute": compute[0]}
+
+
+def add_to_registry(path: Path, cloud: str, alias: str, entry: dict) -> None:
+    """Insert an entry into a registry file, refusing to clobber an existing alias.
+
+    Reads and rewrites rather than appends: a registry is YAML, not a log, and an
+    append would produce a duplicate key that the loader silently resolves to the last
+    one. Refusing an existing alias is deliberate -- overwriting somebody's cluster
+    definition because they reran a discovery command is not a recoverable mistake.
+    """
+    doc = yaml.safe_load(path.read_text()) if path.is_file() else {}
+    doc = doc or {}
+    section = doc.setdefault(cloud, {})
+    clusters = section.setdefault("clusters", {})
+    if alias in clusters:
+        raise ClimorcError(f"cluster '{alias}' already exists in {path}; remove it first or pick another alias")
+    clusters[alias] = entry
+    section.setdefault("default_cluster", alias)
+    path.write_text(yaml.safe_dump(doc, sort_keys=False, width=10_000))

@@ -1,0 +1,40 @@
+---
+# Dynamic inventory for the GCP us-central1-b dev cluster controller.
+
+plugin: google.cloud.gcp_compute
+
+projects:
+  # Copy this file to gcp_compute.yml (gitignored) and set your GCP project.
+  # The google.cloud.gcp_compute plugin does NOT template this field, so it
+  # must be a literal (unlike group_vars, which read CLIMORC_GCP_PROJECT).
+  - <GCP_PROJECT_ID>
+
+zones:
+  - us-central1-b
+
+filters:
+  - labels.slurm_cluster_name = cesmusc1bd
+  - labels.slurm_instance_role = controller
+  - status = RUNNING
+
+auth_kind: application
+
+hostnames:
+  - name
+
+compose:
+  ansible_host: name
+  # IAP tunnel for SSH to the controller. It MUST live here rather than in
+  # group_vars: compose values are Jinja expressions, so this quoted literal
+  # evaluates to the bare ssh option. The same text in group_vars keeps its
+  # outer quotes and ssh then tries to exec the whole thing as one command.
+  # Project and zone are literals -- the plugin does not template this field,
+  # and compose runs before group_vars load.
+  ansible_ssh_common_args: >-
+    '-o ProxyCommand="gcloud compute start-iap-tunnel
+    %h 22 --listen-on-stdin
+    --project=<GCP_PROJECT_ID> --zone=us-central1-b"'
+  ansible_python_interpreter: "'/usr/bin/python3.11'"
+
+groups:
+  controller: labels['slurm_instance_role'] == 'controller'

@@ -1,0 +1,48 @@
+---
+# gcp-packages — install observability packages on Rocky (.rpm).
+#
+# Uses `command: dnf` rather than the ansible.builtin.dnf module because
+# Rocky 8's dnf python bindings only exist for the system python3.6, but
+# we need python3.11 as the target interpreter for ansible-core 2.18.
+# Idempotence is enforced by comparing rpm-queried versions to the
+# pinned ones in defaults.
+#
+# Every install passes `--setopt=*.skip_if_unavailable=1`. dnf refreshes ALL enabled
+# repos before resolving anything, so one dead third-party repo fails installs that
+# have nothing to do with it. When Google retired the Parallelstore EL9 repo (its
+# repomd.xml 404s), that alone broke both installs below on every GCP controller --
+# `dnf makecache` went to rc=1.
+#
+# The repo ships enabled in the slurm-gcp base image and climorc does not use
+# Parallelstore (the shared filesystem is Managed Lustre). Set on climorc's own
+# commands rather than by editing /etc/yum.repos.d: it is stateless, leaves Google's
+# image config alone, and self-heals if the repo comes back.
+
+- name: Check installed otelcol-contrib version  # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: "rpm -q --queryformat '%{VERSION}' otelcol-contrib"
+  register: _otelcol_installed
+  failed_when: false
+  changed_when: false
+
+- name: Install otelcol-contrib
+  ansible.builtin.command:
+    cmd: "dnf install -y --nogpgcheck --setopt=*.skip_if_unavailable=1 {{ otelcol_rpm_url }}"
+  when: _otelcol_installed.stdout != otelcol_version
+  changed_when: true
+
+- name: Check installed prometheus-slurm-exporter version  # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: "rpm -q --queryformat '%{VERSION}' prometheus-slurm-exporter"
+  register: _slurm_exporter_installed
+  failed_when: false
+  changed_when: false
+
+- name: Install prometheus-slurm-exporter
+  ansible.builtin.command:
+    cmd: "dnf install -y --nogpgcheck --setopt=*.skip_if_unavailable=1 {{ slurm_exporter_rpm_url }}"
+  when: _slurm_exporter_installed.stdout != slurm_exporter_version
+  changed_when: true
+
+# Service enables live in observability-base — see aws-packages for
+# rationale.

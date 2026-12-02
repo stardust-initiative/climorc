@@ -1,0 +1,101 @@
+# The minimal registry that reproduces this repo's six deployment directories.
+#
+# tests/test_render_matches_repo.py renders every cluster below and compares the
+# result against the checked-in `terraform.tfvars.example` roots, the blueprints and
+# the Ansible inventories — so this file is both the fixture and the proof that the
+# short form loses nothing.
+#
+# Values are the neutral placeholders the tracked examples use (`myorg`,
+# `my-gcp-project`, `ami-xxxxxxxxxxxxxxxxx`); a real registry names real ones.
+
+prefix: myorg
+
+gcp:
+  project: my-gcp-project
+  default_cluster: euw4
+  clusters:
+    euw4:
+      zone: europe-west4-b
+      network: cesm-vpc-euw4
+      # One-time state migration (root -> module.cluster). Omitting it makes
+      # Terraform plan destroy+create instead of a rename; drop it only once the
+      # migration is confirmed applied against this cluster's real state.
+      extra_files: [moved.tf]
+    euw4-dev:
+      zone: europe-west4-b
+      network: cesm-vpc-dev
+    usc1:
+      zone: us-central1-b
+      network: cesm-vpc-us
+      shape: h4d
+      controller: n2-standard-8
+      # Vendored fix for slurmctld restarting on every node power-up (#208).
+      patches: [slurm-gcp-topology-no-restart.patch]
+    # Second cluster in an existing region. Its bucket and VPC are declared because
+    # both derive from the REGION code and would otherwise collide with usc1's (#230).
+    usc1a:
+      zone: us-central1-a
+      network: cesm-vpc-usc1a
+      bucket: myorg-model-data-usc1a
+      partitions: {h4d: {default: true}, h3: {}, c2d: {}}
+      controller: n2-standard-8
+      patches: [slurm-gcp-topology-no-restart.patch]
+
+    usc1-dev:
+      zone: us-central1-b
+      network: cesm-vpc-us-dev
+      shape: h4d
+      controller: n2-standard-8
+      # Overrides the derived name (cesm-lustre-dev), e.g. to adopt an existing filesystem.
+      lustre_name: cesm-lustre-us-dev
+      # Vendored fix for the slurmctld restart on every node power-up (#208).
+      # No blueprint_vars for resume_timeout: 1800 is now the template default for
+      # every partition, so raising it is no longer an opt-in (#208).
+      patches: [slurm-gcp-topology-no-restart.patch]
+
+aws:
+  default_cluster: eun1
+  clusters:
+    eun1:
+      zone: eu-north-1b
+      # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
+      bucket: myorg-cesm-data
+      # See euw4: the root -> module.cluster state migration.
+      extra_files: [moved.tf]
+      tfvars:
+        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-...
+        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
+        compute_root_volume_size: 100
+        enable_guardduty: true
+        manage_fsx_externally: true
+        deploy_pcluster_ui: false
+        secret_names:
+          - cesm-github-deploy-key
+          - extra-mods-deploy-key
+          - clickhouse-credentials
+        create_accounting_db: true
+        enable_slurm_accounting: true
+    eun1-dev:
+      zone: eu-north-1b
+      # Dev stages SSM transfers through prod's bucket (one per account).
+      ssm_bucket: myorg-cesm-data
+      tfvars:
+        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-...
+        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
+        compute_root_volume_size: 100
+        s3_input_bucket: myorg-cesm-data
+        manage_fsx_externally: true
+        fsx_storage_capacity: 1200
+        head_node_instance_type: t3.xlarge
+        create_vpc: true
+        create_key_pair: false
+        create_ssm_document: false
+        analysis_workstation_role_name: ParallelClusterS3Access-dev
+        shared_ssm_kms_key_alias: alias/cesm-hpc-ssm-session
+        shared_ssm_log_group_name: /aws/ssm/cesm-hpc
+        secret_names:
+          - cesm-github-deploy-key
+          - extra-mods-deploy-key
+          - clickhouse-credentials
+        enable_guardduty: false
+        deploy_pcluster_ui: false

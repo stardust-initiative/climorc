@@ -1,0 +1,38 @@
+---
+# cesm-install — install additional CESM version(s) side-by-side.
+#
+# The boot-time stub (init_cesm.sh) installs the primary version (2.1.5). This
+# role installs a SECONDARY version (2.2.0) by running the same
+# version-parameterized shared/scripts/setup_cesm.sh as an Ansible step — so
+# 2.2.0 is present by default on every configured controller, triggered by
+# Ansible rather than by init_cesm/setup_cesm at boot (issue #159).
+#
+# Idempotent: the install is skipped once the secondary tree's checkout is
+# complete (see the `creates:` guard in tasks/main.yml). First run adds ~10 min
+# (git clone + checkout_externals + cosp2 repair); run standalone with
+# `--tags cesm220` or skip with `--skip-tags cesm220`.
+
+# Repo location of the canonical setup_cesm.sh (mirrors cesm-helpers).
+shared_scripts_dir: "{{ playbook_dir }}/../../../shared/scripts"
+
+# Base path for CESM data (also set in group_vars/all.yml).
+cesm_data_root: /shared/cesm
+
+# Secondary CESM version to install alongside the boot-installed 2.1.5.
+cesm_secondary_version: "2.2.0"
+
+# Machine name recorded during the install (cosmetic — the real machine is
+# chosen at create_newcase time). Override per cloud in the playbook:
+#   GCP -> gcp-cluster-toolkit-cesm22 ; AWS -> aws-pcluster-cesm22
+cesm_secondary_machine: "cluster-toolkit-cesm22"
+
+# User that owns the install — the CIME system owner (ubuntu on both AWS
+# ParallelCluster and the GCP Slurm Rocky 9 image; see cesm-cime-config).
+cesm_install_user: ubuntu
+
+# Shared working dirs under the secondary tree that every cluster user must be
+# able to write to (mirrors init_cesm.sh's a+rwX for the primary tree, #95).
+cesm_secondary_writable_dirs:
+  - output
+  - archive
+  - bld_cases

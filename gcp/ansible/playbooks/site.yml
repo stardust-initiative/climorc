@@ -1,0 +1,68 @@
+---
+# GCP cluster controller configuration playbook.
+#
+# Applies the shared + GCP roles to a running controller. See
+# ../../shared/ansible/README.md for the layout, roles, and migration status.
+# Prefer the climorc entry point: `climorc gcp cluster configure <alias>`.
+#
+# Usage (from gcp/ansible/):
+#   uv run ansible-playbook -i inventories/euw4-dev/gcp_compute.yml playbooks/site.yml
+
+- name: Configure GCP CESM cluster controller
+  hosts: controller
+  become: true
+  # Don't gather facts on play start: the deploy target runs Ansible immediately
+  # after `gcluster deploy`, when the controller may not be SSH-reachable yet.
+  # Fact-gathering is the first connection, so it would fail before any pre_task
+  # could wait. Instead wait for the connection explicitly, then gather facts.
+  gather_facts: false
+  pre_tasks:
+    # These two run before privilege escalation matters and don't need root.
+    # Keeping become here (inherited from the play) makes the explicit setup
+    # try to sudo, which the default play-start gather did not do — and that
+    # breaks where passwordless sudo isn't yet available (e.g. the molecule
+    # container). So pin become: false on both.
+    # 1800, matching the CESM-install wait below rather than being a third of it.
+    # A cold controller has to boot, mount Lustre, start sshd AND have the IAP tunnel
+    # come good; on a fresh cluster in a capacity-constrained zone that can exceed 600 s,
+    # failing the deploy at its first task with everything else already succeeded.
+    # Same failure shape as #208:
+    # a timeout calibrated on the fast path. Erring high costs only a slower failure
+    # when a controller is genuinely dead, against a wasted full deploy when it is not.
+    - name: Wait for the controller to become SSH-reachable
+      ansible.builtin.wait_for_connection:
+        timeout: 1800
+        sleep: 5
+      become: false
+      when: not (in_molecule | default(false))
+      tags: [always]
+
+    - name: Gather facts
+      ansible.builtin.setup:
+      become: false
+      tags: [always]
+
+    # The stub boot installs CESM asynchronously after the controller is up.
+    # Wait for it to finish (create_newcase present) so we don't race it when
+    # the deploy target runs Ansible immediately after gcluster deploy.
+    - name: Wait for stub boot (CESM install) to complete
+      ansible.builtin.wait_for:
+        path: /shared/cesm/CESM2.1.5/CESM2.1.5/cime/scripts/create_newcase
+        timeout: 1800
+      when: not (in_molecule | default(false))
+  roles:
+    - cesm-common
+    - { role: gcp-packages, when: climorc_enable_observability | default(true) | bool }
+    # Tagged so a collector-config change can be pushed to a running controller
+    # in isolation (`--tags observability`) without re-running cesm-cime-config,
+    # which would revert in-place per-user config_batch.xml (e.g. partition default).
+    - { role: observability-base, when: climorc_enable_observability | default(true) | bool, tags: [observability] }
+    - { role: observability-config, when: climorc_enable_observability | default(true) | bool, tags: [observability] }
+    - { role: gcp-secrets, when: climorc_enable_observability | default(true) | bool }
+    # Tagged so helper-script updates can be pushed to a running controller in
+    # isolation (`--tags helpers`) without re-running cesm-cime-config.
+    - { role: cesm-helpers, tags: [helpers] }
+    - cesm-cime-config
+    # Install CESM 2.2.0 side-by-side with the boot-installed 2.1.5 (issue #159).
+    # Tagged so it can be run/skipped independently (first run adds ~10 min).
+    - { role: cesm-install, when: climorc_install_cesm22 | default(true) | bool, tags: [cesm220], cesm_secondary_machine: "gcp-cluster-toolkit-cesm22" }

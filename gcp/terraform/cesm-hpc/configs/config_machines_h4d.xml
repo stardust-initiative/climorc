@@ -1,0 +1,222 @@
+<?xml version="1.0"?>
+
+<!--
+===============================================================
+CESM Machine Configuration for GCP Cluster Toolkit
+===============================================================
+This file contains the machine definition for gcp-cluster-toolkit,
+configured for h4d-standard-192 instances (192 vCPUs, default partition) with:
+- SLURM batch system
+- Intel MPI 2021 (Google-supported MPI for GCP HPC)
+- Shared storage at /shared (Filestore ZONAL)
+- GNU compilers
+
+Directory structure:
+  /shared/cesm/CESM2.1.5/CESM2.1.5/cime/scripts/
+  /shared/cesm/cases/
+  /shared/cesm/output/
+  /shared/cesm/archive/
+  /shared/cesm/bld_cases/
+  /shared/cesm/inputdata/
+===============================================================
+
+SUPERSEDED FOR GCP (2026-09-03). This file is no longer installed on a GCP cluster.
+The cesm-cime-config Ansible role renders the CIME configs per partition from
+shared/ansible/roles/cesm-cime-config/templates/*.j2, driven by the cluster's
+partition list, so that a case bound for h3 gets h3's core count and a legal -march
+(#224/#225). Editing this file has no effect on a deployed cluster; edit the template.
+
+Retained as the origin the templates were derived from, and as the copy-path source
+for clouds that do not yet declare partitions (AWS).
+-->
+
+<config_machines version="2.0">
+
+  <machine MACH="gcp-cluster-toolkit">
+    <DESC>GCP Cluster Toolkit with h4d-standard-192 (default), c2d-highcpu-112 partitions</DESC>
+    <NODENAME_REGEX>.*</NODENAME_REGEX>
+    <OS>LINUX</OS>
+
+    <!-- Compiler and MPI -->
+    <COMPILERS>gnu</COMPILERS>
+    <MPILIBS>impi</MPILIBS>
+
+    <!-- Paths - using shared storage at /shared -->
+    <CIME_OUTPUT_ROOT>/shared/cesm/CESM2.1.5/output</CIME_OUTPUT_ROOT>
+    <DIN_LOC_ROOT>/shared/cesm/inputdata</DIN_LOC_ROOT>
+    <DIN_LOC_ROOT_CLMFORC>/shared/cesm/inputdata</DIN_LOC_ROOT_CLMFORC>
+    <DOUT_S_ROOT>/shared/cesm/CESM2.1.5/archive/$CASE</DOUT_S_ROOT>
+    <BASELINE_ROOT>/shared/cesm/CESM2.1.5/baseline</BASELINE_ROOT>
+    <CCSM_CPRNC>/shared/cesm/CESM2.1.5/tools/cprnc/cprnc</CCSM_CPRNC>
+
+    <!-- Build settings -->
+    <GMAKE>make</GMAKE>
+    <GMAKE_J>16</GMAKE_J>
+
+    <!-- Batch system - SLURM -->
+    <BATCH_SYSTEM>slurm</BATCH_SYSTEM>
+    <SUPPORTED_BY>climorc</SUPPORTED_BY>
+
+    <!-- Node configuration for h4d-standard-192 (default partition) -->
+    <MAX_TASKS_PER_NODE>192</MAX_TASKS_PER_NODE>
+    <MAX_MPITASKS_PER_NODE>192</MAX_MPITASKS_PER_NODE>
+
+    <!-- PROJECT not required -->
+    <PROJECT_REQUIRED>FALSE</PROJECT_REQUIRED>
+
+    <!-- MPI run command: cesm-mpirun (a runtime-detecting wrapper installed by
+         the cesm-helpers role) binds Intel-MPI to the GCP Cloud RDMA fabric
+         (FI_PROVIDER=verbs;ofi_rxm, I_MPI_FABRICS=shm:ofi) when an IRDMA device
+         is present, then execs mpirun. Slurm jobs don't source /etc/profile.d,
+         so this wrapper is how the RDMA env reaches CESM's MPI ranks; without it
+         Intel-MPI auto-selects psm3 (aborts) or TCP (negative multi-node
+         scaling). Pass-through on non-RDMA nodes. -->
+    <mpirun mpilib="default">
+      <executable>/shared/cesm/scripts/cesm-mpirun</executable>
+      <arguments>
+        <arg name="np">-np {{ total_tasks }}</arg>
+      </arguments>
+    </mpirun>
+
+    <mpirun mpilib="impi">
+      <executable>/shared/cesm/scripts/cesm-mpirun</executable>
+      <arguments>
+        <arg name="np">-np {{ total_tasks }}</arg>
+      </arguments>
+    </mpirun>
+
+    <!-- No module system - environment set directly -->
+    <module_system type="none"/>
+
+    <!-- Environment variables for Intel MPI on GCP -->
+    <environment_variables>
+      <!-- Stack size -->
+      <env name="OMP_STACKSIZE">256M</env>
+
+      <!-- Temp directory on shared storage -->
+      <env name="TMPDIR">/shared/cesm/tmp</env>
+
+      <!-- CESM library paths -->
+      <env name="HDF5_PATH">/opt/cesm/hdf5</env>
+      <env name="NETCDF_PATH">/opt/cesm/netcdf</env>
+      <env name="PNETCDF_PATH">/opt/cesm/pnetcdf</env>
+
+      <!-- PATH: pinned CMake (first), Intel MPI, SLURM, and library binaries.
+           /opt/cmake-3.26.4/bin must precede the distro CMake 3.31.x, which
+           infinite-loops configuring CESM 2.1.5's PIO1 CMake modules on
+           Rocky 9 (issue #91). Installed by gcp_base.sh at image-build time. -->
+      <env name="PATH">/opt/cmake-3.26.4/bin:/opt/intel/mpi/latest/bin:/usr/local/bin:/opt/cesm/netcdf/bin:/opt/cesm/hdf5/bin:/opt/cesm/pnetcdf/bin:$ENV{PATH}</env>
+
+      <!-- Library paths: Intel MPI + CESM scientific libs. Base-system gcc 11.5
+           provides libgfortran/libstdc++ from /usr/lib64 (already on the default
+           loader path), so no gcc-toolset lib64 prepend is needed. Dropping the
+           toolset also removes the LIBCTF_1.1/ld LD_LIBRARY_PATH workaround that
+           the gcc-toolset builds required (issue #91). -->
+      <env name="LD_LIBRARY_PATH">/opt/intel/mpi/latest/lib:/opt/intel/mpi/latest/lib/release:/opt/cesm/netcdf/lib:/opt/cesm/hdf5/lib:/opt/cesm/pnetcdf/lib:$ENV{LD_LIBRARY_PATH}</env>
+
+      <!-- PKG_CONFIG for build system -->
+      <env name="PKG_CONFIG_PATH">/opt/cesm/netcdf/lib/pkgconfig:/opt/cesm/pnetcdf/lib/pkgconfig</env>
+
+      <!-- Intel MPI: use system libfabric (GCP-tailored with Cloud RDMA support) -->
+      <env name="I_MPI_OFI_LIBRARY_INTERNAL">0</env>
+
+      <!-- Process binding -->
+      <env name="I_MPI_PIN">1</env>
+      <env name="I_MPI_PIN_DOMAIN">core</env>
+
+      <!-- Darshan I/O profiling (always-on, <1% overhead) -->
+      <env name="LD_PRELOAD">/usr/local/lib/libdarshan.so</env>
+      <env name="DARSHAN_LOG_PATH">/shared/cesm/logs/darshan</env>
+    </environment_variables>
+
+    <!-- Resource limits -->
+    <resource_limits>
+      <resource name="RLIMIT_STACK">-1</resource>
+    </resource_limits>
+  </machine>
+
+  <!-- ===========================================================
+  Side-by-side CESM 2.2.0 machine (issue #159)
+  ===========================================================
+  Identical to gcp-cluster-toolkit above (same h4d partitions, Cloud RDMA
+  mpirun wrapper, Rocky 9 toolchain env) EXCEPT the CIME output/archive/
+  baseline/cprnc roots point at the parallel /shared/cesm/CESM2.2.0/ tree so
+  2.2.0 cases never collide with 2.1.5 ones. Select it by passing
+  "gcp-cluster-toolkit-cesm22" to create_newcase's mach flag, using the 2.2.0
+  create_newcase at /shared/cesm/CESM2.2.0/CESM2.2.0/cime/scripts. The 2.1.5
+  machine and its runs are untouched. -->
+  <machine MACH="gcp-cluster-toolkit-cesm22">
+    <DESC>GCP Cluster Toolkit, CESM 2.2.0 side-by-side (h4d-standard-192 default, c2d-highcpu-112)</DESC>
+    <NODENAME_REGEX>.*</NODENAME_REGEX>
+    <OS>LINUX</OS>
+
+    <!-- Compiler and MPI -->
+    <COMPILERS>gnu</COMPILERS>
+    <MPILIBS>impi</MPILIBS>
+
+    <!-- Paths - 2.2.0 tree (only these differ from gcp-cluster-toolkit) -->
+    <CIME_OUTPUT_ROOT>/shared/cesm/CESM2.2.0/output</CIME_OUTPUT_ROOT>
+    <DIN_LOC_ROOT>/shared/cesm/inputdata</DIN_LOC_ROOT>
+    <DIN_LOC_ROOT_CLMFORC>/shared/cesm/inputdata</DIN_LOC_ROOT_CLMFORC>
+    <DOUT_S_ROOT>/shared/cesm/CESM2.2.0/archive/$CASE</DOUT_S_ROOT>
+    <BASELINE_ROOT>/shared/cesm/CESM2.2.0/baseline</BASELINE_ROOT>
+    <CCSM_CPRNC>/shared/cesm/CESM2.2.0/tools/cprnc/cprnc</CCSM_CPRNC>
+
+    <!-- Build settings -->
+    <GMAKE>make</GMAKE>
+    <GMAKE_J>16</GMAKE_J>
+
+    <!-- Batch system - SLURM -->
+    <BATCH_SYSTEM>slurm</BATCH_SYSTEM>
+    <SUPPORTED_BY>climorc</SUPPORTED_BY>
+
+    <!-- Node configuration for h4d-standard-192 (default partition) -->
+    <MAX_TASKS_PER_NODE>192</MAX_TASKS_PER_NODE>
+    <MAX_MPITASKS_PER_NODE>192</MAX_MPITASKS_PER_NODE>
+
+    <!-- PROJECT not required -->
+    <PROJECT_REQUIRED>FALSE</PROJECT_REQUIRED>
+
+    <!-- Cloud RDMA mpirun wrapper (see the 2.1.5 machine above for rationale) -->
+    <mpirun mpilib="default">
+      <executable>/shared/cesm/scripts/cesm-mpirun</executable>
+      <arguments>
+        <arg name="np">-np {{ total_tasks }}</arg>
+      </arguments>
+    </mpirun>
+
+    <mpirun mpilib="impi">
+      <executable>/shared/cesm/scripts/cesm-mpirun</executable>
+      <arguments>
+        <arg name="np">-np {{ total_tasks }}</arg>
+      </arguments>
+    </mpirun>
+
+    <!-- No module system - environment set directly -->
+    <module_system type="none"/>
+
+    <!-- Environment variables — identical to the 2.1.5 machine (shared
+         /opt/cesm libs + Rocky 9 pinned CMake + Cloud RDMA libfabric, #91) -->
+    <environment_variables>
+      <env name="OMP_STACKSIZE">256M</env>
+      <env name="TMPDIR">/shared/cesm/tmp</env>
+      <env name="HDF5_PATH">/opt/cesm/hdf5</env>
+      <env name="NETCDF_PATH">/opt/cesm/netcdf</env>
+      <env name="PNETCDF_PATH">/opt/cesm/pnetcdf</env>
+      <env name="PATH">/opt/cmake-3.26.4/bin:/opt/intel/mpi/latest/bin:/usr/local/bin:/opt/cesm/netcdf/bin:/opt/cesm/hdf5/bin:/opt/cesm/pnetcdf/bin:$ENV{PATH}</env>
+      <env name="LD_LIBRARY_PATH">/opt/intel/mpi/latest/lib:/opt/intel/mpi/latest/lib/release:/opt/cesm/netcdf/lib:/opt/cesm/hdf5/lib:/opt/cesm/pnetcdf/lib:$ENV{LD_LIBRARY_PATH}</env>
+      <env name="PKG_CONFIG_PATH">/opt/cesm/netcdf/lib/pkgconfig:/opt/cesm/pnetcdf/lib/pkgconfig</env>
+      <env name="I_MPI_OFI_LIBRARY_INTERNAL">0</env>
+      <env name="I_MPI_PIN">1</env>
+      <env name="I_MPI_PIN_DOMAIN">core</env>
+      <env name="LD_PRELOAD">/usr/local/lib/libdarshan.so</env>
+      <env name="DARSHAN_LOG_PATH">/shared/cesm/logs/darshan</env>
+    </environment_variables>
+
+    <!-- Resource limits -->
+    <resource_limits>
+      <resource name="RLIMIT_STACK">-1</resource>
+    </resource_limits>
+  </machine>
+
+</config_machines>

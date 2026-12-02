@@ -1,0 +1,207 @@
+blueprint_name: cesm-slurm
+terraform_backend_defaults:
+  type: gcs
+  configuration:
+    bucket: $(vars.tfstate_bucket)
+    prefix: $(vars.gcluster_backend_prefix)
+vars:
+  project_id: (required)
+  tfstate_bucket: (required)
+  cesm_data_bucket: (required)
+  deployment_name: cesm-usc1a
+  region: us-central1
+  zone: us-central1-a
+  labels:
+    environment: prod
+  h4d_machine_type: h4d-standard-192
+  h4d_disk_type: hyperdisk-balanced
+  h4d_max_nodes: 50
+  h4d_resume_timeout: 1800
+  h3_resume_timeout: 1800
+  c2d_resume_timeout: 1800
+  rdma_net_range: 192.168.128.0/18
+  h3_machine_type: h3-standard-88
+  h3_disk_type: pd-balanced
+  h3_max_nodes: 20
+  c2d_machine_type: c2d-highcpu-112
+  c2d_disk_type: pd-ssd
+  c2d_max_nodes: 20
+  controller_machine_type: n2-standard-8
+  lustre_size_gib: 9000
+  lustre_throughput_tier: 1000
+  network_name: cesm-vpc-usc1a
+  subnetwork_name: cesm-usc1a-controller-subnet
+  lustre_name: cesm-lustre
+  gcluster_backend_prefix: gcp/cesm-hpc-gcluster/usc1a
+deployment_groups:
+- group: primary
+  modules:
+  - id: network
+    source: modules/network/pre-existing-vpc
+    settings:
+      network_name: $(vars.network_name)
+      subnetwork_name: $(vars.subnetwork_name)
+  - id: rdma_net
+    source: modules/network/vpc
+    settings:
+      network_name: $(vars.deployment_name)-rdma-net
+      mtu: 8896
+      network_profile: https://www.googleapis.com/compute/beta/projects/$(vars.project_id)/global/networkProfiles/$(vars.zone)-vpc-falcon
+      network_routing_mode: REGIONAL
+      enable_cloud_router: false
+      enable_cloud_nat: false
+      enable_internal_traffic: false
+      subnetworks:
+      - subnet_name: $(vars.deployment_name)-rdma-sub
+        subnet_region: $(vars.region)
+        subnet_ip: $(vars.rdma_net_range)
+        region: $(vars.region)
+      nic_type: IRDMA
+  - id: homefs
+    source: modules/file-system/managed-lustre
+    use:
+    - network
+    settings:
+      name: $(vars.lustre_name)
+      size_gib: $(vars.lustre_size_gib)
+      per_unit_storage_throughput: $(vars.lustre_throughput_tier)
+      local_mount: /shared
+      remote_mount: lustrefs
+      private_vpc_connection_peering: servicenetworking-googleapis-com
+  - id: h4d_startup
+    source: modules/scripts/startup-script
+    settings:
+      set_ofi_cloud_rdma_tunables: true
+  - id: h4d_nodeset
+    source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+    use:
+    - network
+    - h4d_startup
+    settings:
+      machine_type: $(vars.h4d_machine_type)
+      node_count_static: 0
+      node_count_dynamic_max: $(vars.h4d_max_nodes)
+      enable_public_ips: false
+      enable_oslogin: false
+      disk_type: $(vars.h4d_disk_type)
+      bandwidth_tier: gvnic_enabled
+      enable_placement: true
+      additional_networks: $(rdma_net.instance_additional_networks)
+      on_host_maintenance: TERMINATE
+      instance_image:
+        family: cesm-slurm-rocky9
+        project: $(vars.project_id)
+      instance_image_custom: true
+      disk_size_gb: 200
+      labels:
+        cluster: $(vars.deployment_name)
+      tags:
+      - $(vars.deployment_name)
+  - id: h4d_partition
+    source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+    use:
+    - h4d_nodeset
+    settings:
+      partition_name: h4d
+      is_default: true
+      exclusive: false
+      resume_timeout: $(vars.h4d_resume_timeout)
+  - id: h3_nodeset
+    source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+    use:
+    - network
+    settings:
+      machine_type: $(vars.h3_machine_type)
+      node_count_static: 0
+      node_count_dynamic_max: $(vars.h3_max_nodes)
+      enable_public_ips: false
+      enable_oslogin: false
+      disk_type: $(vars.h3_disk_type)
+      bandwidth_tier: gvnic_enabled
+      enable_placement: true
+      instance_image:
+        family: cesm-slurm-rocky9
+        project: $(vars.project_id)
+      instance_image_custom: true
+      disk_size_gb: 200
+      labels:
+        cluster: $(vars.deployment_name)
+      tags:
+      - $(vars.deployment_name)
+  - id: h3_partition
+    source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+    use:
+    - h3_nodeset
+    settings:
+      partition_name: h3
+      exclusive: false
+      resume_timeout: $(vars.h3_resume_timeout)
+  - id: c2d_nodeset
+    source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+    use:
+    - network
+    settings:
+      machine_type: $(vars.c2d_machine_type)
+      node_count_static: 0
+      node_count_dynamic_max: $(vars.c2d_max_nodes)
+      enable_public_ips: false
+      enable_oslogin: false
+      disk_type: $(vars.c2d_disk_type)
+      bandwidth_tier: tier_1_enabled
+      enable_placement: true
+      instance_image:
+        family: cesm-slurm-rocky9
+        project: $(vars.project_id)
+      instance_image_custom: true
+      disk_size_gb: 200
+      labels:
+        cluster: $(vars.deployment_name)
+      tags:
+      - $(vars.deployment_name)
+  - id: c2d_partition
+    source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+    use:
+    - c2d_nodeset
+    settings:
+      partition_name: c2d
+      exclusive: false
+      resume_timeout: $(vars.c2d_resume_timeout)
+  - id: controller_startup
+    source: modules/scripts/startup-script
+    settings:
+      runners:
+      - type: shell
+        destination: slurmctld_ignore_missing_state.sh
+        content: '#!/bin/bash
+
+          echo "SLURMCTLD_OPTIONS=-i" > /etc/sysconfig/slurmctld
+
+          exit 0
+
+          '
+      - type: shell
+        destination: init_cesm_startup.sh
+        content: "#!/bin/bash\n# MUST exit 0 \u2014 all errors logged but non-fatal.\nLOG=\"/var/log/init_cesm.log\"\nlog_msg() { echo \"[`date`] $1\" | tee -a \"$LOG\"; }\nlog_msg \"Controller startup: running init_cesm.sh\"\nif [ -x /opt/cesm/setup/init_cesm.sh ]; then\n  /opt/cesm/setup/init_cesm.sh $(vars.cesm_data_bucket) 2>&1 | tee -a \"$LOG\" || log_msg \"WARNING: init_cesm.sh exited with errors (non-fatal)\"\n  log_msg \"init_cesm.sh completed\"\nelse\n  log_msg \"WARNING: /opt/cesm/setup/init_cesm.sh not found\"\nfi\nexit 0\n"
+      - type: shell
+        destination: ensure_slurmctld_up.sh
+        content: "#!/bin/bash\nn=0\nwhile [ \"$n\" -lt 40 ]; do\n  let n=n+1\n  systemctl reset-failed slurmctld 2>/dev/null || true\n  if systemctl restart slurmctld 2>/dev/null && systemctl is-active --quiet slurmctld; then\n    break\n  fi\n  sleep 20\ndone\nexit 0\n"
+  - id: slurm_controller
+    source: community/modules/scheduler/schedmd-slurm-gcp-v6-controller
+    use:
+    - network
+    - homefs
+    - h4d_partition
+    - h3_partition
+    - c2d_partition
+    settings:
+      machine_type: $(vars.controller_machine_type)
+      enable_controller_public_ips: false
+      cloud_parameters:
+        resume_timeout: 900
+      controller_startup_script: $(controller_startup.startup_script)
+      controller_startup_scripts_timeout: 1800
+      instance_image:
+        family: cesm-slurm-rocky9
+        project: $(vars.project_id)
+      instance_image_custom: true
+      disk_size_gb: 200

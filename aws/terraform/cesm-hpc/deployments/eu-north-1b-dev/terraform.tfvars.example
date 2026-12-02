@@ -1,0 +1,54 @@
+# Example per-deployment tfvars — copy to terraform.tfvars (gitignored) and edit.
+# Replace every placeholder (<...>, ami-...). The org name is never written here.
+
+# `prefix` is NOT set here — climorc supplies it as TF_VAR_prefix from
+# CLIMORC_PREFIX. `{prefix}` below resolves against it. (Running terraform by
+# hand outside climorc? `export TF_VAR_prefix=<your-org>` first.)
+aws_region                = "eu-north-1"
+aws_profile               = "" # empty = default credential chain; set your CLI profile
+pcluster_role_arn         = "arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-..."
+environment               = "dev"
+project_name              = "cesm-hpc-dev"
+cluster_name              = "cesm-eun1b-dev"
+compute_availability_zone = "eu-north-1b"
+compute_instance_type     = "hpc7a.96xlarge"
+key_name                  = "{prefix}-cesm-parallelcluster"
+custom_ami_id             = "ami-xxxxxxxxxxxxxxxxx"
+compute_root_volume_size  = 100
+
+# Storage: separate bucket; read CESM input from the shared input master.
+s3_data_bucket  = "{prefix}-model-data-eun1-dev"
+s3_input_bucket = "{prefix}-cesm-data"
+
+# FSx: Terraform-managed, separate from prod, minimal size
+manage_fsx_externally = true
+fsx_storage_capacity  = 1200
+
+# Head node: smaller than prod to save cost
+head_node_instance_type = "t3.xlarge"
+compute_max_count       = 5
+
+scripts_checksums_secret_name = "cesm-eun1b-dev-scripts-checksums"
+
+# Own VPC — fully isolated from prod
+create_vpc = true
+
+# Shared resources — reuse prod's key pair and SSM document
+create_key_pair                = false
+create_ssm_document            = false
+analysis_workstation_role_name = "ParallelClusterS3Access-dev"
+
+# SSM: dev head nodes use the account-wide SSM document's KMS key + log group.
+shared_ssm_kms_key_alias  = "alias/cesm-hpc-ssm-session"
+shared_ssm_log_group_name = "/aws/ssm/cesm-hpc"
+
+# Secrets (deploy keys shared with prod)
+secret_names = [
+  "cesm-github-deploy-key",
+  "extra-mods-deploy-key",
+  "clickhouse-credentials",
+]
+
+# No GuardDuty/Slack/UI on dev
+enable_guardduty   = false
+deploy_pcluster_ui = false

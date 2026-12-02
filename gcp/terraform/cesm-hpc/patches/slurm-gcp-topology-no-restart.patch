@@ -1,0 +1,60 @@
+Do not restart slurmctld on the topology-update path (upstream cluster-toolkit#6236)
+
+Targeted revert of cluster-toolkit PR #4609 (commit d40ffafe, 2025-09-05), which
+moved an unconditional `systemctl restart slurmctld.service` INTO the shared
+`util.scontrol_reconfigure()` helper. That is defensible for the config-change
+path, but the helper has a second caller -- `slurmsync.update_topology()` --
+which fires on EVERY node power-up. So since 2025-09-05 an autoscaling cluster
+restarts its controller once per scale event (dozens of times a day on a busy cluster).
+
+A node that registers within 300 s of a slurmctld restart is then falsely
+flagged "not responding", which requeues long multi-node jobs. Reproduced 4/4
+live, at exactly restart+300, and proven immune to every configured timeout
+(SlurmdTimeout 150/200/450, ResumeTimeout 600 global and partition,
+SuspendTimeout 500, BatchStartTimeout 500). H4D nodes can take 500+ s to
+provision, so during a batch bring-up node N's power-up restarts the controller
+while node N+1 is still registering.
+
+This restores the pre-#4609 behaviour (a plain `scontrol reconfigure`) for the
+topology path ONLY. The config-change path in `reconfigure_slurm()` keeps its
+restart, so node-set reconciliation is untouched.
+
+Applied to the gcluster-generated tree by gcp/terraform/cesm-hpc/deploy.sh.
+Upstream PR: https://github.com/GoogleCloudPlatform/cluster-toolkit/pull/6236
+
+--- a/util.py
++++ b/util.py
+@@ -2320,9 +2320,16 @@
+     global _lkp
+     _lkp = Lookup(cfg)
+ 
+-def scontrol_reconfigure(lkp: Lookup) -> None:
+-    log.info("Running systemctl restart slurmctld.service")
+-    run("sudo systemctl restart slurmctld.service", timeout=30)
++def scontrol_reconfigure(lkp: Lookup, restart: bool = True) -> None:
++    # climorc patch (upstream cluster-toolkit#6236): `restart` is opt-out. The unconditional
++    # restart below arrived in upstream PR #4609; it is correct for a config
++    # change, but `slurmsync.update_topology()` calls this helper on every node
++    # power-up, and a node registering within 300 s of a slurmctld restart gets
++    # falsely flagged "not responding" (immune to every configured timeout),
++    # which requeues long multi-node jobs. Topology-only callers pass False.
++    if restart:
++        log.info("Running systemctl restart slurmctld.service")
++        run("sudo systemctl restart slurmctld.service", timeout=30)
+     log.info("Running scontrol reconfigure")
+     run(f"{lkp.scontrol} reconfigure")
+ 
+--- a/slurmsync.py
++++ b/slurmsync.py
+@@ -505,7 +505,10 @@
+ 
+     if updated:
+         log.info("Topology configuration updated. Reconfiguring Slurm.")
+-        util.scontrol_reconfigure(lkp)
++        # climorc patch (upstream cluster-toolkit#6236): a topology change is reloaded by a plain
++        # `scontrol reconfigure`; restarting slurmctld here is what causes the
++        # false "not responding" flap. See util.scontrol_reconfigure().
++        util.scontrol_reconfigure(lkp, restart=False)
+         # Safe summary only after Slurm got reconfigured, so summary reflects Slurm POV
+         summary.dump(lkp)
+ 

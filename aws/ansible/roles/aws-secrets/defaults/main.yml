@@ -1,0 +1,13 @@
+---
+# aws-secrets — default variables.
+
+# Name of the AWS Secrets Manager secret holding ClickHouse credentials
+# (JSON with endpoint, user, password). Shared across all AWS deployments.
+clickhouse_secret_name: clickhouse-credentials
+
+# Local file otelcol-contrib reads at startup.
+otelcol_env_file: /etc/default/otelcol
+
+# Compute-node copy on Lustre — read by otelcol-compute-init.service at
+# first boot. Mode 0644 so the compute-node init service can read it.
+otelcol_shared_env_file: /shared/.otelcol-env

@@ -1,0 +1,221 @@
+<?xml version="1.0"?>
+
+<!--
+===============================================================
+CESM Machine Configuration for AWS ParallelCluster — RENDERED
+===============================================================
+Rendered by the cesm-cime-config Ansible role from `cluster_partitions`.
+Do not edit on the cluster: `climorc aws cluster configure` overwrites it.
+To change it, edit this template or the registry entry and re-run configure.
+
+One machine stanza per (CESM version x Slurm queue). The DEFAULT queue keeps the
+bare machine name, because every already-built case has MACH baked into its
+env_*.xml and renaming it would orphan them. Other queues get a suffixed name,
+which is what lets `create_newcase` target hpc7a-48xl and pick up its real 96
+cores instead of the 192 the hand-written file claimed for every queue (#228).
+
+Derived from aws/terraform/cesm-hpc/configs/config_machines.xml, and deliberately
+NOT from the other cloud's template: this toolchain is OpenMPI over EFA, so it runs
+plain mpirun with no launcher wrapper, and none of the RDMA-vNIC fabric tuning that
+the other cloud needs applies here. See #228.
+
+(Naming those GCP-side mechanisms literally here would be picked up by the checks
+that assert this file carries none of them, so they are described rather than named.)
+
+CIME has its own placeholder syntax that collides with Jinja's, so every CIME
+placeholder below is wrapped in a raw block. Without that, Jinja evaluates CIME's
+total_tasks reference to empty and the mpirun line becomes "-np" with no rank count
+— an MPI failure that looks like a fabric fault. See #228.
+
+Directory structure (matches GCP):
+  /shared/cesm/CESM2.1.5/
+    CESM2.1.5/            (Git clone, nested)
+      cime/scripts/
+    cases/
+    output/
+    archive/
+    bld_cases/
+  /shared/cesm/inputdata/   (Input data)
+===============================================================
+-->
+
+<config_machines version="2.0">
+{% for p in cluster_partitions %}
+
+  <machine MACH="aws-pcluster{{ "" if p.default else "-" + p.name }}">
+    <DESC>AWS ParallelCluster with {{ p.machine_type }} ({{ p.cores }}-core AMD) and EFA — {{ p.name }} queue{{ ", default" if p.default else "" }}</DESC>
+    <NODENAME_REGEX>.*</NODENAME_REGEX>
+    <OS>LINUX</OS>
+
+    <!-- Compiler and MPI -->
+    <COMPILERS>gnu</COMPILERS>
+    <MPILIBS>openmpi</MPILIBS>
+
+    <!-- Paths - using FSx for Lustre shared storage -->
+    <!-- Matches GCP structure: ~/CESM/CESM2.1.5/output -> /shared/cesm/CESM2.1.5/output -->
+    <CIME_OUTPUT_ROOT>/shared/cesm/CESM2.1.5/output</CIME_OUTPUT_ROOT>
+    <DIN_LOC_ROOT>/shared/cesm/inputdata</DIN_LOC_ROOT>
+    <DIN_LOC_ROOT_CLMFORC>/shared/cesm/inputdata</DIN_LOC_ROOT_CLMFORC>
+    <DOUT_S_ROOT>/shared/cesm/CESM2.1.5/archive/$CASE</DOUT_S_ROOT>
+    <BASELINE_ROOT>/shared/cesm/CESM2.1.5/baseline</BASELINE_ROOT>
+    <CCSM_CPRNC>/shared/cesm/CESM2.1.5/tools/cprnc/cprnc</CCSM_CPRNC>
+
+    <!-- Build settings -->
+    <GMAKE>make</GMAKE>
+    <GMAKE_J>16</GMAKE_J>
+
+    <!-- Batch system - SLURM -->
+    <BATCH_SYSTEM>slurm</BATCH_SYSTEM>
+    <SUPPORTED_BY>climorc</SUPPORTED_BY>
+
+    <!-- Node configuration for {{ p.machine_type }} -->
+    <MAX_TASKS_PER_NODE>{{ p.cores }}</MAX_TASKS_PER_NODE>
+    <MAX_MPITASKS_PER_NODE>{{ p.cores }}</MAX_MPITASKS_PER_NODE>
+
+    <!-- PROJECT not required -->
+    <PROJECT_REQUIRED>FALSE</PROJECT_REQUIRED>
+
+    <!-- MPI run command using mpirun (ParallelCluster's OpenMPI isn't built with SLURM's PMI) -->
+    <mpirun mpilib="default">
+      <executable>mpirun</executable>
+      <arguments>
+        <arg name="np">-np {% raw %}{{ total_tasks }}{% endraw %}</arg>
+      </arguments>
+    </mpirun>
+
+    <mpirun mpilib="openmpi">
+      <executable>mpirun</executable>
+      <arguments>
+        <arg name="np">-np {% raw %}{{ total_tasks }}{% endraw %}</arg>
+      </arguments>
+    </mpirun>
+
+    <!-- No module system - environment set directly -->
+    <module_system type="none"/>
+
+    <!-- Environment variables for OpenMPI with EFA -->
+    <environment_variables>
+      <!-- Stack size -->
+      <env name="OMP_STACKSIZE">256M</env>
+
+      <!-- Temp directory on FSx -->
+      <env name="TMPDIR">/shared/cesm/tmp</env>
+
+      <!-- CESM library paths -->
+      <env name="HDF5_PATH">/opt/cesm/hdf5</env>
+      <env name="NETCDF_PATH">/opt/cesm/netcdf</env>
+      <env name="PNETCDF_PATH">/opt/cesm/pnetcdf</env>
+
+      <!-- PATH with SLURM, OpenMPI, and library binaries -->
+      <env name="PATH">/opt/slurm/bin:/opt/amazon/openmpi/bin:/opt/cesm/netcdf/bin:/opt/cesm/hdf5/bin:/opt/cesm/pnetcdf/bin:$ENV{PATH}</env>
+
+      <!-- Library paths (include OpenMPI lib) -->
+      <env name="LD_LIBRARY_PATH">/opt/amazon/openmpi/lib:/opt/cesm/netcdf/lib:/opt/cesm/hdf5/lib:/opt/cesm/pnetcdf/lib:/opt/amazon/efa/lib64:$ENV{LD_LIBRARY_PATH}</env>
+
+      <!-- PKG_CONFIG for build system -->
+      <env name="PKG_CONFIG_PATH">/opt/cesm/netcdf/lib/pkgconfig:/opt/cesm/pnetcdf/lib/pkgconfig</env>
+
+      <!-- EFA/OpenMPI tuning for high performance -->
+      <env name="OMPI_MCA_mtl">ofi</env>
+      <env name="OMPI_MCA_btl">^openib,tcp</env>
+      <env name="FI_PROVIDER">efa</env>
+      <env name="FI_EFA_USE_DEVICE_RDMA">1</env>
+
+      <!-- Disable memory registration cache (helps with large memory jobs) -->
+      <env name="FI_MR_CACHE_MAX_COUNT">0</env>
+
+      <!-- OpenMPI binding -->
+      <env name="OMPI_MCA_hwloc_base_binding_policy">core</env>
+
+      <!-- Darshan I/O profiling (always-on, <1% overhead) -->
+      <env name="LD_PRELOAD">/usr/local/lib/libdarshan.so</env>
+      <env name="DARSHAN_LOG_PATH">/shared/cesm/logs/darshan</env>
+    </environment_variables>
+
+    <!-- Resource limits -->
+    <resource_limits>
+      <resource name="RLIMIT_STACK">-1</resource>
+    </resource_limits>
+  </machine>
+{% endfor %}
+{% for p in cluster_partitions %}
+
+  <!-- ===========================================================
+  Side-by-side CESM 2.2.0 machine (issue #159)
+  ===========================================================
+  Identical to aws-pcluster above (same {{ p.machine_type }} EFA/OpenMPI toolchain)
+  EXCEPT the CIME output/archive/baseline/cprnc roots point at the parallel
+  /shared/cesm/CESM2.2.0/ tree so 2.2.0 cases never collide with 2.1.5 ones.
+  Select it by passing "aws-pcluster-cesm22{{ "" if p.default else "-" + p.name }}" to
+  create_newcase's mach flag, using the 2.2.0 create_newcase at
+  /shared/cesm/CESM2.2.0/CESM2.2.0/cime/scripts. The 2.1.5 machine and its runs are
+  untouched. NOT yet tested on AWS (#159). -->
+  <machine MACH="aws-pcluster-cesm22{{ "" if p.default else "-" + p.name }}">
+    <DESC>AWS ParallelCluster, CESM 2.2.0 side-by-side ({{ p.machine_type }}, {{ p.cores }} cores) — {{ p.name }} queue{{ ", default" if p.default else "" }}</DESC>
+    <NODENAME_REGEX>.*</NODENAME_REGEX>
+    <OS>LINUX</OS>
+
+    <COMPILERS>gnu</COMPILERS>
+    <MPILIBS>openmpi</MPILIBS>
+
+    <!-- Paths - 2.2.0 tree (only these differ from aws-pcluster) -->
+    <CIME_OUTPUT_ROOT>/shared/cesm/CESM2.2.0/output</CIME_OUTPUT_ROOT>
+    <DIN_LOC_ROOT>/shared/cesm/inputdata</DIN_LOC_ROOT>
+    <DIN_LOC_ROOT_CLMFORC>/shared/cesm/inputdata</DIN_LOC_ROOT_CLMFORC>
+    <DOUT_S_ROOT>/shared/cesm/CESM2.2.0/archive/$CASE</DOUT_S_ROOT>
+    <BASELINE_ROOT>/shared/cesm/CESM2.2.0/baseline</BASELINE_ROOT>
+    <CCSM_CPRNC>/shared/cesm/CESM2.2.0/tools/cprnc/cprnc</CCSM_CPRNC>
+
+    <GMAKE>make</GMAKE>
+    <GMAKE_J>16</GMAKE_J>
+
+    <BATCH_SYSTEM>slurm</BATCH_SYSTEM>
+    <SUPPORTED_BY>climorc</SUPPORTED_BY>
+
+    <MAX_TASKS_PER_NODE>{{ p.cores }}</MAX_TASKS_PER_NODE>
+    <MAX_MPITASKS_PER_NODE>{{ p.cores }}</MAX_MPITASKS_PER_NODE>
+
+    <PROJECT_REQUIRED>FALSE</PROJECT_REQUIRED>
+
+    <mpirun mpilib="default">
+      <executable>mpirun</executable>
+      <arguments>
+        <arg name="np">-np {% raw %}{{ total_tasks }}{% endraw %}</arg>
+      </arguments>
+    </mpirun>
+
+    <mpirun mpilib="openmpi">
+      <executable>mpirun</executable>
+      <arguments>
+        <arg name="np">-np {% raw %}{{ total_tasks }}{% endraw %}</arg>
+      </arguments>
+    </mpirun>
+
+    <module_system type="none"/>
+
+    <environment_variables>
+      <env name="OMP_STACKSIZE">256M</env>
+      <env name="TMPDIR">/shared/cesm/tmp</env>
+      <env name="HDF5_PATH">/opt/cesm/hdf5</env>
+      <env name="NETCDF_PATH">/opt/cesm/netcdf</env>
+      <env name="PNETCDF_PATH">/opt/cesm/pnetcdf</env>
+      <env name="PATH">/opt/slurm/bin:/opt/amazon/openmpi/bin:/opt/cesm/netcdf/bin:/opt/cesm/hdf5/bin:/opt/cesm/pnetcdf/bin:$ENV{PATH}</env>
+      <env name="LD_LIBRARY_PATH">/opt/amazon/openmpi/lib:/opt/cesm/netcdf/lib:/opt/cesm/hdf5/lib:/opt/cesm/pnetcdf/lib:/opt/amazon/efa/lib64:$ENV{LD_LIBRARY_PATH}</env>
+      <env name="PKG_CONFIG_PATH">/opt/cesm/netcdf/lib/pkgconfig:/opt/cesm/pnetcdf/lib/pkgconfig</env>
+      <env name="OMPI_MCA_mtl">ofi</env>
+      <env name="OMPI_MCA_btl">^openib,tcp</env>
+      <env name="FI_PROVIDER">efa</env>
+      <env name="FI_EFA_USE_DEVICE_RDMA">1</env>
+      <env name="FI_MR_CACHE_MAX_COUNT">0</env>
+      <env name="OMPI_MCA_hwloc_base_binding_policy">core</env>
+      <env name="LD_PRELOAD">/usr/local/lib/libdarshan.so</env>
+      <env name="DARSHAN_LOG_PATH">/shared/cesm/logs/darshan</env>
+    </environment_variables>
+
+    <resource_limits>
+      <resource name="RLIMIT_STACK">-1</resource>
+    </resource_limits>
+  </machine>
+{% endfor %}
+
+</config_machines>

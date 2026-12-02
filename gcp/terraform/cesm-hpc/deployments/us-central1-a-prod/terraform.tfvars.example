@@ -1,0 +1,8 @@
+project_id                       = "my-gcp-project"
+region                           = "us-central1"
+zone                             = "us-central1-a"
+deployment_name                  = "cesm-usc1a"
+network_name                     = "cesm-vpc-usc1a"
+gcs_data_bucket                  = "{prefix}-model-data-usc1a"
+service_account_name             = "cesm-usc1a"
+workstation_service_account_name = "cesm-analysis-ws-usc1a"

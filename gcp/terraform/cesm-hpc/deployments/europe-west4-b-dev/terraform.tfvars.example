@@ -1,0 +1,20 @@
+# Example per-deployment tfvars — copy to terraform.tfvars (gitignored) and edit.
+# Replace the placeholders (my-gcp-project). The org name is never written here.
+
+# `prefix` is NOT set here — climorc supplies it as TF_VAR_prefix from
+# CLIMORC_PREFIX. `{prefix}` below resolves against it. (Running terraform by
+# hand outside climorc? `export TF_VAR_prefix=<your-org>` first.)
+
+project_id      = "my-gcp-project"
+region          = "europe-west4"
+zone            = "europe-west4-b"
+environment     = "dev"
+deployment_name = "cesm-euw4b-dev"
+network_name    = "cesm-vpc-dev"
+gcs_data_bucket = "{prefix}-model-data-euw4-dev"
+
+# Own VPC — fully isolated from prod
+create_vpc = true
+
+service_account_name             = "cesm-euw4b-dev"
+workstation_service_account_name = "cesm-analysis-ws-euw4b-dev"

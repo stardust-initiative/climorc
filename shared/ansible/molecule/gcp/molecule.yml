@@ -1,0 +1,56 @@
+---
+# Molecule scenario for the GCP playbook (Rocky 8 controller).
+#
+# Phase 0: verifies smoke tasks converge idempotently in a container.
+# Run from shared/ansible/: uv run molecule test -s gcp
+
+dependency:
+  name: galaxy
+  options:
+    requirements-file: ../collections/requirements.yml
+
+driver:
+  name: docker
+
+platforms:
+  - name: cesm-controller-gcp
+    # Rocky 9 — Rocky 8's default python3.6 is too old for ansible-core 2.18
+    # modules. The real GCP cluster image (Slurm Toolkit Rocky 8) gets
+    # python3.11 added via bakery — see gcp/bakery/cesm-hpc/cesm-slurm.pkr.hcl.
+    image: geerlingguy/docker-rockylinux9-ansible:latest
+    pre_build_image: true
+    # systemd init — see aws scenario for rationale.
+    privileged: true
+    command: /lib/systemd/systemd
+    cgroupns_mode: host
+    tmpfs:
+      - /tmp
+      - /run
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    groups:
+      - controller
+
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles:${MOLECULE_PROJECT_DIRECTORY}/../../gcp/ansible/roles
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/collections
+  config_options:
+    defaults:
+      stdout_callback: yaml
+  inventory:
+    group_vars:
+      all:
+        deployment_name: molecule-gcp
+        gcp_project: molecule-test-project
+        gcp_region: europe-west4
+        gcp_zone: europe-west4-b
+        environment_tier: test
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+    verify: verify.yml
+
+verifier:
+  name: ansible

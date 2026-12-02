@@ -1,0 +1,40 @@
+---
+- name: Converge — GCP site.yml
+  ansible.builtin.import_playbook: ../../../../gcp/ansible/playbooks/site.yml
+  vars:
+    in_molecule: true
+    cime_system_owner: root
+    cime_system_group: root
+    # Exercise the per-user .cime loop and bucket-env file (verify.yml asserts
+    # both). `moltest` is created by prepare.yml.
+    cesm_users:
+      - moltest
+    cesm_input_bucket: "gs://molecule-test-input"
+    cesm_output_bucket: "gs://molecule-test-output"
+    # GCP has no unsuffixed config_batch.xml (per-region: euw4/usc1). Point the
+    # molecule run at a real one so cesm-cime-config installs successfully
+    # instead of failing on a missing source file.
+    config_batch_src: "{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_batch_euw4.xml"
+    # Drive the RENDERED CIME branch, which is what every GCP cluster takes. Without
+    # these the role falls back to its copy: branch and the GCP templates are never
+    # executed -- the scenario went green while exercising none of them, which is how
+    # the same gap on the AWS scenario hid an untested path (#228).
+    mach_base: gcp-cluster-toolkit
+    cime_machines_template: "{{ playbook_dir }}/../templates/cime/config_machines.xml.j2"
+    cluster_partitions:
+      - name: h4d
+        machine_type: h4d-standard-192
+        cores: 192
+        rdma: true
+        march: znver3
+        mtune: znver3
+        max_nodes: 5
+        default: true
+      - name: h3
+        machine_type: h3-standard-88
+        cores: 88
+        rdma: false
+        march: x86-64-v3
+        mtune: generic
+        max_nodes: 5
+        default: false

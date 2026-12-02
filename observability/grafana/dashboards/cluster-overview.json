@@ -1,0 +1,485 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_CLICKHOUSE",
+      "label": "ClickHouse",
+      "description": "",
+      "type": "datasource",
+      "pluginId": "grafana-clickhouse-datasource",
+      "pluginName": "ClickHouse"
+    }
+  ],
+  "__requires": [
+    { "type": "datasource", "id": "grafana-clickhouse-datasource", "name": "ClickHouse", "version": "4.0.0" },
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "11.0.0" }
+  ],
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": ["cesm", "hpc", "observability"],
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "CESM Cluster Overview",
+  "uid": "cesm-cluster-overview",
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "name": "cluster",
+        "query": "SELECT DISTINCT ResourceAttributes['cluster'] FROM otel_metrics_gauge WHERE ResourceAttributes['cluster'] != '' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query",
+        "label": "Cluster"
+      },
+      {
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "name": "log_sources",
+        "options": [
+          { "selected": false, "text": "syslog", "value": "syslog" },
+          { "selected": false, "text": "slurm", "value": "slurm" },
+          { "selected": false, "text": "cesm", "value": "cesm" },
+          { "selected": false, "text": "cesm_casestatus", "value": "cesm_casestatus" },
+          { "selected": false, "text": "cesm_timing", "value": "cesm_timing" },
+          { "selected": false, "text": "cesm_build", "value": "cesm_build" },
+          { "selected": false, "text": "cesm_run", "value": "cesm_run" }
+        ],
+        "type": "custom",
+        "label": "Log Sources"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "title": "Cluster Stats",
+      "type": "row"
+    },
+    {
+      "title": "Jobs Running",
+      "type": "stat",
+      "id": 1,
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 30 }, { "color": "red", "value": 45 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none", "textMode": "value" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Value FROM otel_metrics_gauge WHERE MetricName = 'slurm_account_job_state_total' AND Attributes['state'] = 'RUNNING' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY TimeUnix DESC LIMIT 1",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Jobs Pending",
+      "type": "stat",
+      "id": 2,
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 10 }, { "color": "red", "value": 30 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none", "textMode": "value" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Value FROM otel_metrics_gauge WHERE MetricName = 'slurm_account_job_state_total' AND Attributes['state'] = 'PENDING' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY TimeUnix DESC LIMIT 1",
+        "format": 2
+      }]
+    },
+    {
+      "title": "CPUs Allocated",
+      "type": "stat",
+      "id": 3,
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "blue", "value": null }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none", "textMode": "value" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Value FROM otel_metrics_gauge WHERE MetricName = 'slurm_account_job_state_cpu_alloc' AND Attributes['state'] = 'RUNNING' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY TimeUnix DESC LIMIT 1",
+        "format": 2
+      }]
+    },
+    {
+      "title": "CPUs Total",
+      "type": "stat",
+      "id": 4,
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "blue", "value": null }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "none", "graphMode": "none", "textMode": "value" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Value FROM otel_metrics_gauge WHERE MetricName = 'slurm_cpus_total' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY TimeUnix DESC LIMIT 1",
+        "format": 2
+      }]
+    },
+    {
+      "title": "CPUs Idle",
+      "type": "stat",
+      "id": 5,
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none", "textMode": "value" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Value FROM otel_metrics_gauge WHERE MetricName = 'slurm_cpus_idle' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY TimeUnix DESC LIMIT 1",
+        "format": 2
+      }]
+    },
+    {
+      "title": "CPU Load",
+      "type": "stat",
+      "id": 6,
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 3000 }, { "color": "red", "value": 5000 }] },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none", "textMode": "value" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Value FROM otel_metrics_gauge WHERE MetricName = 'slurm_cpu_load' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY TimeUnix DESC LIMIT 1",
+        "format": 2
+      }]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "id": 101,
+      "title": "Jobs & CPU Over Time",
+      "type": "row"
+    },
+    {
+      "title": "Jobs Running / Pending",
+      "type": "timeseries",
+      "id": 10,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 20, "pointSize": 5 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "RUNNING" }, "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "PENDING" }, "properties": [{ "id": "color", "value": { "fixedColor": "orange", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, Attributes['state'] as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_account_job_state_total' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time, metric ORDER BY time",
+        "format": 1
+      }]
+    },
+    {
+      "title": "CPU Allocation (Allocated / Idle / Total)",
+      "type": "timeseries",
+      "id": 11,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "allocated" }, "properties": [{ "id": "color", "value": { "fixedColor": "blue", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "idle" }, "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "total" }, "properties": [{ "id": "color", "value": { "fixedColor": "white", "mode": "fixed" } }, { "id": "custom.lineStyle", "value": { "dash": [10, 10], "fill": "dash" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'allocated' as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_account_job_state_cpu_alloc' AND Attributes['state'] = 'RUNNING' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        },
+        {
+          "refId": "B",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'idle' as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_cpus_idle' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        },
+        {
+          "refId": "C",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'total' as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_cpus_total' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        }
+      ]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 14 },
+      "id": 102,
+      "title": "Memory & Load",
+      "type": "row"
+    },
+    {
+      "title": "Memory (Allocated / Free / Total)",
+      "type": "timeseries",
+      "id": 12,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "unit": "decmbytes", "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "allocated" }, "properties": [{ "id": "color", "value": { "fixedColor": "blue", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "free" }, "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "total" }, "properties": [{ "id": "color", "value": { "fixedColor": "white", "mode": "fixed" } }, { "id": "custom.lineStyle", "value": { "dash": [10, 10], "fill": "dash" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'allocated' as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_mem_alloc' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        },
+        {
+          "refId": "B",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'free' as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_mem_free' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        },
+        {
+          "refId": "C",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'total' as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_mem_real' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "title": "Head Node Load Average",
+      "type": "timeseries",
+      "id": 13,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": []
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, replaceAll(MetricName, 'system.cpu.load_average.', '') as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName LIKE 'system.cpu.load_average%' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time, metric ORDER BY time",
+        "format": 1
+      }]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "id": 103,
+      "title": "Nodes, Pending Reasons & Partitions",
+      "type": "row"
+    },
+    {
+      "title": "Nodes by State",
+      "type": "stat",
+      "id": 20,
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 24 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none", "textMode": "auto", "orientation": "horizontal" },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Attributes['state'] as state, Value as count FROM otel_metrics_gauge WHERE MetricName = 'slurm_node_count_per_state' AND ResourceAttributes['cluster'] = '${cluster}' AND Value > 0 ORDER BY TimeUnix DESC LIMIT 20",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Pending Reasons",
+      "type": "table",
+      "id": 21,
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 24 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Attributes['reason'] as reason, Value as count FROM otel_metrics_gauge WHERE MetricName = 'slurm_pending_reason_total' AND ResourceAttributes['cluster'] = '${cluster}' AND Value > 0 ORDER BY TimeUnix DESC LIMIT 20",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Partition CPU Allocation",
+      "type": "timeseries",
+      "id": 22,
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 24 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 20, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, Attributes['partition'] as metric, avg(Value) as value FROM otel_metrics_gauge WHERE MetricName = 'slurm_partition_alloc_cpus' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time, metric ORDER BY time",
+        "format": 1
+      }]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 32 },
+      "id": 104,
+      "title": "Disk & Network",
+      "type": "row"
+    },
+    {
+      "title": "System Disk I/O",
+      "type": "timeseries",
+      "id": 30,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 33 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "unit": "Bps", "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "read" }, "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "write" }, "properties": [{ "id": "color", "value": { "fixedColor": "orange", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'read' as metric, sum(Value) as value FROM otel_metrics_sum WHERE MetricName = 'system.disk.io' AND Attributes['direction'] = 'read' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        },
+        {
+          "refId": "B",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'write' as metric, sum(Value) as value FROM otel_metrics_sum WHERE MetricName = 'system.disk.io' AND Attributes['direction'] = 'write' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "title": "System Network I/O",
+      "type": "timeseries",
+      "id": 31,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 33 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "unit": "Bps", "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "transmit" }, "properties": [{ "id": "color", "value": { "fixedColor": "blue", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "receive" }, "properties": [{ "id": "color", "value": { "fixedColor": "purple", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'transmit' as metric, sum(Value) as value FROM otel_metrics_sum WHERE MetricName = 'system.network.io' AND Attributes['direction'] = 'transmit' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        },
+        {
+          "refId": "B",
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfInterval(TimeUnix, INTERVAL 30 second) as time, 'receive' as metric, sum(Value) as value FROM otel_metrics_sum WHERE MetricName = 'system.network.io' AND Attributes['direction'] = 'receive' AND ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(TimeUnix) GROUP BY time ORDER BY time",
+          "format": 1
+        }
+      ]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 41 },
+      "id": 105,
+      "title": "Logs",
+      "type": "row"
+    },
+    {
+      "title": "Log Volume by Source",
+      "type": "timeseries",
+      "id": 40,
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 42 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 80, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT toStartOfInterval(Timestamp, INTERVAL 1 minute) as time, LogAttributes['job'] as metric, count() as value FROM otel_logs WHERE ResourceAttributes['cluster'] = '${cluster}' AND $__timeFilter(Timestamp) GROUP BY time, metric ORDER BY time",
+        "format": 1
+      }]
+    },
+    {
+      "title": "Recent Logs",
+      "type": "table",
+      "id": 41,
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 50 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT Timestamp, LogAttributes['job'] as source, Body FROM otel_logs WHERE ResourceAttributes['cluster'] = '${cluster}' AND LogAttributes['job'] IN (${log_sources:sqlstring}) AND $__timeFilter(Timestamp) ORDER BY Timestamp DESC LIMIT 500",
+        "format": 2
+      }]
+    }
+  ]
+}

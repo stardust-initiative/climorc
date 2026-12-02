@@ -1,0 +1,5 @@
+# Example Packer variables file (not loaded automatically; pass with -var-file).
+build_region        = "us-east-1"
+build_instance_type = "t3.medium"
+ami_users           = ["<aws_account_id>"]
+ami_regions         = ["us-east-1"]

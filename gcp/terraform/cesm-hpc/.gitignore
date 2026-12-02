@@ -1,0 +1,15 @@
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+tfplan
+
+# Cluster Toolkit gcluster output (generated from blueprints)
+**/gcluster-out/
+
+# Legacy gcluster output (pre-restructure)
+deployments/cesm-cluster/
+
+# Real per-deployment tfvars are gitignored via the root .gitignore
+# (issue #152); the terraform.tfvars.example templates ARE committed.

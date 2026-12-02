@@ -1,0 +1,558 @@
+# Configuration Reference
+
+`climorc` ships with **neutral defaults** and no baked-in organization identity.
+Everything organization- or account-specific — your naming prefix, cloud account
+IDs, project IDs, buckets, and cluster topology — is supplied by you through a
+handful of **gitignored** local files. This page is the map of every one of those
+surfaces: what it configures, and where each value belongs.
+
+Nothing here is a secret store. Cloud credentials are resolved at runtime from
+the provider credential chain (AWS profiles / GCP ADC) and long-lived secrets
+(deploy keys, ClickHouse credentials) live in cloud secret managers, never in the
+repo. See [SECURITY.md](../SECURITY.md).
+
+## The five configuration surfaces
+
+| Surface | File (gitignored) | Template (tracked) | Drives |
+|---|---|---|---|
+| **CLI runtime config** | `.env` | [`.env.example`](../.env.example) | the `climorc` CLI — `CLIMORC_*` env vars |
+| **Cluster registry** | `clusters.yaml` | `clusters.yaml.example` | which clusters exist (CLI) |
+| **Bucket-sync registry** | `bucket-sync.yaml` | `bucket-sync.yaml.example` | data-sync jobs (CLI **and** Terraform) |
+| **Infra inputs** | `terraform.tfvars` (per root) | `terraform.tfvars.example` | Terraform (`terraform apply`) |
+| **GCP Ansible inventory** | `gcp/ansible/inventories/*/gcp_compute.yml` | `gcp_compute.yml.example` | GCP controller discovery (Ansible) |
+
+Admin operations (image builds, cluster lifecycle, deploy keys) are `climorc`
+sub-commands driven by these same surfaces — there is no separate admin-config
+file. Terraform remote state also has a **backend** config — normally nothing to
+create, see [Terraform backends](#terraform-backends).
+
+For each surface the pattern is the same: **copy the `*.example` to the real
+(gitignored) name and edit it.** The CLI registries even fall back to their
+`.example` file when no real file exists, so a fresh checkout runs out of the box
+with placeholder names.
+
+If you keep `.env` in a (private) config repo so a team shares it, put secrets —
+for example the ClickHouse API key that `climorc observe` uses — in a gitignored
+`.env.local` next to it. Values there override `.env`.
+
+> **GCP Ansible inventory note.** The `gcp_compute.yml` dynamic inventory needs
+> the GCP project as a **literal** in its `projects:` list — the
+> `google.cloud.gcp_compute` plugin does not template that field. So copy each
+> `gcp_compute.yml.example` to `gcp_compute.yml` and set your project there. The
+> project is *also* read from `CLIMORC_GCP_PROJECT` for the IAP-tunnel
+> ProxyCommand and the `gcp-secrets` role (via `group_vars`, which *do*
+> template), so set `CLIMORC_GCP_PROJECT` in `.env` too — `climorc` exports it to
+> Ansible. Set the same project in both places.
+
+## The master prefix
+
+One variable, `CLIMORC_PREFIX` (Terraform: `prefix`), drives every
+`{prefix}-*` name across the whole system — object-store buckets, Terraform
+backends, and other org-specific resources — so naming stays consistent across
+AWS, GCP, and both environments.
+
+- **Default:** `myorg` — a deliberate placeholder. Bucket names are globally
+  unique, so forgetting to set the prefix fails safely on a nonexistent `myorg-*`
+  bucket rather than colliding with real data.
+- **Set it once**, in `.env`. The CLI passes it to Terraform as `TF_VAR_prefix`
+  and to Ansible as `CLIMORC_PREFIX`, so it is never restated per root.
+- Generic `cesm-*` names are the **model**, not your org — they are *not*
+  prefixed and stay as-is.
+
+In the YAML registries **and** in Terraform `terraform.tfvars`, a `{prefix}` token
+in a name value is resolved against `CLIMORC_PREFIX`, so you set the prefix once
+and every name follows. See
+[The org prefix and Terraform](#the-org-prefix-and-terraform).
+
+## CLI runtime config (`.env` / `CLIMORC_*`)
+
+The Python CLI reads settings from environment variables and a `.env` in your
+**config root** (gitignored), powered by pydantic-settings. Resolution order,
+highest priority first: **environment variable → `.env` → built-in default.**
+
+### Where the config root is
+
+`.env`, `clusters.yaml` and `bucket-sync.yaml` are looked up in the config root,
+resolved in this order:
+
+1. **`$CLIMORC_HOME`** — explicit, wins outright.
+2. The nearest ancestor of **the directory you ran `climorc` in** containing any
+   of `clusters.yaml`, `bucket-sync.yaml` or `.env`.
+3. The climorc source tree itself.
+
+Anchoring on the invocation directory rather than on climorc's install location
+is what lets your configuration live in **its own repository**: keep a config
+repo holding `.env`, the registries and your Terraform deployment dirs, run
+`climorc` from anywhere inside it, and the tool picks it up. (3) keeps the
+single-checkout workflow — clone climorc, configure it in place, run it there —
+working with no setup.
+
+One asymmetry is deliberate: when you set `$CLIMORC_HOME`, climorc does **not**
+fall back to the `.example` templates in its own tree. You named a root; if the
+config is not there, that is an error worth seeing, not a reason to silently run
+against the topology that happens to ship with the tool.
+
+[`.env.example`](../.env.example) documents **every** variable with its default
+and a description — copy it (`cp .env.example .env`) and uncomment what you need.
+The variables are grouped by section; the section name is part of the env prefix:
+
+| Section | Env prefix | Examples |
+|---|---|---|
+| Core | `CLIMORC_` | `CLIMORC_PREFIX`, `CLIMORC_HOME`, `CLIMORC_CLUSTERS_FILE`, `CLIMORC_BUCKET_SYNC_FILE` |
+| AWS | `CLIMORC_AWS_` | `CLIMORC_AWS_DEFAULT_PROFILE`, `CLIMORC_AWS_DEFAULT_REGION`, `CLIMORC_AWS_S3_BUCKET` |
+| GCP | `CLIMORC_GCP_` | `CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT`, `CLIMORC_GCP_DEFAULT_ZONE`, `CLIMORC_GCP_GCS_BUCKET` |
+| Paths | `CLIMORC_PATH_` | `CLIMORC_PATH_WS_OUTPUT_DIR`, `CLIMORC_PATH_SHARED_CESM_DIR` |
+| Sync | `CLIMORC_SYNC_` | `CLIMORC_SYNC_GCP_PROJECT` |
+| Cost | `CLIMORC_COST_` | `CLIMORC_COST_GCP_PROJECT`, `CLIMORC_COST_GCP_COST_DATASET` |
+| Observe | `CLIMORC_OBSERVE_` | `CLIMORC_OBSERVE_CLICKHOUSE_API_KEY_ID` (+ secret, org/service IDs) |
+| CESM mods (**deprecated**) | `CLIMORC_CESM_` | `CLIMORC_CESM_MODS_GH_ORG`, `CLIMORC_CESM_MODS_REPO`, `CLIMORC_CESM_MODS_SECRET`, `CLIMORC_CESM_MODS_ALIASES` — moved to `cesm_mods:` in [`clusters.yaml`](#cesm-mods-cesm_mods). Honoured for one more release, with a warning, only for a cluster whose `clusters.yaml` declares no `cesm_mods`; see [cesm-mods.md](cesm-mods.md) |
+
+Most `{prefix}-*` names (`CLIMORC_AWS_S3_BUCKET`, `CLIMORC_GCP_GCS_BUCKET`, key
+name, …) are **composed from `CLIMORC_PREFIX`** if you don't set them explicitly —
+so setting the prefix is usually enough. Setting a specific bucket var overrides
+the composed default.
+
+**Account-specific vars with an empty default** (you must set these, or leave the
+matching feature unused):
+
+| Variable | Purpose |
+|---|---|
+| `CLIMORC_AWS_DEFAULT_PROFILE` | AWS CLI profile. Empty = default credential chain (env vars / instance role). |
+| `CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT` | Compute service-account email for GCP instances. |
+| `CLIMORC_GCP_PROJECT` | GCP project for admin ops (cluster deploy/destroy, image build). Empty = falls back to the active `gcloud config` project. |
+| `CLIMORC_COST_GCP_PROJECT` | GCP project holding the cost dataset (`climorc cost` backfill). |
+| `CLIMORC_SYNC_GCP_PROJECT` | GCP project that runs the Storage Transfer jobs. |
+| `CLIMORC_OBSERVE_CLICKHOUSE_*` | ClickHouse Cloud org-API key + org/service UUIDs (`climorc observe`). |
+
+## Deployment registries (`clusters.yaml`, `bucket-sync.yaml`)
+
+Your cluster and sync **topology** is yours, not the tool's, so it lives in
+external YAML rather than being hardcoded. Both are gitignored with a tracked
+`.example` template, and both fall back to the `.example` when no real file
+exists. Resolution: `$CLIMORC_CLUSTERS_FILE` → `clusters.yaml` in the config root
+→ `clusters.yaml.example` (and the analogous `$CLIMORC_BUCKET_SYNC_FILE` chain).
+See [Where the config root is](#where-the-config-root-is) — with `$CLIMORC_HOME`
+set, the `.example` fallback is skipped.
+
+### `clusters.yaml`
+
+Declares the clusters `climorc` can address, per cloud. An entry names its zone and
+anything that does not follow a convention; everything else is derived:
+
+```yaml
+prefix: acme                 # optional here — CLIMORC_PREFIX still wins
+cesm_mods:                   # optional — apply-cesm-mods defaults, every cluster (below)
+  repo: git@github.com:acme/cesm-mods.git
+gcp:
+  project: acme-cloud        # optional here — CLIMORC_GCP_PROJECT still wins
+  default_cluster: euw4
+  clusters:
+    euw4:     {zone: europe-west4-b, network: acme-vpc}
+    usc1-dev: {zone: us-central1-b, network: acme-vpc-us-dev, shape: h4d}
+aws:
+  profile: acme
+  default_cluster: eun1
+  clusters:
+    eun1:
+      zone: eu-north-1b
+      bucket: acme-cesm-data          # a name that predates the convention
+      tfvars: {custom_ami_id: ami-0…} # per-cluster Terraform inputs
+```
+
+| Derived from the entry | Example |
+| --- | --- |
+| `cluster_name` | `cesm-euw4b`, `cesm-euw4b-dev` |
+| data bucket | `{prefix}-model-data-{region_code}[-dev]` |
+| Terraform backend key/prefix | `gcp/cesm-hpc/euw4b` |
+| gcluster blueprint | rendered from the declared `partitions:` (or the `shape:` shorthand — `multi`, `h4d`) |
+| Ansible inventory + `group_vars` | rendered from the entry |
+| tasks per node | **Physical cores** of the default partition (GCP: h4d 192, h3 88, c2d 56) or the compute instance type (AWS: hpc7a.96xlarge 192, .48xlarge 96). c2d-highcpu-112 is 112 vCPUs over 56 cores — CESM wants one rank per core |
+| node ceilings | GCP prod 50/20/20, dev 5/5/5. AWS prod 50, dev 5 |
+| AWS compute instance type | `hpc7a.96xlarge` — 192 cores + EFA, the counterpart of GCP's `h4d-standard-192`. Set `compute:` to change it; tasks-per-node follows |
+| AWS availability zone, project name, key pair, checksums secret | from `zone` and the naming conventions |
+
+Every one of those accepts an explicit override (`cluster_name:`, `bucket:`,
+`nodes: {h4d: 7}`, `controller:`, `compute:`, `lustre_name:`, `backend_key:` …), and
+anything in `tfvars:` wins over a derived value, so a cluster that predates a
+convention keeps the name it was built with.
+
+**The keys an entry may set.** A key climorc does not read is rejected by name, with a
+suggestion — a typo that silently does nothing is worse than one that stops you. The
+data bucket in particular is `bucket:`, **not** `gcs_bucket:`: the latter is the
+*normalized* field name climorc produces, so it is an easy thing to reach for, and it
+used to be accepted and then ignored while the bucket was derived instead (#240).
+
+| cloud | keys |
+| --- | --- |
+| both | `zone`, `region`, `dev`, `cluster_name`, `bucket`, `nodes`, `tasks_per_node`, `config_batch`, `extra_files`, `tfvars`, `cesm_mods` |
+| GCP | `partitions`, `shape`, `default_partition`, `controller`, `image_family`, `network`, `subnetwork`, `lustre_name`, `slurm_label`, `project`, `patches`, `blueprint_vars`, `backend_prefix`, `gcluster_backend_prefix`, `config_machines` |
+| AWS | `compute`, `profile`, `project_name`, `key_name`, `ssm_bucket`, `backend_key`, `scripts_checksums_secret_name` |
+
+`tfvars:` and `blueprint_vars:` take arbitrary content by design — they are the escape
+hatches to Terraform and to the blueprint, so their *contents* are never validated. An
+entry that opts out of derivation entirely (`deployment_dir:`/`ansible_inventory:`) is
+passed through untouched, as before.
+
+**What an AWS entry still has to say.** Everything above is derived; what remains is
+genuinely account-specific and cannot be guessed:
+
+| key | why it cannot be derived |
+| --- | --- |
+| `pcluster_role_arn` (in `tfvars`) | the ARN of your ParallelCluster API role, unique per account and stack |
+| `custom_ami_id` (in `tfvars`) | the CESM AMI you built, per region |
+| `secret_names` (in `tfvars`) | which Secrets Manager entries this cluster may read |
+| `pcluster_ui_admin_email`, `slack_*` (in `tfvars`) | your addresses; optional |
+
+A dev cluster that shares prod's key pair, SSM document and workstation role also
+says so explicitly (`create_key_pair: false`, `create_ssm_document: false`,
+`analysis_workstation_role_name`, `shared_ssm_*`) — deliberately *not* derived from
+`dev: true`, because the first dev cluster in a fresh account has no prod to share
+with and must create its own. `climorc clusters
+show <alias>` prints the expansion, and `climorc clusters render <alias>` writes the
+resulting Terraform root and inventory into the workspace for inspection.
+
+**Rendered, not committed.** Deployment roots and inventories are build artifacts,
+written to `$CLIMORC_WORKSPACE` (default `~/.cache/climorc/workspace`) when a command
+needs them. Both state layers are remote, so the workspace is disposable.
+
+**Escape hatches, in increasing order of commitment.** The registry is meant to make
+the common case short, not to become the only way to express a cluster:
+
+| you need | reach for |
+| --- | --- |
+| a different value for something climorc derives | the override key (`cluster_name:`, `bucket:`, `nodes:`, `controller:` …) |
+| a Terraform input the entry does not name | `tfvars:` — passed straight into `terraform.tfvars` |
+| a different custom image family on one cluster (e.g. to canary a new image on dev) | `image_family:` — overrides the cloud-wide `gcp.image_family` |
+| a **gcluster blueprint** var: Lustre size or tier, machine or disk type, the RDMA CIDR | `blueprint_vars:` — applied last, so it overrides derived values too |
+| an extra Terraform file in the root (`moved.tf`) | `extra_files:` — linked from `<cloud>/terraform/cesm-hpc/extras/` |
+| a vendored slurm-gcp fix, on this cluster only | `patches:` — see **Vendored slurm-gcp Patches** in [AGENTS.md](../AGENTS.md) |
+| a different mods repo, branch or alias on this cluster only | `cesm_mods:` — merged over the top-level block (below) |
+| a topology the shapes do not cover (new partition kind, a login node, a different filesystem) | a **new shape template** — engineering, see [new-deployment.md](new-deployment.md) |
+| to stop using the registry for this cluster entirely | **eject** (below) |
+
+```yaml
+usc1-dev:
+  zone: us-central1-b
+  network: acme-vpc-us-dev
+  shape: h4d
+  blueprint_vars: {lustre_size_gib: 18000, lustre_throughput_tier: 500}
+  patches: [slurm-gcp-topology-no-restart.patch]
+```
+
+`blueprint_vars` exists so that changing one cluster's Lustre tier does not mean
+editing a shape template every cluster of that shape shares. If you find yourself
+wanting to edit a template for a single cluster, that is the signal to use it.
+
+**Ejecting.** A cluster can leave the rendered model permanently and keep its
+directories forever:
+
+```bash
+climorc clusters render usc1-dev            # prints where it wrote the root + inventory
+cp -r <that root> gcp/terraform/cesm-hpc/deployments/us-central1-b-dev
+```
+
+then point the entry at what you copied:
+
+```yaml
+usc1-dev:
+  deployment_dir: gcp/terraform/cesm-hpc/deployments/us-central1-b-dev
+  ansible_inventory: gcp/ansible/inventories/usc1-dev/gcp_compute.yml
+  # …the rest of the old-schema keys
+```
+
+From then on climorc renders nothing for it and you own those files. Nothing forces
+the round trip back.
+
+**Older registries keep working.** An entry that carries `deployment_dir` /
+`ansible_inventory` — or that omits `zone` — is passed through untouched and its
+hand-maintained directories are used as before.
+
+Each cloud's **`default_cluster`** names the cluster every command acts on when
+`--cluster/-c` is not given:
+
+```yaml
+aws:
+  default_cluster: eun1              # registry alias...
+  # default_cluster: cesm-eun1b-prod # ...or the full cluster_name; both resolve
+  clusters:
+    eun1: {...}
+```
+
+Anywhere a cluster is named — `default_cluster`, `--cluster/-c`, or
+`CLIMORC_{AWS,GCP}_DEFAULT_CLUSTER` — the alias and the full `cluster_name` are
+interchangeable, since the alias is deliberately not derivable from the deployed
+name (`euw4` vs `cesm-euw4b`).
+
+#### CESM mods (`cesm_mods`)
+
+What `apply-cesm-mods` defaults to on the cluster — the mods repo, its deploy key,
+the default ref and `-r` aliases. Declared at the **top level** of `clusters.yaml` for
+every cluster on both clouds, and optionally per cluster, merged over it (scalar keys
+replace; `aliases` merge by name, the cluster's entry winning):
+
+```yaml
+cesm_mods:
+  gh_org: git@github.com:acme                   # default repo = <gh_org>/cesm-mods.git
+  repo: git@github.com:acme/acme-cesm-mods.git  # or name it outright (wins)
+  secret: acme-cesm-mods-deploy-key             # deploy key for the default repo
+  ref: main                                     # default -b
+  aliases:
+    extra: {url: git@github.com:acme/extra-mods.git, secret: extra-mods-deploy-key}
+gcp:
+  clusters:
+    usc1-dev: {zone: us-central1-b, cesm_mods: {ref: my-feature-branch}}
+```
+
+Keys: `gh_org`, `repo`, `secret`, `ref`, `aliases` (each `{url, secret?}`); all
+optional, unknown ones rejected. `climorc {aws,gcp} cluster configure` resolves the
+block for the cluster being configured and Ansible (`cesm-common`) writes it to
+`/etc/profile.d/cesm-mods.sh`. Every `secret` must be readable by the cluster (AWS:
+list it in `tfvars.secret_names`). Full contract and validation rules:
+[cesm-mods.md](cesm-mods.md). This replaces the deprecated `CLIMORC_CESM_MODS_*` `.env`
+vars.
+
+### `bucket-sync.yaml`
+
+Declares which cluster outputs sync into the central sink bucket. This **one file
+drives both sides**: the Terraform in `bucket-sync/` `yamldecode`s it to *create*
+the Storage Transfer jobs, and `climorc bucket-sync` reads it to trigger/monitor
+them. Jobs get stable custom names (`transferJobs/{prefix}-<alias>`), so the alias
+is the only reference — no GCP-assigned IDs are ever stored. Set the `project`
+field (or `CLIMORC_SYNC_GCP_PROJECT`) to the GCP project that runs the jobs.
+
+## Infra inputs (Terraform `terraform.tfvars`)
+
+Every Terraform root reads a gitignored `terraform.tfvars` and ships a tracked
+`terraform.tfvars.example`. Copy the example in each root you deploy and fill in
+your values. The roots and their key account-specific variables:
+
+| Terraform root | Key account-specific inputs |
+|---|---|
+| `aws/terraform/cesm-hpc/deployments/<region>-<env>/` | `aws_profile`, `pcluster_role_arn` (`arn:aws:iam::<ACCOUNT_ID>:role/…`), `custom_ami_id`, `secret_names`, `pcluster_ui_admin_email` / `slack_*` (only if the UI is enabled). Bucket/key names compose from the prefix — set them only to diverge from the convention. |
+| `gcp/terraform/cesm-hpc/deployments/<zone>-<env>/` | `project_id`, `region`/`zone`, `deployment_name`, `gcs_data_bucket`, `service_account_name`, `workstation_service_account_name` |
+| `bucket-sync/` | `prefix`, `project_id`, `aws_profile` |
+| `aws/terraform/` (one-time account bootstrap) | `github_actions_sub` (`<org>:/<repo>:*`), `admin_email`, `admin_user_name` |
+| `aws/cost-monitoring/`, `gcp/cost-monitoring/` | account ID / project ID for the CUR→S3 / BigQuery→GCS cost export |
+
+Per-deployment differences belong in `terraform.tfvars`; the module trees
+themselves are shared (symlinked templates). A Terraform `default` can't reference
+another variable, so `{prefix}-*` names use the pattern
+`default = ""` + a `locals` fallback to `"${var.prefix}-…"`.
+
+> **Standing up a brand-new cluster** (not just filling in an existing deployment's
+> tfvars) also involves creating the deployment directory, a `clusters.yaml` entry,
+> and an Ansible inventory. The end-to-end scaffold is
+> [docs/new-deployment.md](new-deployment.md).
+
+## Terraform backends
+
+Each deployable root has a `backend.tf` selecting remote state (S3 for AWS, GCS
+for GCP). Backend blocks cannot interpolate variables, so every root uses
+Terraform **partial configuration**: the tracked `backend.tf` carries only
+deployment identity (the state `key`/`prefix`, region, encryption), and the
+org-specific state bucket is supplied at `init` time.
+
+**There is normally nothing to create.** The bucket is fully derivable — it is
+`{prefix}-tfstate`, i.e. `CLIMORC_PREFIX` plus `-tfstate` — so
+`climorc {aws,gcp} cluster deploy/destroy` passes it directly:
+
+```
+terraform -chdir=<root> init -input=false \
+  -backend-config=bucket=<prefix>-tfstate \
+  [-backend-config=profile=<CLIMORC_AWS_DEFAULT_PROFILE>]   # s3 backends only
+```
+
+On GCP the CLI exports the same value as `TFSTATE_BUCKET`, so `deploy.sh` places
+the **gcluster** (cluster-layer) state in that bucket too — both state layers
+come from one setting.
+
+If your state bucket does not follow the convention, set `CLIMORC_TF_STATE_BUCKET`
+in `.env` and everything above follows it.
+
+### Roots you init by hand
+
+`bucket-sync/`, `*/cost-monitoring/deployments/*`, and `gcp/terraform/workstations`
+are applied directly rather than through the CLI, so pass the bucket yourself:
+
+```bash
+terraform -chdir=bucket-sync init -backend-config=bucket=<your-tfstate-bucket>
+```
+
+### Overriding a single root
+
+If one root must diverge (a different bucket, extra backend keys), drop a
+gitignored `backend.hcl` beside its `backend.tf` — copy the template at the repo
+root (`backend.hcl.example`). **When present it wins outright** over the derived
+values, for both `terraform init` and GCP's `deploy.sh`.
+
+> **Migrating an existing checkout.** Because the bucket left `backend.tf`, each
+> already-initialized root needs one `terraform init -reconfigure` (the CLI's
+> deploy/destroy pass `-backend-config` for you; add `-reconfigure` the first
+> time). This only rewrites the local `.terraform/` cache — remote state is
+> untouched.
+
+## The org prefix and Terraform
+
+Terraform reads `TF_VAR_*` environment variables only, so the CLI bridges the
+prefix across: every `climorc` subprocess gets **`TF_VAR_prefix`** set from
+`CLIMORC_PREFIX`. Roots that declare `variable "prefix"` — both cluster
+deployment roots and `bucket-sync` — therefore pick up your org prefix without it
+being restated in each `terraform.tfvars`.
+
+On top of that, name-shaped variables resolve a literal **`{prefix}`** template
+against it, the same way `clusters.yaml` and `bucket-sync.yaml` do:
+
+```hcl
+# terraform.tfvars — no org name anywhere
+gcs_data_bucket = "{prefix}-model-data-usc1"
+s3_data_bucket  = "{prefix}-model-data-eun1-dev"
+```
+
+AWS additionally composes a conventional default when the variable is left empty:
+`key_name` → `{prefix}-cesm-parallelcluster`, `public_key_path` →
+`~/.ssh/{prefix}-cesm-parallelcluster.pub`, `s3_data_bucket` → `{prefix}-cesm-data`.
+Omit those lines entirely unless your deployment diverges from the convention.
+
+Running Terraform by hand, outside the CLI? `export TF_VAR_prefix=<your-org>`
+first, or set `prefix` explicitly in that root's `terraform.tfvars`.
+
+## Admin operations (the `climorc` CLI)
+
+Admin operations (image builds, cluster lifecycle, deploy keys) are `climorc`
+sub-commands — `climorc {aws,gcp} cluster`, `climorc {aws,gcp} image`,
+`climorc {aws,gcp} deploy-key`. They shell out to `aws`/`gcloud`/`gcluster`/
+`terraform`/`ansible`, and the CLI composes their environment from your `.env`
+settings, so ansible's `lookup('env', …)` and the cloud tools see the same values
+— no separate admin-config file. The relevant `CLIMORC_*` vars:
+
+| Variable | Purpose |
+|---|---|
+| `CLIMORC_PREFIX` | Org prefix; injected into every admin subprocess (ansible `lookup('env', 'CLIMORC_PREFIX')`, `{prefix}-*` names). |
+| `CLIMORC_AWS_DEFAULT_PROFILE` | AWS CLI profile; injected as-is for admin subprocesses. Empty = default credential chain. |
+| `CLIMORC_GCP_PROJECT` | GCP project for `image build` (empty falls back to the active `gcloud config`). Cluster deploy takes its project from the deployment's `terraform.tfvars`. |
+| `CLIMORC_AWS_DEFAULT_REGION` | AWS region; defaults to `eu-north-1`. |
+
+## Secrets (not in the repo)
+
+Long-lived secrets are fetched at runtime from cloud secret managers and are
+**never** stored in the tree:
+
+- **GitHub deploy keys** (CESM mods repos) — AWS Secrets Manager + GCP Secret
+  Manager; the cluster nodes are granted read access. See the "Deploy Key Setup"
+  sections in [aws/README.md](../aws/README.md) / [gcp/README.md](../gcp/README.md).
+  Only the secret *names* are configuration (`cesm_mods.secret` and each
+  `cesm_mods.aliases.<name>.secret` in `clusters.yaml`) — see
+  [cesm-mods.md](cesm-mods.md).
+- **ClickHouse credentials** — the data-plane credentials used by the OTel
+  collectors / `climorc cost` live in a secret; the control-plane org-API key used
+  by `climorc observe` is in `.env` (`CLIMORC_OBSERVE_*`).
+
+
+## Whose config is it — climorc's, or yours?
+
+The question to ask of any setting: **would it be identical for a different application
+on the same cluster?**
+
+| | Examples | Ships in |
+| --- | --- | --- |
+| **climorc's** — true of the cluster | Slurm timeouts, partition topology, node ceilings, machine capabilities | the tool |
+| **yours** — true of your model | compiler flags, MPI affinity, CESM machine/batch XML | your config repo |
+
+Slurm does not care what you run, so `ResumeTimeout` is climorc's. `I_MPI_PIN_DOMAIN` is
+Intel-MPI-specific and its values came from tuning one CESM case on one machine type, so
+it is yours.
+
+climorc ships a **working** set of CESM CIME templates, so this repo runs your clusters
+with no config repo at all. To override them, drop your own beside your `clusters.yaml`:
+
+```
+your-config-repo/
+  clusters.yaml
+  cesm-configs/
+    config_machines.xml.j2
+    config_compilers.xml.j2
+    config_batch.xml.j2
+```
+
+`climorc <cloud> cluster configure` picks the directory up automatically when it exists
+and passes it to the Ansible role; absent, the bundled templates are used. Note this
+resolves *differently* from the registry: `clusters.yaml` never falls back (a
+misconfigured `CLIMORC_HOME` should be an error, not somebody else's clusters), whereas
+CESM templates always do.
+
+The templates receive `cluster_partitions` — the cluster's partitions with the core
+count, ISA and RDMA flag of each — so an override still gets per-partition rendering for
+free.
+
+
+## Fresh-org checklist
+
+To stand up `climorc` for a new organization, provide:
+
+1. **`CLIMORC_PREFIX` / `prefix`** = your org short name — in `.env` and every
+   `terraform.tfvars`.
+2. **`.env`** — `cp .env.example .env`; set your AWS profile / GCP project /
+   service account vars as needed (this is the single home for the admin knobs
+   the CLI injects into ansible/gcluster/packer).
+3. **`clusters.yaml`** and **`bucket-sync.yaml`** — `cp` the `.example`s and edit
+   to your clusters (or keep the defaults to mirror this repo's topology).
+4. **Terraform `terraform.tfvars`** — in each root you deploy; fill account IDs,
+   role ARNs, project IDs, AMI/image IDs, buckets.
+5. **Terraform backend** — your state bucket in `backend.tf` (or `backend.hcl`).
+6. **Secrets** — store your GitHub deploy key(s) and ClickHouse credentials in the
+   cloud secret managers.
+
+Then follow the from-zero quickstart in the [README](../README.md) and the
+per-cloud guides.
+
+## GCP Ansible connection settings
+
+A GCP cluster entry may set `ansible_vars`, a mapping forwarded to the normal
+playbook. For example:
+
+```yaml
+ansible_vars:
+  ansible_user: verified_oslogin_username
+  ansible_ssh_private_key_file: /home/operator/.ssh/google_compute_engine
+  climorc_gcloud_executable: /opt/google-cloud-sdk/bin/gcloud
+```
+
+The IAP proxy derives project and zone from the selected cluster, including after
+a zone change. An explicit `ansible_ssh_common_args` overrides the generated proxy;
+keep any embedded project/zone current yourself. Omit these options to retain the
+existing connection defaults. Use the operator's verified OS Login identity and
+key path; these settings neither register keys nor grant access. Never store
+credential values or private-key contents in `ansible_vars`: values are passed as
+command arguments. Per-cluster `cesm_mods` configuration remains supported.
+
+## GCP reusable deployment options
+
+See [setup and reuse](isolated-gcp-recipe.md) for `dedicated_identity`, exact `image`,
+optional IAM/API management, component selection, and builder identity/network
+arguments. Existing defaults remain unchanged.
+
+## Optional C4D partition
+
+The `multi-c4d` shape adds C4D to the existing multi-family deployment. See
+[C4D wiring, retention, and safe deployment](c4d-partition.md). Existing shapes
+are unchanged; adopting C4D on a live cluster requires state/plan review.
+
+### Retired cluster inventory
+
+Use `gcp.retired_clusters` or `aws.retired_clusters` for historical records that
+must remain discoverable without becoming operational targets. Each alias maps
+to a record with a required `cluster_name`; additional fields document retirement
+date, location, former resources and persistent evidence. Inspect with
+`climorc clusters retired [alias] --cloud gcp`. These records are excluded from
+active lookup, rendering and lifecycle commands. An alias cannot be present in
+both active and retired mappings. For example:
+
+```yaml
+gcp:
+  retired_clusters:
+    old1:
+      cluster_name: cesm-old1
+      zone: asia-east1-a
+      retired_on: "2025-06-30"
+      notes: Compute torn down; the data bucket and base network were kept.
+```

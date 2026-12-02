@@ -1,0 +1,30 @@
+# OPTIONAL per-root Terraform backend override.
+#
+# You normally do NOT need this file. Terraform backend blocks cannot interpolate
+# variables, so each root's tracked `backend.tf` carries only deployment identity
+# (state key/prefix, region) and the org-specific state bucket is supplied at
+# init time. `climorc {aws,gcp} cluster deploy/destroy` derives it from your
+# settings — `{prefix}-tfstate`, or CLIMORC_TF_STATE_BUCKET if you set one — and
+# passes it as `-backend-config=bucket=...`, so there is nothing to create.
+#
+# Copy this file to `backend.hcl` INSIDE a specific Terraform root only when that
+# root must diverge from the convention (a different bucket, extra backend keys).
+# When present it wins outright over the derived values.
+#
+#     cp backend.hcl.example <root>/backend.hcl
+#     terraform -chdir=<root> init -backend-config=backend.hcl
+#
+# For roots you init by hand rather than through the CLI (bucket-sync/,
+# */cost-monitoring/deployments/*, gcp/terraform/workstations), either copy this
+# file in or pass the value directly:
+#
+#     terraform -chdir=bucket-sync init -backend-config=bucket=myorg-tfstate
+#
+# `backend.hcl` is gitignored — never commit a real one.
+
+bucket = "myorg-tfstate"
+
+# AWS (s3 backend) roots only. The AWS CLI profile that can read the state
+# bucket — this is your local profile name, NOT your org prefix. Omit the line
+# entirely to use the default credential chain (env vars, SSO, instance role).
+# profile = "my-aws-profile"

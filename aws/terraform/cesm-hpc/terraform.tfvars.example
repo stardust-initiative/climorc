@@ -1,0 +1,119 @@
+# =============================================================================
+# Terraform Variables Example
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your environment.
+#
+# Usage:
+#   cp terraform.tfvars.example terraform.tfvars
+#   # Edit terraform.tfvars with your values
+#   terraform plan
+#   terraform apply
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# General Settings
+# -----------------------------------------------------------------------------
+
+# Drives {prefix}-* composition. climorc exports TF_VAR_prefix from CLIMORC_PREFIX
+# for the deployment roots; set it explicitly here if you apply this root by hand.
+prefix       = "myorg"
+aws_region   = "us-east-1"
+aws_profile  = ""  # Leave empty to use default profile
+environment  = "dev"
+project_name = "cesm-hpc"
+
+# -----------------------------------------------------------------------------
+# ParallelCluster Settings
+# -----------------------------------------------------------------------------
+
+cluster_name            = "cesm-cluster"
+pcluster_api_stack_name = "ParallelClusterApi"
+
+# IAM role ARN the ParallelCluster API provider assumes (account-specific).
+# Find it in the ParallelCluster API CloudFormation stack outputs.
+pcluster_role_arn = "arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-..."
+
+# -----------------------------------------------------------------------------
+# SSH Access (REQUIRED)
+# -----------------------------------------------------------------------------
+
+# Name for the EC2 key pair (will be created by Terraform)
+key_name = "{prefix}-cesm-parallelcluster"
+
+# Path to your SSH public key file
+# public_key_path = "~/.ssh/{prefix}-cesm-parallelcluster.pub"
+
+## SSH ingress removed — all access is via SSM (no inbound ports needed)
+
+# -----------------------------------------------------------------------------
+# Networking
+# -----------------------------------------------------------------------------
+
+vpc_cidr             = "10.0.0.0/16"
+public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
+private_subnet_cidrs = ["10.0.10.0/24", "10.0.11.0/24"]
+
+# Cost optimization: use single NAT Gateway (less HA, lower cost)
+enable_nat_gateway = true
+single_nat_gateway = true
+
+# -----------------------------------------------------------------------------
+# Head Node Configuration
+# -----------------------------------------------------------------------------
+
+head_node_instance_type    = "c5.2xlarge"
+head_node_root_volume_size = 100
+
+# -----------------------------------------------------------------------------
+# Compute Node Configuration
+# -----------------------------------------------------------------------------
+
+compute_instance_type    = "hpc6a.48xlarge"
+compute_root_volume_size = 50
+
+# Auto-scaling configuration
+# MinCount=0 ensures you only pay for compute when jobs are running
+compute_min_count = 0
+compute_max_count = 50
+
+# -----------------------------------------------------------------------------
+# Custom AMI (Optional)
+# -----------------------------------------------------------------------------
+
+# Leave empty to use the default ParallelCluster AMI
+# Set to your custom AMI ID built with Packer
+custom_ami_id = ""
+# custom_ami_id = "ami-0123456789abcdef0"
+
+# -----------------------------------------------------------------------------
+# FSx for Lustre Configuration
+# -----------------------------------------------------------------------------
+
+# Storage capacity in GB (minimum 1200)
+fsx_storage_capacity = 1200
+
+# SCRATCH_2: Temporary storage, cost-effective, higher throughput
+# PERSISTENT_2: Durable storage, data persists after cluster deletion
+fsx_deployment_type = "PERSISTENT_2"
+
+# Per-unit throughput for PERSISTENT deployments (MB/s per TiB)
+# Options: 125, 250, 500, 1000
+fsx_per_unit_throughput = 250
+
+# -----------------------------------------------------------------------------
+# S3 Bucket for Data
+# -----------------------------------------------------------------------------
+
+# S3 bucket for CESM data (created by Terraform)
+# Data is organized with input/ and output/ prefixes
+s3_data_bucket = "{prefix}-cesm-data"
+
+# -----------------------------------------------------------------------------
+# Additional Tags
+# -----------------------------------------------------------------------------
+
+additional_tags = {
+  Owner       = "your-name"
+  CostCenter  = "research-hpc"
+  Application = "cesm"
+}

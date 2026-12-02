@@ -1,0 +1,89 @@
+# =============================================================================
+# OpenTelemetry Collector — Compute Node Configuration
+# =============================================================================
+# Ships system metrics and syslog from ephemeral compute nodes.
+# Cloud-agnostic — works on both AWS ParallelCluster and GCP Cluster Toolkit.
+#
+# Credentials loaded from /shared/.otelcol-env (written by head node).
+# Config copied from /shared/.otelcol-config/compute.yaml at boot.
+#
+# Env vars (set via /etc/default/otelcol):
+#   CLICKHOUSE_ENDPOINT  ClickHouse Cloud HTTPS endpoint
+#   CLICKHOUSE_USER      ClickHouse username
+#   CLICKHOUSE_PASSWORD  ClickHouse password
+#   CLUSTER_NAME         Deployment name (e.g. cesm-eun1b-prod)
+#   CLOUD                Cloud provider (aws or gcp)
+# =============================================================================
+
+receivers:
+  hostmetrics:
+    collection_interval: 15s
+    scrapers:
+      cpu: {}
+      memory: {}
+      disk: {}
+      filesystem: {}
+      load: {}
+      network: {}
+
+  # Syslog — captures OOM kills, hardware errors, network issues
+  # Ubuntu: /var/log/syslog, Rocky/RHEL: /var/log/messages
+  filelog/syslog:
+    include:
+      - /var/log/syslog
+      - /var/log/messages
+    operators:
+      - type: add
+        field: attributes.job
+        value: syslog
+
+processors:
+  resource:
+    attributes:
+      - key: cluster
+        value: "${env:CLUSTER_NAME}"
+        action: upsert
+      - key: cloud
+        value: "${env:CLOUD}"
+        action: upsert
+      - key: role
+        value: compute
+        action: upsert
+
+  # Larger, less frequent batches keep part-count (and thus merge CPU) low on the
+  # single-replica ClickHouse Cloud service — 20-50 compute nodes fan in at once.
+  # Trades ~30s of ingest latency — irrelevant for multi-day jobs.
+  batch:
+    send_batch_size: 5000
+    timeout: 30s
+
+exporters:
+  clickhouse:
+    endpoint: "${env:CLICKHOUSE_ENDPOINT}"
+    username: "${env:CLICKHOUSE_USER}"
+    password: "${env:CLICKHOUSE_PASSWORD}"
+    database: default
+    async_insert: true
+    compress: lz4
+    # false so the collector can start even when ClickHouse is stopped — the normal
+    # state under the `climorc observe` start/stop cost model. See head-node.yaml for
+    # the full rationale. Tables are pre-created; a running collector tolerates
+    # ClickHouse being down (inserts retry, then drop).
+    create_schema: false
+    ttl: 2160h  # 90 days (applied only at table creation; tables already exist)
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 1800s
+
+service:
+  pipelines:
+    metrics:
+      receivers: [hostmetrics]
+      processors: [resource, batch]
+      exporters: [clickhouse]
+    logs:
+      receivers: [filelog/syslog]
+      processors: [resource, batch]
+      exporters: [clickhouse]

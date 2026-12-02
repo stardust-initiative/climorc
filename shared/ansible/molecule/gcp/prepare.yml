@@ -1,0 +1,41 @@
+---
+# Create a managed CESM user before converge so the cesm-cime-config per-user
+# ~/.cime symlink path is actually exercised (with cesm_users empty it was a
+# no-op loop and silently untested).
+- name: Prepare — seed a managed CESM user
+  hosts: controller
+  become: true
+  gather_facts: false
+  tasks:
+    # The geerlingguy/docker-rockylinux9-ansible image's sudo is broken inside
+    # the container: its PAM "account" stack (account include system-auth) errors
+    # with "Authentication service cannot retrieve authentication info", so every
+    # become (sudo) task fails — even as root. This is a test-container quirk only
+    # (the real Rocky 9 cluster's sudo works). Neutralise sudo's PAM so the rest
+    # of the run can escalate. Runs with become:false because the docker
+    # connection is already root and sudo itself is what's broken.
+    - name: Make sudo usable in the test container (image PAM stack is broken)
+      become: false
+      ansible.builtin.copy:
+        dest: /etc/pam.d/sudo
+        mode: "0644"
+        content: |
+          #%PAM-1.0
+          auth     sufficient pam_permit.so
+          account  sufficient pam_permit.so
+          session  sufficient pam_permit.so
+
+    - name: Create molecule test user
+      ansible.builtin.user:
+        name: moltest
+        home: /home/moltest
+        create_home: true
+        shell: /bin/bash
+
+    # The minimal geerlingguy rocky9 image ships no cron, so /etc/cron.d is
+    # absent and observability-base's cron task fails. The real cluster image
+    # has cronie; install it here so the container matches.
+    - name: Install cron (provides /etc/cron.d, present on the real cluster)
+      ansible.builtin.dnf:
+        name: cronie
+        state: present

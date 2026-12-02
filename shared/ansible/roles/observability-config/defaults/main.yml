@@ -1,0 +1,9 @@
+---
+# observability-config — default variables.
+
+# Where the canonical otelcol YAML configs live in the repo.
+shared_observability_dir: "{{ playbook_dir }}/../../../shared/observability"
+
+# Lustre directory used to hand off configs from the head node to compute
+# nodes via /shared.
+otelcol_shared_config_dir: /shared/.otelcol-config

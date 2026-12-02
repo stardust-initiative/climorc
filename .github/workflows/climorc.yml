@@ -1,0 +1,48 @@
+name: Climorc CI
+on:
+  push:
+    branches: [main]
+    paths:
+      - "climorc/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "shared/scripts/**"
+      - ".github/workflows/climorc.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "climorc/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "shared/scripts/**"
+      - ".github/workflows/climorc.yml"
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: uv sync
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Tests
+        run: uv run pytest tests/ -v
+      - name: Shell tests
+        run: ./tests/bats/bin/bats tests/shell/ --recursive
+      - name: Shellcheck
+        run: |
+          mapfile -t scripts < <(git ls-files '*.sh' 'shared/scripts/apply-cesm-mods' \
+            | grep -vE '^tests/bats/')
+          uvx --from shellcheck-py shellcheck --severity=warning "${scripts[@]}"

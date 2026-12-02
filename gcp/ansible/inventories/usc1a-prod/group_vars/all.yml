@@ -1,0 +1,47 @@
+---
+# Rendered by climorc from the 'usc1a' registry entry. Edits are overwritten.
+prefix: '{{ lookup(''env'', ''CLIMORC_PREFIX'') | default(''myorg'', true) }}'
+ansible_user: '{{ lookup(''pipe'', ''gcloud compute os-login describe-profile --format="value(posixAccounts[0].username)"'') }}'
+deployment_name: usc1a-prod
+cluster_name: cesmusc1a
+gcp_project: '{{ lookup(''env'', ''CLIMORC_GCP_PROJECT'') | default('''', true) }}'
+gcp_region: us-central1
+gcp_zone: us-central1-a
+environment_tier: prod
+cesm_input_bucket: gs://myorg-model-data-usc1a/input
+cesm_output_bucket: gs://myorg-model-data-usc1a
+config_batch_src: '{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_batch_usc1.xml'
+config_machines_src: '{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_machines_h4d.xml'
+cluster_partitions:
+  - name: h4d
+    machine_type: h4d-standard-192
+    cores: 192
+    rdma: true
+    march: znver3
+    mtune: znver3
+    max_nodes: 50
+    default: true
+  - name: h3
+    machine_type: h3-standard-88
+    cores: 88
+    rdma: false
+    march: x86-64-v3
+    mtune: generic
+    max_nodes: 20
+    default: false
+  - name: c2d
+    machine_type: c2d-highcpu-112
+    cores: 56
+    rdma: false
+    march: znver3
+    mtune: znver3
+    max_nodes: 20
+    default: false
+ansible_ssh_common_args: '''-o ProxyCommand="gcloud compute start-iap-tunnel %h 22 --listen-on-stdin --project={{ gcp_project }} --zone={{ gcp_zone }}"'''
+
+# The CIME machine name every stanza attaches to, and the cloud's own machine template.
+# config_machines.xml is the one CIME file that genuinely differs per cloud -- GCP runs
+# the cesm-mpirun wrapper over Cloud RDMA, AWS runs OpenMPI over EFA -- so each cloud
+# keeps its own beside its playbooks instead of in the shared role (#228).
+mach_base: gcp-cluster-toolkit
+cime_machines_template: "{{ playbook_dir }}/../templates/cime/config_machines.xml.j2"

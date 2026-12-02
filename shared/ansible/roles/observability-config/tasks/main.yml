@@ -1,0 +1,67 @@
+---
+# observability-config — install /etc/otelcol/*.yaml on the head node and
+# make the compute-node config available on /shared for compute consumers.
+#
+# Installs the configs from the repo, idempotently.
+
+- name: Ensure /etc/otelcol directory exists
+  ansible.builtin.file:
+    path: /etc/otelcol
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install head-node otelcol config
+  ansible.builtin.copy:
+    src: "{{ shared_observability_dir }}/otelcol/head-node.yaml"
+    dest: /etc/otelcol/head-node.yaml
+    mode: "0644"
+    owner: root
+    group: root
+
+- name: Install compute-node otelcol config
+  ansible.builtin.copy:
+    src: "{{ shared_observability_dir }}/otelcol/compute.yaml"
+    dest: /etc/otelcol/compute.yaml
+    mode: "0644"
+    owner: root
+    group: root
+
+# /etc/otelcol/config.yaml is the file otelcol-contrib actually reads. On
+# the head node it holds head-node.yaml's content. Copying (rather than
+# symlinking) matches today's on-disk shape, so first apply is idempotent.
+- name: Install head-node config as active config
+  ansible.builtin.copy:
+    src: "{{ shared_observability_dir }}/otelcol/head-node.yaml"
+    dest: /etc/otelcol/config.yaml
+    mode: "0644"
+    owner: root
+    group: root
+  notify: Restart otelcol-contrib
+
+- name: Ensure shared otelcol config directory exists
+  ansible.builtin.file:
+    path: "{{ otelcol_shared_config_dir }}"
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+
+# Compute nodes' otelcol-compute-init.service reads these out of
+# /shared/.otelcol-config/ at first boot.
+- name: Copy head-node config to shared FS
+  ansible.builtin.copy:
+    src: "{{ shared_observability_dir }}/otelcol/head-node.yaml"
+    dest: "{{ otelcol_shared_config_dir }}/head-node.yaml"
+    mode: "0644"
+    owner: root
+    group: root
+
+- name: Copy compute config to shared FS
+  ansible.builtin.copy:
+    src: "{{ shared_observability_dir }}/otelcol/compute.yaml"
+    dest: "{{ otelcol_shared_config_dir }}/compute.yaml"
+    mode: "0644"
+    owner: root
+    group: root

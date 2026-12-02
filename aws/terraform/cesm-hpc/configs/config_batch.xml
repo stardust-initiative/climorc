@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+
+<!--
+===============================================================
+CESM Batch Configuration for AWS ParallelCluster
+===============================================================
+This file contains the batch system configuration for aws-pcluster,
+configured for SLURM with the 'production' queue.
+
+The queue configuration must match your ParallelCluster setup.
+Default: production queue with 1-50 nodes, max 48 hours walltime.
+===============================================================
+-->
+
+<config_batch version="2.0">
+
+  <!-- AWS ParallelCluster SLURM Configuration -->
+  <batch_system MACH="aws-pcluster" type="slurm">
+    <batch_submit>sbatch</batch_submit>
+    <submit_args>
+      <arg flag="--time" name="$JOB_WALLCLOCK_TIME"/>
+      <arg flag="-p" name="$JOB_QUEUE"/>
+      <arg flag="--account" name="$PROJECT"/>
+    </submit_args>
+    <directives>
+      <directive>--export=ALL</directive>
+    </directives>
+    <queues>
+      <queue walltimemax="48:00:00" nodemin="1" nodemax="50" default="true">production</queue>
+      <queue walltimemax="48:00:00" nodemin="1" nodemax="50">hpc7a-48xl</queue>
+      <queue walltimemax="48:00:00" nodemin="1" nodemax="50">hpc6a-48xl</queue>
+    </queues>
+  </batch_system>
+
+  <!-- Side-by-side CESM 2.2.0 machine (issue #159): same SLURM queues as
+       aws-pcluster. CIME keys batch config by machine name, so the cesm22
+       machine needs its own block or create_newcase fails with
+       "No queues found". NOT yet tested on AWS. -->
+  <batch_system MACH="aws-pcluster-cesm22" type="slurm">
+    <batch_submit>sbatch</batch_submit>
+    <submit_args>
+      <arg flag="--time" name="$JOB_WALLCLOCK_TIME"/>
+      <arg flag="-p" name="$JOB_QUEUE"/>
+      <arg flag="--account" name="$PROJECT"/>
+    </submit_args>
+    <directives>
+      <directive>--export=ALL</directive>
+    </directives>
+    <queues>
+      <queue walltimemax="48:00:00" nodemin="1" nodemax="50" default="true">production</queue>
+      <queue walltimemax="48:00:00" nodemin="1" nodemax="50">hpc7a-48xl</queue>
+      <queue walltimemax="48:00:00" nodemin="1" nodemax="50">hpc6a-48xl</queue>
+    </queues>
+  </batch_system>
+
+</config_batch>

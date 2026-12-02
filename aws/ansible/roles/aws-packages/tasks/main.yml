@@ -1,0 +1,20 @@
+---
+# aws-packages — install observability packages on Ubuntu (.deb).
+#
+# Mirrors what aws/bakery/cesm-hpc/provision/install_observability.sh does
+# for otelcol-contrib and prometheus-slurm-exporter, idempotently.
+
+- name: Install otelcol-contrib
+  ansible.builtin.apt:
+    deb: "{{ otelcol_deb_url }}"
+    state: present
+
+- name: Install prometheus-slurm-exporter
+  ansible.builtin.apt:
+    deb: "{{ slurm_exporter_deb_url }}"
+    state: present
+
+# Service enables live in observability-base (which runs after this role
+# in site.yml). slurm-exporter's unit file ships with neither the
+# .deb/.rpm package nor this role — observability-base templates it,
+# so enabling here would fail on a fresh cluster.

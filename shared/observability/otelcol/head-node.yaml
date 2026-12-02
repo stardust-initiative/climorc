@@ -1,0 +1,315 @@
+# =============================================================================
+# OpenTelemetry Collector — Head Node / Controller Configuration
+# =============================================================================
+# Ships system metrics, Slurm metrics, and logs to ClickHouse Cloud.
+# Cloud-agnostic — works on both AWS ParallelCluster and GCP Cluster Toolkit.
+#
+# Env vars (rendered into /etc/default/otelcol by the {aws,gcp}-secrets Ansible role):
+#   CLICKHOUSE_ENDPOINT  ClickHouse Cloud HTTPS endpoint
+#   CLICKHOUSE_USER      ClickHouse username
+#   CLICKHOUSE_PASSWORD  ClickHouse password
+#   CLUSTER_NAME         Deployment name (e.g. cesm-eun1b-prod)
+#   CLOUD                Cloud provider (aws or gcp)
+# =============================================================================
+
+receivers:
+  # --- System metrics (CPU, memory, disk, network, load) ---
+  hostmetrics:
+    collection_interval: 15s
+    scrapers:
+      cpu: {}
+      memory: {}
+      disk: {}
+      filesystem: {}
+      load: {}
+      network: {}
+
+  # --- Slurm exporter (head node only, :9092) ---
+  prometheus/slurm:
+    config:
+      scrape_configs:
+        - job_name: slurm
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["localhost:9092"]
+
+  # --- Log collection: Slurm ---
+  # Path differs by platform: GCP Slurm Toolkit logs under /var/log/slurm/,
+  # AWS ParallelCluster writes /var/log/slurmctld.log (+ slurmdbd). Include both;
+  # non-matching globs are simply empty on each cloud. otelcol runs as root, so
+  # the 0600 ParallelCluster logs are readable.
+  filelog/slurm:
+    include:
+      - /var/log/slurm/*.log
+      - /var/log/slurmctld.log
+      - /var/log/slurmdbd.log
+    operators:
+      - type: filter
+        id: drop_slurmsync
+        expr: 'body matches "installing custom script:"'
+      - type: add
+        field: attributes.job
+        value: slurm
+
+  # --- Log collection: CESM CaseStatus (structured) ---
+  # CaseStatus files contain status lines ("2026-03-29 20:31:51: case.build success")
+  # plus separator lines (---) and embedded output (externals, etc.).
+  # We keep only lines starting with a timestamp.
+  filelog/cesm_casestatus:
+    include:
+      - /shared/cesm/cases/*/CaseStatus
+    operators:
+      - type: filter
+        id: keep_status_lines
+        expr: 'not (body matches "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}:")'
+      - type: regex_parser
+        regex: '^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}): (?P<event>\S+) (?P<status>\S+)\s*(?P<details>.*)?$'
+        on_error: drop
+        timestamp:
+          parse_from: attributes.timestamp
+          layout: "%Y-%m-%d %H:%M:%S"
+      - type: add
+        field: attributes.job
+        value: cesm_casestatus
+
+  # --- Log collection: CESM other logs ---
+  filelog/cesm_logs:
+    include:
+      - /shared/cesm/logs/*.log
+      - /var/log/cesm-init.log
+    operators:
+      - type: add
+        field: attributes.job
+        value: cesm
+
+  # --- Log collection: syslog ---
+  # Ubuntu uses /var/log/syslog, Rocky/RHEL uses /var/log/messages
+  filelog/syslog:
+    include:
+      - /var/log/syslog
+      - /var/log/messages
+    operators:
+      - type: add
+        field: attributes.job
+        value: syslog
+
+  # --- Log collection: CESM build logs ---
+  # CESM gzips build logs after completion. A cron job decompresses them
+  # to /shared/cesm/logs/detailed/builds/ where OTel can read them.
+  filelog/cesm_build:
+    include:
+      - /shared/cesm/logs/detailed/builds/*.bldlog.*
+    start_at: beginning
+    poll_interval: 30s
+    operators:
+      - type: add
+        field: attributes.job
+        value: cesm_build
+
+  # --- Log collection: CESM run logs ---
+  # st_archive moves+gzips run logs. A cron job decompresses them
+  # to /shared/cesm/logs/detailed/runs/CASE/ where OTel can read them.
+  # Case name is in the file path (ResourceAttributes['log.file.path'] in ClickHouse).
+  filelog/cesm_run:
+    include:
+      - /shared/cesm/logs/detailed/runs/*/*.log.*
+    start_at: beginning
+    poll_interval: 30s
+    operators:
+      - type: add
+        field: attributes.job
+        value: cesm_run
+
+  # --- GPTL timing: parse CESM timing files directly ---
+  # Extracts component walltimes as structured log entries.
+  # Query: SELECT LogAttributes['case_name'], LogAttributes['component'],
+  #          toFloat64OrZero(LogAttributes['walltime'])
+  #        FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing'
+  filelog/cesm_timing:
+    include:
+      - /shared/cesm/cases/*/timing/cesm_timing.*
+    start_at: beginning
+    poll_interval: 60s
+    operators:
+      - type: filter
+        id: keep_timing_only
+        expr: 'not (body matches "^[A-Z]+ Run Time:")'
+      - type: regex_parser
+        regex: '^(?P<component>[A-Z]+) Run Time:\s+(?P<walltime>[\d.]+) seconds\s+(?P<secs_per_mday>[\d.]+) seconds/mday\s+(?P<myears_wday>[\d.]+) myears/wday'
+      - type: regex_parser
+        parse_from: attributes["log.file.name"]
+        regex: '^cesm_timing\.(?P<case_name>.+)\.\d+\.\d+-\d+$'
+      - type: add
+        field: attributes.job
+        value: cesm_timing
+
+  # -------------------------------------------------------------------------
+  # Darshan I/O Profiling (parsed from binary .darshan files by cron)
+  # -------------------------------------------------------------------------
+  filelog/darshan:
+    include:
+      - /shared/cesm/logs/darshan-parsed/*.log
+    start_at: beginning
+    poll_interval: 60s
+    operators:
+      - type: add
+        field: attributes.job
+        value: darshan_io
+
+  # --- CESM structured events (parsed from per-component run logs) ---------
+  # Each receiver below tails the same decompressed run logs as
+  # filelog/cesm_run, but extracts a specific event type into structured
+  # attributes (event=<type>, plus event-specific fields). Lines that don't
+  # match are dropped. Raw text continues to ship via filelog/cesm_run.
+  # See issue #79.
+
+  # CAM history-file write event. Three on-the-wire variants:
+  #   "WSHIST: writing time sample N to h-file M DATE=YYYY/MM/DD NCSEC=S"
+  #   "WSHIST: writing time sample to Initial Conditions h-file DATE=YYYY/MM/DD NCSEC=S"
+  #   "WSHIST: writing history restart N to hr-file M DATE=YYYY/MM/DD NCSEC=S"
+  # The filter and parser accept all three. Captured fields:
+  #   kind        = "time sample" | "history restart"
+  #   sample      = sample index (null for IC)
+  #   file_type   = "h-file" | "hr-file" (null for IC)
+  #   hfile_idx   = file tape index (null for IC)
+  #   sim_date    = simulated date
+  #   ncsec       = simulated seconds-of-day
+  filelog/cesm_event_cam_history:
+    include:
+      - /shared/cesm/logs/detailed/runs/*/atm.log.*
+    start_at: beginning
+    poll_interval: 30s
+    operators:
+      - type: filter
+        id: keep_history_lines
+        expr: 'not (body matches "^WSHIST: writing (time sample(\\s+\\d+\\s+to h-file\\s+\\d+|\\s+to Initial Conditions h-file)|history restart\\s+\\d+\\s+to hr-file\\s+\\d+)\\s+DATE=")'
+      - type: regex_parser
+        regex: '^WSHIST: writing (?P<kind>time sample|history restart)(?:\s+(?P<sample>\d+)\s+to (?P<file_type>h-file|hr-file)\s+(?P<hfile_idx>\d+)|\s+to Initial Conditions h-file)\s+DATE=(?P<sim_date>\d{4}/\d{2}/\d{2})\s+NCSEC=\s*(?P<ncsec>\d+)'
+        on_error: drop
+      - type: add
+        field: attributes.job
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: cam_history_write
+
+  # CISM history/restart write event:
+  #   "    Writing to file <case>.cism.{h,r,initial_hist}.<date>.nc at time <T>"
+  filelog/cesm_event_cism_write:
+    include:
+      - /shared/cesm/logs/detailed/runs/*/cesm.log.*
+    start_at: beginning
+    poll_interval: 30s
+    operators:
+      - type: filter
+        id: keep_cism_lines
+        expr: 'not (body matches "Writing to file .+\\.cism\\..+\\.nc at time")'
+      - type: regex_parser
+        regex: '\s*Writing to file\s+(?P<filename>\S+\.cism\.(?P<file_type>h|r|initial_hist)\..+?\.nc)\s+at time\s+(?P<sim_time>\S+)'
+        on_error: drop
+      - type: add
+        field: attributes.job
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: cism_file_write
+
+  # Memory high-water mark (when mem_diag is enabled):
+  #   "  max rss=1626.2 MB"
+  filelog/cesm_event_mem:
+    include:
+      - /shared/cesm/logs/detailed/runs/*/cesm.log.*
+    start_at: beginning
+    poll_interval: 30s
+    operators:
+      - type: filter
+        id: keep_mem_lines
+        expr: 'not (body matches "^\\s*max rss=")'
+      - type: regex_parser
+        regex: '^\s*max rss=\s*(?P<rss_mb>[\d.]+)\s*MB'
+        on_error: drop
+      - type: add
+        field: attributes.job
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: mem_high_water
+
+  # CESM endrun / abort:
+  #   "ENDRUN:<message>"  (canonical Fortran endrun() output)
+  # Defensive — current dataset doesn't contain examples, but this is the
+  # standard CESM abort idiom and the most useful signal when debugging
+  # numerical (NaN) failures.
+  filelog/cesm_event_endrun:
+    include:
+      - /shared/cesm/logs/detailed/runs/*/atm.log.*
+      - /shared/cesm/logs/detailed/runs/*/cesm.log.*
+    start_at: beginning
+    poll_interval: 30s
+    operators:
+      - type: filter
+        id: keep_endrun_lines
+        expr: 'not (body matches "ENDRUN")'
+      - type: regex_parser
+        regex: 'ENDRUN:?\s*(?P<message>.*)'
+        on_error: drop
+      - type: add
+        field: attributes.job
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: endrun
+
+processors:
+  resource:
+    attributes:
+      - key: cluster
+        value: "${env:CLUSTER_NAME}"
+        action: upsert
+      - key: cloud
+        value: "${env:CLOUD}"
+        action: upsert
+      - key: role
+        value: head-node
+        action: upsert
+
+  # Larger, less frequent batches keep part-count (and thus merge CPU) low on the
+  # single-replica ClickHouse Cloud service, which fans in from all cluster nodes.
+  # Trades ~30s of ingest latency — irrelevant for multi-day jobs.
+  batch:
+    send_batch_size: 5000
+    timeout: 30s
+
+exporters:
+  clickhouse:
+    endpoint: "${env:CLICKHOUSE_ENDPOINT}"
+    username: "${env:CLICKHOUSE_USER}"
+    password: "${env:CLICKHOUSE_PASSWORD}"
+    database: default
+    async_insert: true
+    compress: lz4
+    # false so the collector can start even when ClickHouse is stopped — the normal
+    # state under the `climorc observe` start/stop cost model. create_schema does a
+    # blocking connect + CREATE TABLE at startup; if ClickHouse is unreachable it
+    # fails hard, and systemd restart-loops otelcol into a `failed` state (a reboot
+    # or config push while stopped would leave telemetry dead). Tables are
+    # pre-created; a *running* collector already tolerates ClickHouse being down
+    # (inserts retry, then drop). Flip to true transiently if the schema must change.
+    create_schema: false
+    ttl: 2160h  # 90 days (applied only at table creation; tables already exist)
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 1800s
+
+service:
+  pipelines:
+    metrics:
+      receivers: [hostmetrics, prometheus/slurm]
+      processors: [resource, batch]
+      exporters: [clickhouse]
+    logs:
+      receivers: [filelog/slurm, filelog/cesm_casestatus, filelog/cesm_logs, filelog/cesm_build, filelog/cesm_run, filelog/syslog, filelog/cesm_timing, filelog/darshan, filelog/cesm_event_cam_history, filelog/cesm_event_cism_write, filelog/cesm_event_mem, filelog/cesm_event_endrun]
+      processors: [resource, batch]
+      exporters: [clickhouse]

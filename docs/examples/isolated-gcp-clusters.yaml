@@ -1,0 +1,41 @@
+# Copy to your private config directory and fill every REPLACE value.
+# Keep alias, cluster_name, service-account names and backend prefixes stable
+# across same-region zone changes. Do not use this to silently migrate production.
+prefix: REPLACE-isolated
+gcp:
+  project: REPLACE-project
+  default_cluster: isolated-dev
+  clusters:
+    isolated-dev:
+      zone: us-central1-a
+      region: us-central1
+      shape: h4d
+      cluster_name: REPLACE-isolated-cluster
+      slurm_label: REPLACEalphanumeric
+      network: REPLACE-isolated-vpc
+      bucket: REPLACE-isolated-data
+      lustre_name: REPLACE-isolated-lustre
+      image_family: REPLACE-isolated-image
+      # After building, set image to the exact image NAME (not the numeric ID).
+      # image: REPLACE-isolated-image-TIMESTAMP
+      controller: n2-standard-8
+      dedicated_identity: true
+      nodes: {h4d: 2}
+      backend_prefix: REPLACE-isolated/base
+      gcluster_backend_prefix: REPLACE-isolated/cluster
+      tfvars:
+        isolated_readiness: true
+        manage_project_apis: false
+        grant_storage_transfer_read: false
+        workstation_service_account_name: REPLACE-isolated-ws
+      blueprint_vars:
+        lustre_size_gib: 9000
+        lustre_throughput_tier: 1000
+      ansible_vars:
+        climorc_enable_observability: false
+        climorc_install_cesm22: false
+        # These three values come from the operator's verified SSH login.
+        ansible_user: REPLACE-oslogin-username
+        ansible_ssh_private_key_file: /home/REPLACE-user/.ssh/google_compute_engine
+        # Renderer derives project and zone for IAP; no credentials here.
+        climorc_gcloud_executable: /snap/google-cloud-cli/current/bin/gcloud

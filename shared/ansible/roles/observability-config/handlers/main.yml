@@ -1,0 +1,10 @@
+---
+- name: Restart otelcol-contrib
+  ansible.builtin.systemd:
+    name: otelcol-contrib.service
+    state: restarted
+  # Note: triggered when the config file otelcol-contrib actually reads
+  # (/etc/otelcol/config.yaml on the head node) changes. New behavior vs.
+  # bakery — bakery never restarted on config changes; an operator had to
+  # do it manually. With Ansible, edits propagate the moment the playbook
+  # is re-run.

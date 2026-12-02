@@ -1,0 +1,60 @@
+---
+# Org-naming prefix for {prefix}-* buckets (from CLIMORC_PREFIX; default myorg).
+prefix: "{{ lookup('env', 'CLIMORC_PREFIX') | default('myorg', true) }}"
+deployment_name: eun1-prod
+cluster_name: cesm-eun1b-prod
+aws_region: eu-north-1
+aws_profile: "{{ lookup('env', 'CLIMORC_AWS_DEFAULT_PROFILE') | default('', true) }}"
+environment_tier: prod
+
+# SSM connection transport: the S3 bucket ansible stages files through + the AWS
+# profile. Set here (not in the inventory `compose` block) because compose does
+# not evaluate lookup('env', …). Empty profile → omit (default credential chain).
+ansible_aws_ssm_bucket_name: "{{ prefix }}-cesm-data"
+ansible_aws_ssm_profile: "{{ lookup('env', 'CLIMORC_AWS_DEFAULT_PROFILE') | default(omit, true) }}"
+
+# Bucket URIs for sync-input / sync-cesm-data (cesm-common writes these to
+# /etc/profile.d/cesm-bucket.sh).
+cesm_input_bucket: "s3://{{ prefix }}-cesm-data/cesm-input"
+cesm_output_bucket: "s3://{{ prefix }}-cesm-data"
+
+# The Slurm queues this cluster has, with each one's real core count, from the
+# capability table. Switches the cesm-cime-config role onto its RENDERED branch, so
+# CIME gets one machine stanza per queue instead of one that claims all three are
+# 192 cores -- the hpc*-48xl queues run 96 (#228). Also brings --cpus-per-task,
+# which lives only in the rendered batch template (#216 part C).
+cluster_partitions:
+  - name: production
+    machine_type: hpc7a.96xlarge
+    cores: 192
+    rdma: false
+    march: znver3
+    mtune: znver3
+    max_nodes: 50
+    default: true
+  - name: hpc7a-48xl
+    machine_type: hpc7a.48xlarge
+    cores: 96
+    rdma: false
+    march: znver3
+    mtune: znver3
+    max_nodes: 50
+    default: false
+  - name: hpc6a-48xl
+    machine_type: hpc6a.48xlarge
+    cores: 96
+    rdma: false
+    march: znver3
+    mtune: znver3
+    max_nodes: 50
+    default: false
+
+# AWS uses its own CIME templates: the GCP ones hardcode the gcp-cluster-toolkit
+# machine name and the cesm-mpirun wrapper, and gate ofi_rxm tuning meaningless on EFA.
+
+# The CIME machine name every stanza attaches to, and the cloud's own machine template.
+# config_machines.xml is the one CIME file that genuinely differs per cloud -- GCP runs
+# the cesm-mpirun wrapper over Cloud RDMA, AWS runs OpenMPI over EFA -- so each cloud
+# keeps its own beside its playbooks instead of in the shared role (#228).
+mach_base: aws-pcluster
+cime_machines_template: "{{ playbook_dir }}/../templates/cime/config_machines.xml.j2"

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config_compilers version="2.0">
+<!--
+===============================================================
+CESM Compiler Configuration for AWS ParallelCluster
+===============================================================
+Machine-specific compiler overrides for aws-pcluster.
+Generic GNU and default compiler settings come from CESM's
+built-in config_compilers.xml. This file (in ~/.cime/) only
+adds the machine-specific flags.
+
+Main settings:
+  hpc7a.96xlarge instances with GNU compilers and OpenMPI/EFA
+  Libraries installed in /opt/cesm by install_cesm_deps.sh
+  BLAS/LAPACK from system packages (OpenBLAS)
+===============================================================
+-->
+<compiler MACH="aws-pcluster" COMPILER="gnu">
+  <CFLAGS>
+    <!-- Allow mismatches common in CESM Fortran-C interop -->
+    <append> -fallow-argument-mismatch -fallow-invalid-boz </append>
+    <!-- AMD EPYC optimization flags -->
+    <append> -march=znver3 -mtune=znver3 </append>
+  </CFLAGS>
+  <FFLAGS>
+    <!-- Allow mismatches common in older Fortran code -->
+    <append> -fallow-argument-mismatch -fallow-invalid-boz </append>
+    <!-- AMD EPYC optimization flags -->
+    <append> -march=znver3 -mtune=znver3 </append>
+    <append> -DTYMOD </append>
+  </FFLAGS>
+  <LDFLAGS>
+    <!-- Library paths -->
+    <append> -L/opt/cesm/hdf5/lib </append>
+    <append> -L/opt/cesm/netcdf/lib </append>
+    <append> -L/opt/cesm/pnetcdf/lib </append>
+    <append> -L/usr/lib64 </append>
+    <!-- EFA library path -->
+    <append> -L/opt/amazon/efa/lib64 </append>
+  </LDFLAGS>
+  <SLIBS>
+    <!-- NetCDF, HDF5, PnetCDF libraries -->
+    <append> -lnetcdff -lnetcdf -lhdf5_hl -lhdf5 -lz </append>
+    <append> -lpnetcdf </append>
+    <!-- BLAS/LAPACK -->
+    <append> -lopenblas </append>
+  </SLIBS>
+  <!-- PIO filesystem hints for Lustre (FSx) -->
+  <PIO_FILESYSTEM_HINTS>lustre</PIO_FILESYSTEM_HINTS>
+  <!-- CMake options for debugging -->
+  <CMAKE_OPTS>
+    <append DEBUG="TRUE"> -DPIO_ENABLE_LOGGING=ON </append>
+  </CMAKE_OPTS>
+</compiler>
+
+<!-- Side-by-side CESM 2.2.0 machine (issue #159). CIME keys compiler/link
+     config by machine name, so aws-pcluster-cesm22 needs its own block:
+     without it the machine gets CIME defaults with NO -lnetcdff and PIO fails to
+     link (undefined __netcdf_MOD_nf90_*). Flags identical to aws-pcluster above.
+     NOT yet tested on AWS. -->
+<compiler MACH="aws-pcluster-cesm22" COMPILER="gnu">
+  <CFLAGS>
+    <append> -fallow-argument-mismatch -fallow-invalid-boz </append>
+    <append> -march=znver3 -mtune=znver3 </append>
+  </CFLAGS>
+  <FFLAGS>
+    <append> -fallow-argument-mismatch -fallow-invalid-boz </append>
+    <append> -march=znver3 -mtune=znver3 </append>
+    <append> -DTYMOD </append>
+  </FFLAGS>
+  <LDFLAGS>
+    <append> -L/opt/cesm/hdf5/lib </append>
+    <append> -L/opt/cesm/netcdf/lib </append>
+    <append> -L/opt/cesm/pnetcdf/lib </append>
+    <append> -L/usr/lib64 </append>
+    <append> -L/opt/amazon/efa/lib64 </append>
+  </LDFLAGS>
+  <SLIBS>
+    <append> -lnetcdff -lnetcdf -lhdf5_hl -lhdf5 -lz </append>
+    <append> -lpnetcdf </append>
+    <append> -lopenblas </append>
+  </SLIBS>
+  <PIO_FILESYSTEM_HINTS>lustre</PIO_FILESYSTEM_HINTS>
+  <CMAKE_OPTS>
+    <append DEBUG="TRUE"> -DPIO_ENABLE_LOGGING=ON </append>
+  </CMAKE_OPTS>
+</compiler>
+
+</config_compilers>

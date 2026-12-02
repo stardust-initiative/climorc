@@ -1,0 +1,60 @@
+---
+# Install a secondary CESM version (2.2.0) side-by-side with the boot-installed
+# primary (2.1.5), by running the version-parameterized setup_cesm.sh. See the
+# role's defaults/main.yml for the rationale.
+
+- name: Ensure the CESM setup dir exists
+  ansible.builtin.file:
+    path: /opt/cesm/setup
+    state: directory
+    mode: "0755"
+
+# Keep the baked installer in sync with the repo so Ansible is authoritative and
+# does not depend on the image's (possibly older) baked setup_cesm.sh. init_cesm
+# (the 2.1.5 boot stub) also runs this same path, so refreshing it here is safe.
+- name: Install the version-parameterized setup_cesm.sh
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/setup_cesm.sh"
+    dest: /opt/cesm/setup/setup_cesm.sh
+    mode: "0755"
+
+- name: Install CESM {{ cesm_secondary_version }} side-by-side (idempotent; ~10 min first run)
+  ansible.builtin.command:
+    cmd: /opt/cesm/setup/setup_cesm.sh
+    # clubb is checked out only after the cosp2 repair + second checkout pass, so
+    # its presence is a reliable "checkout complete" signal — a bare create_newcase
+    # exists right after `git clone`, before externals, and would let a partial
+    # (broken) install be skipped on re-run.
+    creates: "{{ cesm_data_root }}/CESM{{ cesm_secondary_version }}/CESM{{ cesm_secondary_version }}/components/cam/src/physics/clubb/constants_clubb.F90"
+  environment:
+    CESM_VERSION: "{{ cesm_secondary_version }}"
+    CESM_MACHINE: "{{ cesm_secondary_machine }}"
+    CESM_USER: "{{ cesm_install_user }}"
+    CESM_DATA_ROOT: "{{ cesm_data_root }}"
+    CESM_WRITE_BASHRC: "false"
+  # Can't clone/checkout CESM inside the molecule container; the wait_for stub in
+  # the playbook is likewise molecule-gated.
+  when: not (in_molecule | default(false))
+
+# Make the secondary tree's working dirs world-writable so every cluster user
+# can build/run there (EXEROOT + output/archive live under CESM<ver>/), mirroring
+# what init_cesm.sh does for the primary tree (#95).
+- name: Ensure CESM {{ cesm_secondary_version }} shared working dirs are world-writable
+  ansible.builtin.file:
+    path: "{{ cesm_data_root }}/CESM{{ cesm_secondary_version }}/{{ item }}"
+    state: directory
+    mode: "0777"
+  loop: "{{ cesm_secondary_writable_dirs }}"
+  when: not (in_molecule | default(false))
+
+# CIME 5.8's build provenance step shells out to git against the shared CESM
+# source trees, which are ubuntu-owned. On a multi-user cluster a scientist
+# building as their own OS-Login user trips git's "dubious ownership" guard and
+# the build fails at the provenance step — even though the executable compiled.
+# Trust the shared trees (and their nested component repos) system-wide so any
+# user can build. 2.1.5's older CIME tolerated this; CIME 5.8 makes it fatal.
+# --replace-all keeps it idempotent (always exactly one '*' entry).
+- name: Trust the shared CESM git trees for all users (multi-user build provenance)  # noqa: command-instead-of-module
+  ansible.builtin.command: git config --system --replace-all safe.directory '*'
+  changed_when: false
+  when: not (in_molecule | default(false))

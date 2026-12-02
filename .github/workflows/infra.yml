@@ -1,0 +1,109 @@
+name: Infra Validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - "aws/**"
+      - "gcp/**"
+      - "bucket-sync/**"
+      - "shared/bakery/**"
+      - ".github/workflows/infra.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "aws/**"
+      - "gcp/**"
+      - "bucket-sync/**"
+      - "shared/bakery/**"
+      - ".github/workflows/infra.yml"
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: hashicorp/setup-packer@v3
+      - uses: hashicorp/setup-terraform@v4
+      - uses: terraform-linters/setup-tflint@v6
+
+      # Invariant guardrails (cheap grep-based checks)
+      - name: Bakery bakes init_cesm.sh + setup_cesm.sh (both clouds)
+        run: .githooks/packer-bootstrap-check.sh
+      - name: Data buckets keep prevent_destroy
+        run: .githooks/prevent-destroy-check.sh
+      # Recursive is safe in CI: gcluster-out/ (vendored, unformatted) is
+      # gitignored and absent from a fresh checkout.
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive aws/terraform gcp/terraform bucket-sync aws/cost-monitoring gcp/cost-monitoring
+
+      # Packer (cd into template dirs so file provisioner paths resolve correctly)
+      - name: Packer validate (AWS CESM)
+        run: |
+          cd aws/bakery/cesm-hpc
+          packer init cesm-slurm.pkr.hcl
+          packer validate cesm-slurm.pkr.hcl
+      - name: Packer validate (GCP CESM Slurm)
+        run: |
+          cd gcp/bakery/cesm-hpc
+          packer init cesm-slurm.pkr.hcl
+          packer validate -var 'project_id=validation' cesm-slurm.pkr.hcl
+
+      # Terraform (validate from deployment dirs where symlinked main.tf resolves)
+      - name: Terraform validate (AWS prod)
+        run: |
+          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-prod init -backend=false
+          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-prod validate
+      - name: Terraform validate (AWS dev)
+        run: |
+          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-dev init -backend=false
+          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-dev validate
+      - name: Terraform validate (GCP EU prod)
+        run: |
+          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod init -backend=false
+          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod validate
+      - name: Terraform validate (GCP EU dev)
+        run: |
+          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-dev init -backend=false
+          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-dev validate
+      - name: Terraform validate (GCP US prod)
+        run: |
+          terraform -chdir=gcp/terraform/cesm-hpc/deployments/us-central1-b-prod init -backend=false
+          terraform -chdir=gcp/terraform/cesm-hpc/deployments/us-central1-b-prod validate
+      - name: Terraform validate (bucket-sync)
+        run: |
+          terraform -chdir=bucket-sync init -backend=false
+          terraform -chdir=bucket-sync validate
+      - name: Terraform validate (AWS cost-monitoring)
+        run: |
+          terraform -chdir=aws/cost-monitoring init -backend=false
+          terraform -chdir=aws/cost-monitoring validate
+      - name: Terraform validate (GCP cost-monitoring)
+        run: |
+          terraform -chdir=gcp/cost-monitoring init -backend=false
+          terraform -chdir=gcp/cost-monitoring validate
+
+      # tflint
+      - name: tflint (AWS)
+        run: |
+          cd aws/terraform/cesm-hpc/modules
+          tflint --init
+          tflint --minimum-failure-severity=error --recursive
+      - name: tflint (GCP)
+        run: |
+          cd gcp/terraform/cesm-hpc/modules
+          tflint --init
+          tflint --minimum-failure-severity=error --recursive
+      - name: tflint (AWS cost-monitoring)
+        run: |
+          cd aws/cost-monitoring
+          tflint --init
+          tflint --minimum-failure-severity=error
+      - name: tflint (GCP cost-monitoring)
+        run: |
+          cd gcp/cost-monitoring
+          tflint --init
+          tflint --minimum-failure-severity=error

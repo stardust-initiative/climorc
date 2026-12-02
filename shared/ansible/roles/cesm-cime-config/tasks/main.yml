@@ -1,0 +1,219 @@
+---
+# cesm-cime-config — manage CESM CIME XML configs system-wide and per user.
+#
+# Replaces the XML-copy block in setup_cesm.sh: installs the three configs
+# at /shared/cesm/cime_config/ AND keeps each existing user's ~/.cime/
+# copy in sync. The per-user loop is what fixes the partition-default
+# pain point in AGENTS.md — previously, a default-queue change required
+# editing each /home/USER/.cime/config_batch.xml by hand.
+#
+# With the Ansible-default (stub) boot this role is self-sufficient: it
+# creates ~/.cime for managed users rather than relying on setup_cesm.sh
+# having seeded them first.
+
+- name: Ensure system cime_config directory exists
+  ansible.builtin.file:
+    path: "{{ cime_system_dir }}"
+    state: directory
+    mode: "0777"
+    owner: "{{ cime_system_owner }}"
+    group: "{{ cime_system_group }}"
+
+# Two ways in, chosen by whether the inventory knows this cluster's partitions.
+#
+# RENDERED (`cluster_partitions` set, currently GCP): one CIME machine, compiler and
+# batch stanza per (CESM version x partition), so a case targeting h3 gets h3's core
+# count and an -march its Intel CPU can execute. Before this, every deployment
+# symlinked the h4d variant regardless of target and an h3 run needed a hand-written
+# xmlchange plus a Macros.make edit (#224/#225).
+#
+# COPIED (no `cluster_partitions`): the pre-rendering behaviour, byte for byte. Both
+# clouds now render, so this is the path an explicit-schema entry takes -- one that
+# names its own deployment_dir/ansible_inventory and maintains the XML by hand.
+- name: Install system CIME configs (rendered from the partition list)
+  ansible.builtin.template:
+    # Three-way resolution, most specific first:
+    #   1. cime_templates_dir  -- an org's own templates, absolute; wins outright.
+    #   2. item.template       -- a CLOUD-specific template, absolute. Only
+    #      config_machines.xml is genuinely cloud-specific (GCP is Cloud RDMA and the
+    #      cesm-mpirun wrapper, AWS is OpenMPI over EFA), so each cloud keeps its own
+    #      under <cloud>/ansible/templates/cime/ rather than in this shared role.
+    #   3. a bare name         -- resolves against this role's templates/, which now
+    #      holds only the genuinely cloud-agnostic ones.
+    src: >-
+      {{ (cime_templates_dir ~ '/' ~ item.name ~ '.j2') if cime_templates_dir
+         else (item.template if item.template | default('') else (item.name ~ '.j2')) }}
+    dest: "{{ cime_system_dir }}/{{ item.name }}"
+    mode: "0644"
+    owner: "{{ cime_system_owner }}"
+    group: "{{ cime_system_group }}"
+  loop: "{{ cime_files }}"
+  when: cluster_partitions | default([]) | length > 0
+
+- name: Install system CIME configs (copied verbatim)
+  ansible.builtin.copy:
+    src: "{{ lookup('vars', item.src_var) }}"
+    dest: "{{ cime_system_dir }}/{{ item.name }}"
+    mode: "0644"
+    owner: "{{ cime_system_owner }}"
+    group: "{{ cime_system_group }}"
+  loop: "{{ cime_files }}"
+  when: cluster_partitions | default([]) | length == 0
+
+# Seed /etc/skel/.cime so future users inherit ~/.cime automatically. On GCP,
+# OS Login creates a scientist's home from /etc/skel on first login — this is
+# what made non-ubuntu users work under the legacy init_cesm.sh boot, and must
+# be reproduced here or create_newcase fails with "No machine ... found".
+- name: Ensure /etc/skel/.cime exists
+  ansible.builtin.file:
+    path: /etc/skel/.cime
+    state: directory
+    mode: "0755"
+
+- name: Seed /etc/skel/.cime symlinks to system CIME configs
+  ansible.builtin.file:
+    src: "{{ cime_system_dir }}/{{ item.name }}"
+    dest: "/etc/skel/.cime/{{ item.name }}"
+    state: link
+    force: true
+  loop: "{{ cime_files }}"
+
+# Login-time self-heal: ensure ANY interactive user's ~/.cime is seeded from the
+# system configs on login, regardless of when their home was created. /etc/skel
+# only covers homes created AFTER this role runs; pre-existing homes (and users
+# not in cesm_users) would otherwise hit "No machine ... found" in
+# create_newcase. The script is SOURCED by login shells, so it must never call
+# `exit` (that would kill the user's shell) — hence the subshell + `|| true`.
+- name: Install login-time ~/.cime self-heal (profile.d)
+  ansible.builtin.copy:
+    dest: /etc/profile.d/cesm-cime.sh
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      # Managed by Ansible (cesm-cime-config). On login, symlink ~/.cime to the
+      # system CESM CIME configs if missing, so `create_newcase` finds the
+      # machine for any user. Runs in a subshell; never exits the login shell.
+      if [ "$(id -u)" -ge 1000 ] && [ -d "{{ cime_system_dir }}" ] && [ ! -e "$HOME/.cime/config_machines.xml" ]; then
+          ( mkdir -p "$HOME/.cime" && for f in {{ cime_files | map(attribute='name') | join(' ') }}; do
+              [ -e "{{ cime_system_dir }}/$f" ] && ln -sfn "{{ cime_system_dir }}/$f" "$HOME/.cime/$f"
+            done ) 2>/dev/null || true
+      fi
+
+# Create ~/.cime for each managed user so Ansible is self-sufficient under the
+# stub boot (which no longer seeds it via setup_cesm.sh). Only listed
+# cesm_users get one — we don't create dirs for arbitrary system accounts.
+- name: Ensure each managed user's .cime directory exists
+  ansible.builtin.file:
+    path: "/home/{{ item }}/.cime"
+    state: directory
+    mode: "0755"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+  loop: "{{ cesm_users }}"
+
+# Symlink ~/.cime/{config_*}.xml into the shared cime_config dir so edits to
+# the system-level files propagate automatically. force:true fixes any drift
+# (file replaced with a copy, broken link, missing file).
+#
+# follow:false is critical: without it, owner/group are applied to the link
+# *target* (the shared /shared/cesm/cime_config file), so every managed user's
+# run chowns the shared config to that user — fighting the system-config task
+# and breaking idempotence (and ownership) on a multi-user cluster. With
+# follow:false the ownership applies to the symlink itself.
+- name: Symlink per-user CIME configs to system files
+  ansible.builtin.file:
+    src: "{{ cime_system_dir }}/{{ item.1.name }}"
+    dest: "/home/{{ item.0 }}/.cime/{{ item.1.name }}"
+    state: link
+    force: true
+    follow: false
+    owner: "{{ item.0 }}"
+    group: "{{ item.0 }}"
+  loop: "{{ cesm_users | product(cime_files) | list }}"
+  loop_control:
+    label: "/home/{{ item.0 }}/.cime/{{ item.1.name }}"
+
+# --- NCAR inputdata SVN cert-trust (issue #138) ------------------------------
+# NCAR's svn-ccsm-inputdata.cgd.ucar.edu serves an SSL cert whose CN
+# (svn.cgd.ucar.edu) doesn't match the hostname. CIME shells out to svn
+# NON-interactively during check_input_data, so any input file NOT already in
+# the bucket cache (sync-input) is fetched from NCAR and the build dies with:
+#   svn: E230001: Server SSL certificate verification failed: certificate
+#   issued for a different hostname
+# svn has no config-file knob for this, and --trust-server-cert-failures does
+# NOT persist (verified on svn 1.14.1) — only an interactive 'p' (permanent)
+# accept writes svn's on-disk auth cache. We ship that pre-accepted cache entry
+# (files/svn.ssl.server/{{ svn_trust_filename }}) and seed it the SAME three
+# ways as ~/.cime, so no user ever has to accept it by hand:
+#   1. /etc/skel        -> every future user inherits it
+#   2. per managed user -> every existing cesm_users user
+#   3. profile.d        -> any straggler, on next login (CESM users always log in)
+#
+# REGENERATE when NCAR rotates the cert (builds start failing with E230001):
+#   svn ls https://svn-ccsm-inputdata.cgd.ucar.edu/trunk/inputdata   # accept 'p'
+#   cp ~/.subversion/auth/svn.ssl.server/{{ svn_trust_filename }} \
+#      roles/cesm-cime-config/files/svn.ssl.server/{{ svn_trust_filename }}
+# then rerun this play. The filename is md5("https://<host>:443") and is stable
+# across rotations (it keys on the realm, not the cert) — only content changes.
+
+- name: Seed /etc/skel svn cert-trust (future users)
+  block:
+    - name: Ensure /etc/skel svn.ssl.server dir exists
+      ansible.builtin.file:
+        path: /etc/skel/.subversion/auth/svn.ssl.server
+        state: directory
+        mode: "0700"
+    - name: Install NCAR cert-trust into /etc/skel
+      ansible.builtin.copy:
+        src: "svn.ssl.server/{{ svn_trust_filename }}"
+        dest: "/etc/skel/.subversion/auth/svn.ssl.server/{{ svn_trust_filename }}"
+        mode: "0600"
+
+# Create the whole ~/.subversion tree user-owned. The file module chowns only
+# the leaf, so build each level explicitly (parent-before-child) — otherwise a
+# root-owned ~/.subversion would leave svn unusable for that user, which is
+# worse than the cert error we're fixing.
+- name: Ensure each managed user's .subversion tree exists (user-owned)
+  ansible.builtin.file:
+    path: "/home/{{ item.0 }}/{{ item.1 }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ item.0 }}"
+    group: "{{ item.0 }}"
+  loop: "{{ cesm_users | product(['.subversion', '.subversion/auth', '.subversion/auth/svn.ssl.server']) | list }}"
+  loop_control:
+    label: "/home/{{ item.0 }}/{{ item.1 }}"
+
+- name: Install NCAR cert-trust for each managed user
+  ansible.builtin.copy:
+    src: "svn.ssl.server/{{ svn_trust_filename }}"
+    dest: "/home/{{ item }}/.subversion/auth/svn.ssl.server/{{ svn_trust_filename }}"
+    mode: "0600"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+  loop: "{{ cesm_users }}"
+
+# Login-time self-heal for the cert trust, mirroring cesm-cime.sh: seeds any
+# interactive user whose home predates provisioning (or who isn't in
+# cesm_users) from the /etc/skel copy. SOURCED by login shells, so it must
+# never `exit` — subshell + `|| true`.
+- name: Install login-time svn cert-trust self-heal (profile.d)
+  ansible.builtin.copy:
+    dest: /etc/profile.d/cesm-svn-trust.sh
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      # Managed by Ansible (cesm-cime-config). On login, seed the NCAR inputdata
+      # svn cert-trust from /etc/skel if missing, so CIME's non-interactive svn
+      # fetches don't fail on the CN-mismatch cert (issue #138). Runs in a
+      # subshell; never exits the login shell.
+      _svn_trust="auth/svn.ssl.server/{{ svn_trust_filename }}"
+      if [ "$(id -u)" -ge 1000 ] && [ ! -e "$HOME/.subversion/$_svn_trust" ] \
+         && [ -e "/etc/skel/.subversion/$_svn_trust" ]; then
+          ( umask 077 && mkdir -p "$HOME/.subversion/auth/svn.ssl.server" \
+            && cp "/etc/skel/.subversion/$_svn_trust" "$HOME/.subversion/$_svn_trust" \
+          ) 2>/dev/null || true
+      fi
+      unset _svn_trust

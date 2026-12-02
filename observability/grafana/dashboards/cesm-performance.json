@@ -1,0 +1,302 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_CLICKHOUSE",
+      "label": "ClickHouse",
+      "description": "",
+      "type": "datasource",
+      "pluginId": "grafana-clickhouse-datasource",
+      "pluginName": "ClickHouse"
+    }
+  ],
+  "__requires": [
+    { "type": "datasource", "id": "grafana-clickhouse-datasource", "name": "ClickHouse", "version": "4.0.0" },
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "11.0.0" }
+  ],
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": ["cesm", "hpc", "performance"],
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "CESM Performance",
+  "uid": "cesm-performance",
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "name": "cluster",
+        "query": "SELECT DISTINCT ResourceAttributes['cluster'] FROM otel_metrics_gauge WHERE ResourceAttributes['cluster'] != '' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query",
+        "label": "Cluster"
+      },
+      {
+        "current": {},
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "name": "case_name",
+        "query": "SELECT DISTINCT LogAttributes['case_name'] FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'TOT' AND LogAttributes['case_name'] != '' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query",
+        "label": "CESM Case"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "title": "Overview",
+      "type": "row"
+    },
+    {
+      "title": "Throughput — All Cases",
+      "type": "table",
+      "id": 1,
+      "gridPos": { "h": 10, "w": 16, "x": 0, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "walltime_hours" }, "properties": [{ "id": "unit", "value": "h" }, { "id": "decimals", "value": 2 }] },
+          { "matcher": { "id": "byName", "options": "myears_wday" }, "properties": [{ "id": "decimals", "value": 2 }] },
+          { "matcher": { "id": "byName", "options": "secs_per_mday" }, "properties": [{ "id": "decimals", "value": 1 }] }
+        ]
+      },
+      "options": { "sortBy": [{ "displayName": "walltime_hours", "desc": true }] },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT LogAttributes['case_name'] as case_name, toFloat64OrZero(LogAttributes['walltime']) / 3600 as walltime_hours, toFloat64OrZero(LogAttributes['myears_wday']) as myears_wday, toFloat64OrZero(LogAttributes['secs_per_mday']) as secs_per_mday FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'TOT' AND LogAttributes['case_name'] != '' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY walltime_hours DESC",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Total Walltime by Case",
+      "type": "barchart",
+      "id": 2,
+      "gridPos": { "h": 10, "w": 8, "x": 16, "y": 1 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "unit": "h", "color": { "mode": "palette-classic" } },
+        "overrides": []
+      },
+      "options": { "orientation": "horizontal", "barWidth": 0.7 },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT LogAttributes['case_name'] as case_name, toFloat64OrZero(LogAttributes['walltime']) / 3600 as walltime_hours FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'TOT' AND LogAttributes['case_name'] != '' AND ResourceAttributes['cluster'] = '${cluster}' ORDER BY walltime_hours DESC",
+        "format": 2
+      }]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 11 },
+      "id": 101,
+      "title": "Component Analysis — ${case_name}",
+      "type": "row"
+    },
+    {
+      "title": "Component Breakdown — ${case_name}",
+      "type": "piechart",
+      "id": 10,
+      "gridPos": { "h": 10, "w": 8, "x": 0, "y": 12 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "options": { "pieType": "donut", "legend": { "displayMode": "table", "placement": "right", "values": ["percent", "value"] } },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT LogAttributes['component'] as component, toFloat64OrZero(LogAttributes['walltime']) as walltime FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['case_name'] = '${case_name}' AND LogAttributes['component'] NOT IN ('TOT', 'WAV', 'ESP') AND ResourceAttributes['cluster'] = '${cluster}' AND toFloat64OrZero(LogAttributes['walltime']) > 0 ORDER BY walltime DESC",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Component Details — ${case_name}",
+      "type": "table",
+      "id": 11,
+      "gridPos": { "h": 10, "w": 16, "x": 8, "y": 12 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "walltime" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "decimals", "value": 1 }] },
+          { "matcher": { "id": "byName", "options": "pct_of_total" }, "properties": [{ "id": "unit", "value": "percent" }, { "id": "decimals", "value": 1 }] },
+          { "matcher": { "id": "byName", "options": "secs_per_mday" }, "properties": [{ "id": "decimals", "value": 1 }] }
+        ]
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT LogAttributes['component'] as component, toFloat64OrZero(LogAttributes['walltime']) as walltime, toFloat64OrZero(LogAttributes['secs_per_mday']) as secs_per_mday, toFloat64OrZero(LogAttributes['myears_wday']) as myears_wday, round(toFloat64OrZero(LogAttributes['walltime']) * 100 / (SELECT toFloat64OrZero(LogAttributes['walltime']) FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['case_name'] = '${case_name}' AND LogAttributes['component'] = 'TOT' AND ResourceAttributes['cluster'] = '${cluster}' LIMIT 1), 1) as pct_of_total FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['case_name'] = '${case_name}' AND LogAttributes['component'] NOT IN ('TOT', 'WAV', 'ESP') AND ResourceAttributes['cluster'] = '${cluster}' AND toFloat64OrZero(LogAttributes['walltime']) > 0 ORDER BY walltime DESC",
+        "format": 2
+      }]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+      "id": 102,
+      "title": "Cross-Case Comparison",
+      "type": "row"
+    },
+    {
+      "title": "Throughput (model years/wallday) — All Cases",
+      "type": "barchart",
+      "id": 20,
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 23 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "palette-classic" } },
+        "overrides": []
+      },
+      "options": { "orientation": "horizontal", "barWidth": 0.7 },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT LogAttributes['case_name'] as case_name, toFloat64OrZero(LogAttributes['myears_wday']) as myears_wday FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'TOT' AND LogAttributes['case_name'] != '' AND ResourceAttributes['cluster'] = '${cluster}' AND toFloat64OrZero(LogAttributes['myears_wday']) > 0 ORDER BY myears_wday DESC",
+        "format": 2
+      }]
+    },
+    {
+      "title": "ATM % of Total Walltime — All Cases",
+      "type": "table",
+      "id": 21,
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 23 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "atm_walltime" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "decimals", "value": 1 }] },
+          { "matcher": { "id": "byName", "options": "tot_walltime" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "decimals", "value": 1 }] },
+          { "matcher": { "id": "byName", "options": "atm_pct" }, "properties": [{ "id": "unit", "value": "percent" }, { "id": "decimals", "value": 1 }] }
+        ]
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT a.case_name as case_name, a.atm_walltime as atm_walltime, t.tot_walltime as tot_walltime, round(a.atm_walltime * 100 / t.tot_walltime, 1) as atm_pct FROM (SELECT LogAttributes['case_name'] as case_name, toFloat64OrZero(LogAttributes['walltime']) as atm_walltime FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'ATM' AND LogAttributes['case_name'] != '' AND ResourceAttributes['cluster'] = '${cluster}') a JOIN (SELECT LogAttributes['case_name'] as case_name, toFloat64OrZero(LogAttributes['walltime']) as tot_walltime FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'TOT' AND LogAttributes['case_name'] != '' AND ResourceAttributes['cluster'] = '${cluster}') t ON a.case_name = t.case_name WHERE t.tot_walltime > 0 ORDER BY atm_pct DESC",
+        "format": 2
+      }]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 33 },
+      "id": 103,
+      "title": "Cross-Cluster Comparison",
+      "type": "row"
+    },
+    {
+      "title": "Throughput by Cluster (model years/wallday)",
+      "type": "barchart",
+      "id": 30,
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 34 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "palette-classic" } },
+        "overrides": []
+      },
+      "options": { "orientation": "horizontal", "barWidth": 0.7 },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT ResourceAttributes['cluster'] as cluster, LogAttributes['case_name'] as case_name, toFloat64OrZero(LogAttributes['myears_wday']) as myears_wday FROM otel_logs WHERE LogAttributes['job'] = 'cesm_timing' AND LogAttributes['component'] = 'TOT' AND LogAttributes['case_name'] != '' AND toFloat64OrZero(LogAttributes['myears_wday']) > 0 ORDER BY myears_wday DESC",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Load Average by Cluster",
+      "type": "table",
+      "id": 31,
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 34 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": { "decimals": 2 },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "sql",
+          "rawSql": "SELECT ResourceAttributes['cluster'] as cluster, avg(if(MetricName = 'system.cpu.load_average.1m', Value, NULL)) as load_1m, avg(if(MetricName = 'system.cpu.load_average.5m', Value, NULL)) as load_5m, avg(if(MetricName = 'system.cpu.load_average.15m', Value, NULL)) as load_15m FROM otel_metrics_gauge WHERE MetricName LIKE 'system.cpu.load_average%' AND $__timeFilter(TimeUnix) GROUP BY cluster ORDER BY cluster",
+          "format": 2
+        }
+      ]
+    },
+
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 44 },
+      "id": 104,
+      "title": "I/O Performance — Darshan (${case_name})",
+      "type": "row"
+    },
+    {
+      "title": "I/O Time Breakdown",
+      "type": "piechart",
+      "id": 40,
+      "gridPos": { "h": 10, "w": 8, "x": 0, "y": 45 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "options": { "pieType": "donut", "legend": { "displayMode": "table", "placement": "right", "values": ["percent", "value"] } },
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 2 }, "overrides": [] },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT 'POSIX Read' as operation, sum(toFloat64OrZero(extractAll(Body, 'posix_read_time=([\\d.]+)')[1])) as time FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp) UNION ALL SELECT 'POSIX Write', sum(toFloat64OrZero(extractAll(Body, 'posix_write_time=([\\d.]+)')[1])) FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp) UNION ALL SELECT 'POSIX Metadata', sum(toFloat64OrZero(extractAll(Body, 'posix_meta_time=([\\d.]+)')[1])) FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp)",
+        "format": 2
+      }]
+    },
+    {
+      "title": "Bytes Read / Written",
+      "type": "barchart",
+      "id": 41,
+      "gridPos": { "h": 10, "w": 8, "x": 8, "y": 45 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": { "defaults": { "unit": "decbytes", "color": { "mode": "palette-classic" } }, "overrides": [] },
+      "options": { "orientation": "horizontal", "barWidth": 0.7 },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT 'POSIX Read' as operation, sum(toFloat64OrZero(extractAll(Body, 'posix_bytes_read=([\\d.]+)')[1])) as bytes FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp) UNION ALL SELECT 'POSIX Write', sum(toFloat64OrZero(extractAll(Body, 'posix_bytes_written=([\\d.]+)')[1])) FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp) UNION ALL SELECT 'MPI-IO Read', sum(toFloat64OrZero(extractAll(Body, 'mpiio_bytes_read=([\\d.]+)')[1])) FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp) UNION ALL SELECT 'MPI-IO Write', sum(toFloat64OrZero(extractAll(Body, 'mpiio_bytes_written=([\\d.]+)')[1])) FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%${case_name}%' AND $__timeFilter(Timestamp)",
+        "format": 2
+      }]
+    },
+    {
+      "title": "I/O Operations Summary",
+      "type": "table",
+      "id": 42,
+      "gridPos": { "h": 10, "w": 8, "x": 16, "y": 45 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "${DS_CLICKHOUSE}" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bytes_read" }, "properties": [{ "id": "unit", "value": "decbytes" }] },
+          { "matcher": { "id": "byName", "options": "bytes_written" }, "properties": [{ "id": "unit", "value": "decbytes" }] },
+          { "matcher": { "id": "byName", "options": "run_time" }, "properties": [{ "id": "unit", "value": "s" }] }
+        ]
+      },
+      "targets": [{
+        "refId": "A",
+        "queryType": "sql",
+        "rawSql": "SELECT extractAll(Body, 'job_id=([^ ]+)')[1] as job_id, toFloat64OrZero(extractAll(Body, 'nprocs=([\\d]+)')[1]) as nprocs, toFloat64OrZero(extractAll(Body, 'run_time=([\\d.]+)')[1]) as run_time, toFloat64OrZero(extractAll(Body, 'posix_bytes_read=([\\d.]+)')[1]) as bytes_read, toFloat64OrZero(extractAll(Body, 'posix_bytes_written=([\\d.]+)')[1]) as bytes_written, toFloat64OrZero(extractAll(Body, 'posix_reads=([\\d]+)')[1]) as posix_reads, toFloat64OrZero(extractAll(Body, 'posix_writes=([\\d]+)')[1]) as posix_writes FROM otel_logs WHERE LogAttributes['job'] = 'darshan_io' AND ResourceAttributes['cluster'] = '${cluster}' AND Body LIKE '%job_id=%' AND $__timeFilter(Timestamp) ORDER BY Timestamp DESC",
+        "format": 2
+      }]
+    }
+  ]
+}

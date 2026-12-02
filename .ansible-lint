@@ -1,0 +1,27 @@
+---
+# ansible-lint configuration for climorc.
+#
+# Roles carry real task logic; they do not yet ship per-role meta/main.yml, so a
+# couple of rules that require it are skipped below. See shared/ansible/README.md.
+
+profile: production
+
+exclude_paths:
+  - .cache/
+  - .venv/
+  - .ansible/
+  - tests/bats/
+  - shared/ansible/collections/ansible_collections/
+  - shared/ansible/collections/requirements.yml
+
+skip_list:
+  # Roles do not yet ship per-role meta/main.yml (galaxy_info).
+  - meta-no-info
+  # Roles do not yet declare an argument_specs contract.
+  - args[module]
+
+# Treat these as ansible-lint warnings only, not hard failures.
+warn_list:
+  - experimental
+  - role-name
+  - name[template]

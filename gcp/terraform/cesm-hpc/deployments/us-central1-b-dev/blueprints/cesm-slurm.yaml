@@ -1,0 +1,245 @@
+# =============================================================================
+# CESM HPC Cluster Blueprint (US Dev)
+# =============================================================================
+# Dev-sized version of the US production blueprint.
+# Smaller node counts, smaller controller, same storage.
+#
+# Compute Partitions:
+#   - h4d (default, only): h4d-standard-192, 192 single-threaded cores, Cloud RDMA
+#
+# H4D-only: the c2d fallback was removed (unused). H3 is not available in
+# us-central1-b. Every compute node is therefore H4D with the IRDMA vNIC.
+# =============================================================================
+
+blueprint_name: cesm-slurm
+
+# Cluster-layer Terraform state lives in the shared GCS backend (issue #92),
+# alongside the deployment-layer state (gs://<tfstate_bucket>/gcp/cesm-hpc/...).
+# The bucket is org-specific so it is a deployment variable, supplied by deploy.sh
+# from the same source `terraform init -backend-config=bucket=` uses. NOTE: do NOT
+# switch this to `gcluster create --backend-config` — that flag REPLACES the whole
+# backend block, discarding the prefix below and silently relocating cluster state
+# to gcluster's default path.
+# Without this, gcluster keeps state locally under gcluster-out/, which is
+# gitignored and per-machine: losing it orphans the ephemeral startup-scripts
+# and slurm-files buckets on destroy. gcluster uses this prefix verbatim (the
+# blueprint has a single deployment group, so there is no collision).
+terraform_backend_defaults:
+  type: gcs
+  configuration:
+    bucket: $(vars.tfstate_bucket)
+    prefix: gcp/cesm-hpc-gcluster/usc1b-dev
+
+vars:
+  project_id: (required)
+  tfstate_bucket: (required)     # deploy.sh: CLIMORC_TF_STATE_BUCKET / {prefix}-tfstate
+  cesm_data_bucket: (required)   # deploy.sh: gcs_data_bucket from terraform.tfvars
+  deployment_name: cesm-usc1b-dev
+  region: us-central1
+  zone: us-central1-b
+
+  # Global labels applied to every gcluster-created resource (controller,
+  # compute, Lustre, ephemeral buckets) so dev infra is clearly marked dev.
+  # TF-managed resources get this via the google provider default_labels.
+  labels:
+    environment: dev
+
+  # Dev sizing — max 5 nodes per partition
+  h4d_machine_type: h4d-standard-192
+  h4d_disk_type: hyperdisk-balanced
+  h4d_max_nodes: 5
+
+  # Cloud RDMA (Falcon/IRDMA) network for H4D inter-node MPI. Without a dedicated
+  # RDMA vNIC, H4D nodes have no /sys/class/infiniband device and Intel-MPI falls
+  # back to TCP — which makes 2-node runs SLOWER than 1-node. us-central1-b has the
+  # Falcon network profile (Intel NICs). This VPC is ephemeral (created/destroyed
+  # with the cluster).
+  rdma_net_range: 192.168.128.0/18
+
+  # Same controller as prod — e2-medium is too slow for CESM install.
+  # n2-standard-8 is widely available; c3-standard-8 also works where the zone has
+  # c3 capacity.
+  controller_machine_type: n2-standard-8
+
+  # Storage - same as prod (9 TB minimum at 1000 tier)
+  lustre_size_gib: 9000
+  lustre_throughput_tier: 1000
+
+deployment_groups:
+  - group: primary
+    modules:
+      - id: network
+        source: modules/network/pre-existing-vpc
+        settings:
+          network_name: cesm-vpc-us-dev
+          subnetwork_name: cesm-usc1b-dev-controller-subnet
+
+      # Dedicated Cloud RDMA VPC for H4D (Falcon profile / Intel IRDMA NIC). Carries
+      # RDMA traffic only — no cloud router/NAT and no internal-traffic firewall.
+      # Attached to the h4d nodeset as a second NIC via additional_networks below.
+      - id: rdma_net
+        source: modules/network/vpc
+        settings:
+          network_name: $(vars.deployment_name)-rdma-net
+          mtu: 8896
+          network_profile: https://www.googleapis.com/compute/beta/projects/$(vars.project_id)/global/networkProfiles/$(vars.zone)-vpc-falcon
+          network_routing_mode: REGIONAL
+          enable_cloud_router: false
+          enable_cloud_nat: false
+          enable_internal_traffic: false
+          subnetworks:
+            - subnet_name: $(vars.deployment_name)-rdma-sub
+              subnet_region: $(vars.region)
+              subnet_ip: $(vars.rdma_net_range)
+              region: $(vars.region)
+          nic_type: "IRDMA"
+
+      - id: homefs
+        source: modules/file-system/managed-lustre
+        use: [network]
+        settings:
+          name: cesm-lustre-us-dev
+          size_gib: $(vars.lustre_size_gib)
+          per_unit_storage_throughput: $(vars.lustre_throughput_tier)
+          local_mount: /shared
+          remote_mount: lustrefs
+          private_vpc_connection_peering: servicenetworking-googleapis-com
+
+      # H4D compute startup: set_ofi_cloud_rdma_tunables writes
+      # /etc/profile.d/set_ofi_cloud_rdma_tunables.sh (FI_PROVIDER="verbs;ofi_rxm",
+      # I_MPI_FABRICS="shm:ofi", FI_VERBS_INLINE_SIZE=39, I_MPI_ADJUST_*), binding
+      # Intel-MPI/libfabric to the RDMA fabric. H4D-only — h3/c2d are untouched.
+      - id: h4d_startup
+        source: modules/scripts/startup-script
+        settings:
+          set_ofi_cloud_rdma_tunables: true
+
+      - id: h4d_nodeset
+        source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+        use: [network, h4d_startup]
+        settings:
+          machine_type: $(vars.h4d_machine_type)
+          node_count_static: 0
+          node_count_dynamic_max: $(vars.h4d_max_nodes)
+          enable_public_ips: false
+          enable_oslogin: false
+          disk_type: $(vars.h4d_disk_type)
+          bandwidth_tier: gvnic_enabled
+          # Placement ON for compact node co-location — it materially lowers
+          # inter-node RDMA latency (~4.8us vs ~8.9us spread out). enable_placement
+          # makes slurm-gcp set TopologyPlugin=topology/tree, whose topology.conf
+          # switches are generated a few minutes post-boot; slurm 25.11.4 slurmctld
+          # fatals ("No switches configured") if it starts first. That race is
+          # handled by the bounded reset-failed+restart retry in controller_startup
+          # (slurmctld_ignore_missing_state.sh), which keeps retrying until topology
+          # is generated — so we keep placement AND get clean boots.
+          enable_placement: true
+          # Second NIC on the Falcon/IRDMA RDMA VPC — this is what gives H4D a
+          # /sys/class/infiniband device so MPI uses RDMA instead of TCP.
+          additional_networks: $(rdma_net.instance_additional_networks)
+          # RDMA VMs cannot live-migrate.
+          on_host_maintenance: TERMINATE
+          instance_image:
+            family: cesm-slurm-rocky9
+            project: $(vars.project_id)
+          instance_image_custom: true
+          disk_size_gb: 200
+          labels:
+            cluster: cesm-usc1b-dev
+          tags:
+            - cesm-usc1b-dev
+
+      - id: h4d_partition
+        source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+        use: [h4d_nodeset]
+        settings:
+          partition_name: h4d
+          is_default: true
+          exclusive: false
+          # h4d provisions slowly and with a heavy tail: nodes measured at 563 s
+          # and 576 s to provision+register, ~2x the 300 s the partition module
+          # otherwise hardcodes. Under-shooting it makes slurmctld log
+          # "not resumed by ResumeTimeout", mark the node DOWN, and requeue the
+          # job (issue #208).
+          #
+          # This MUST be set here, on the partition. The controller's
+          # `cloud_parameters.resume_timeout` only writes the GLOBAL cloud.conf
+          # value, and Slurm lets the per-partition ResumeTimeout shadow it -- the
+          # partition module writes ResumeTimeout=300 into partition_conf unless
+          # this variable is set, so the global 900 below has never applied to h4d.
+          resume_timeout: 1800
+
+      - id: controller_startup
+        source: modules/scripts/startup-script
+        settings:
+          runners:
+            # slurm 25.11.4 slurmctld fatals on first boot when state files are
+            # missing (No Assoc usage file / topology switches to recover), which
+            # crash-loops the controller on a fresh deploy. Pass -i so slurmctld
+            # ignores missing state on the initial start. Idempotent and safe on
+            # every boot; once state exists -i is a no-op. Runs before init_cesm.
+            # 1) Set slurmctld -i EARLY so any (re)start skips missing state files
+            #    (assoc_usage/job_state) that slurm 25.11.4 otherwise fatals on.
+            #    NOTE: no shell command substitution ($ + parens) in this block —
+            #    gcluster parses that syntax (even in comments) as a blueprint
+            #    expression. Backticks / plain counters are fine.
+            - type: shell
+              destination: slurmctld_ignore_missing_state.sh
+              content: |
+                #!/bin/bash
+                echo "SLURMCTLD_OPTIONS=-i" > /etc/sysconfig/slurmctld
+                exit 0
+            # 2) Install CESM (~15 min). This intentionally runs BEFORE the
+            #    slurmctld retry: with enable_placement the partition uses
+            #    TopologyPlugin=topology/tree, whose topology.conf switches are
+            #    generated by slurm-gcp a few minutes post-boot; letting the CESM
+            #    install run first means topology is ready by the time we (re)start
+            #    slurmctld, so it comes up cleanly instead of racing.
+            - type: shell
+              destination: init_cesm_startup.sh
+              content: |
+                #!/bin/bash
+                LOG="/var/log/init_cesm.log"
+                log_msg() { echo "[`date`] $1" | tee -a "$LOG"; }
+                log_msg "Controller startup: running init_cesm.sh"
+                if [ -x /opt/cesm/setup/init_cesm.sh ]; then
+                  /opt/cesm/setup/init_cesm.sh $(vars.cesm_data_bucket) 2>&1 | tee -a "$LOG" || log_msg "WARNING: init_cesm.sh exited with errors (non-fatal)"
+                  log_msg "init_cesm.sh completed"
+                else
+                  log_msg "WARNING: /opt/cesm/setup/init_cesm.sh not found"
+                fi
+                exit 0
+            # 3) Bring slurmctld up. topology.conf should exist by now (step 2 took
+            #    ~15 min); the bounded retry is a backstop for slower generation.
+            - type: shell
+              destination: ensure_slurmctld_up.sh
+              content: |
+                #!/bin/bash
+                n=0
+                while [ "$n" -lt 40 ]; do
+                  let n=n+1
+                  systemctl reset-failed slurmctld 2>/dev/null || true
+                  if systemctl restart slurmctld 2>/dev/null && systemctl is-active --quiet slurmctld; then
+                    break
+                  fi
+                  sleep 20
+                done
+                exit 0
+
+      - id: slurm_controller
+        source: community/modules/scheduler/schedmd-slurm-gcp-v6-controller
+        use: [network, homefs, h4d_partition]
+        settings:
+          machine_type: $(vars.controller_machine_type)
+          enable_controller_public_ips: false
+          # Custom image + Lustre mount can take >300s to boot a compute node;
+          # raise ResumeTimeout so Slurm doesn't mark slow nodes DOWN and requeue.
+          cloud_parameters:
+            resume_timeout: 900
+          controller_startup_script: $(controller_startup.startup_script)
+          controller_startup_scripts_timeout: 1800
+          instance_image:
+            family: cesm-slurm-rocky9
+            project: $(vars.project_id)
+          instance_image_custom: true
+          disk_size_gb: 200

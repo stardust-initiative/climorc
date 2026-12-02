@@ -1,0 +1,6 @@
+---
+# gcp-secrets — default variables.
+
+clickhouse_secret_name: clickhouse-credentials
+otelcol_env_file: /etc/default/otelcol
+otelcol_shared_env_file: /shared/.otelcol-env

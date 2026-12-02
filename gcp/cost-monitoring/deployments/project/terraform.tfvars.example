@@ -1,0 +1,8 @@
+project_id       = "your-gcp-project"
+dataset_location = "US"
+# billing_dataset  = "billing_export"
+# cost_dataset     = "cost_monitoring"
+labels = {
+  managed_by = "terraform"
+  component  = "cost-monitoring"
+}

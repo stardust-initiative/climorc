@@ -1,0 +1,70 @@
+---
+# cesm-common — cluster-wide CESM shell environment.
+#
+# Owns /etc/profile.d/cesm-bucket.sh, the deployment-specific bucket env vars
+# that sync-input / sync-cesm-data read. This replaced the inline block in
+# init_cesm.sh, which is now a pure stub (the legacy bootstrap was removed in
+# #94). z-cesm.sh (CESM module + Intel MPI env) is still baked into the image
+# by Packer, so it is not managed here.
+
+- name: Set CESM bucket env vars for sync scripts
+  ansible.builtin.copy:
+    dest: /etc/profile.d/cesm-bucket.sh
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      # Managed by Ansible (cesm-common). Bucket URIs for sync-input / sync-cesm-data.
+      export CESM_INPUT_BUCKET="{{ cesm_input_bucket }}"
+      export CESM_OUTPUT_BUCKET="{{ cesm_output_bucket }}"
+  when: cesm_input_bucket | default('') | length > 0
+
+# apply-cesm-mods reads CESM_MODS_GH_ORG / CESM_MODS_REPO from the shell and has no
+# built-in org default; without these a cluster falls back to the `myorg` placeholder
+# and every `apply-cesm-mods` fails with "Repository not found". clusters.yaml
+# `cesm_mods` travels (as CLIMORC_CESM_MODS_*, set by `cluster configure` for that
+# cluster) to the cluster.
+- name: Set CESM mods repo env vars for apply-cesm-mods
+  ansible.builtin.copy:
+    dest: /etc/profile.d/cesm-mods.sh
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      # Managed by Ansible (cesm-common). Default mods repo for apply-cesm-mods.
+      {% if cesm_mods_gh_org | default('') | length > 0 %}
+      export CESM_MODS_GH_ORG="{{ cesm_mods_gh_org }}"
+      {% endif %}
+      {% if cesm_mods_repo | default('') | length > 0 %}
+      export CESM_MODS_REPO="{{ cesm_mods_repo }}"
+      {% endif %}
+      {% if cesm_mods_secret | default('') | length > 0 %}
+      # Deploy key for the default repo only; CESM_MODS_SECRET stays a per-run override.
+      export CESM_MODS_DEFAULT_SECRET="{{ cesm_mods_secret }}"
+      {% endif %}
+      {% if cesm_mods_ref | default('') | length > 0 %}
+      # Default ref when -b is not given.
+      export CESM_MODS_REF="{{ cesm_mods_ref }}"
+      {% endif %}
+      {% if cesm_mods_aliases | default('') | length > 0 %}
+      # apply-cesm-mods -r <name>; entries are name=url[#secret].
+      export CESM_MODS_ALIASES="{{ cesm_mods_aliases }}"
+      {% endif %}
+  when: >
+    (cesm_mods_gh_org | default('') | length > 0)
+    or (cesm_mods_repo | default('') | length > 0)
+    or (cesm_mods_secret | default('') | length > 0)
+    or (cesm_mods_ref | default('') | length > 0)
+    or (cesm_mods_aliases | default('') | length > 0)
+
+# Without this, a cluster configured before the org was set keeps a stale file.
+- name: Remove the mods env file when no mods repo is configured
+  ansible.builtin.file:
+    path: /etc/profile.d/cesm-mods.sh
+    state: absent
+  when: >
+    (cesm_mods_gh_org | default('') | length == 0)
+    and (cesm_mods_repo | default('') | length == 0)
+    and (cesm_mods_secret | default('') | length == 0)
+    and (cesm_mods_ref | default('') | length == 0)
+    and (cesm_mods_aliases | default('') | length == 0)

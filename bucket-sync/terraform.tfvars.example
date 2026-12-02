@@ -1,0 +1,23 @@
+# bucket-sync Terraform inputs — copy to terraform.tfvars (gitignored) and edit.
+#
+# The sync *topology* (jobs, destination bucket) lives in ../bucket-sync.yaml;
+# these are the account/org-level inputs the Terraform needs.
+
+# Org prefix for {prefix}-* bucket names (mirrors CLIMORC_PREFIX). Resolves the
+# {prefix} placeholders in bucket-sync.yaml. This root is applied by hand rather
+# than through climorc, so set it here — or `export TF_VAR_prefix=<your-org>` and
+# drop the line, which is what climorc does for the cluster roots.
+prefix = "myorg"
+
+# GCP project that runs the Storage Transfer Service jobs.
+project_id = "my-gcp-project"
+
+# AWS CLI profile for read access to the S3 source buckets (empty = default
+# credential chain).
+aws_profile = ""
+
+# Optional (defaults shown):
+# aws_region                = "eu-north-1"   # region of the S3 source buckets
+# schedule_hours            = 3              # fallback interval (bucket-sync.yaml interval_hours wins)
+# gcs_data_bucket           = ""             # empty composes from bucket-sync.yaml dest_bucket
+# aws_credentials_secret_id = "cesm-s3-sync-aws-credentials"

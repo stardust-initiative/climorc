@@ -1,0 +1,67 @@
+---
+# cesm-cime-config — default variables.
+#
+# cime_configs_dir: where the canonical CESM CIME XML configs live in the
+# repo. Set per-cloud in each playbook's vars block (aws/ansible/playbooks
+# vs gcp/ansible/playbooks).
+
+# Path to the directory holding config_compilers.xml and config_machines.xml.
+cime_configs_dir: "{{ playbook_dir }}/../../terraform/cesm-hpc/configs"
+
+# Per-file source paths. config_batch.xml is the only one that varies by
+# region (on GCP), so it's a separate var that can be overridden in
+# inventory group_vars.
+config_batch_src: "{{ cime_configs_dir }}/config_batch.xml"
+config_compilers_src: "{{ cime_configs_dir }}/config_compilers.xml"
+config_machines_src: "{{ cime_configs_dir }}/config_machines.xml"
+
+# An org's own CIME templates, if it ships any. Empty means "use the templates that
+# ship with climorc", which is the normal case -- climorc's set works out of the box and
+# an org overrides only if it has reason to.
+#
+# Set by `climorc <cloud> cluster configure` as an extra-var when
+# $CLIMORC_HOME/cesm-configs/ exists. Passed that way rather than written into a
+# rendered inventory because the path is absolute and machine-specific.
+cime_templates_dir: ""
+
+# The CIME machine-name base every stanza attaches to. Set per cloud in the rendered
+# inventory (gcp-cluster-toolkit / aws-pcluster); the default keeps a hand-written GCP
+# inventory working unchanged.
+mach_base: gcp-cluster-toolkit
+
+# Absolute path to the cloud's own config_machines.xml.j2. Set per cloud in the
+# rendered inventory, because this is the one CIME file that genuinely differs between
+# clouds -- GCP runs the cesm-mpirun wrapper over Cloud RDMA, AWS runs OpenMPI over EFA.
+cime_machines_template: ""
+
+# Owner of the system-level cime_config directory. On the cluster this is
+# the ubuntu user — same on AWS ParallelCluster and GCP Slurm Toolkit
+# Rocky 9 image.
+cime_system_owner: ubuntu
+cime_system_group: ubuntu
+cime_system_dir: /shared/cesm/cime_config
+
+# CIME files installed both system-wide and per user.
+# `template` (rendered path) is set only where the cloud ships its own; the other two
+# resolve against this role's templates/. `src_var` is the copied path's source.
+cime_files:
+  - { name: config_batch.xml, src_var: config_batch_src, template: "" }
+  - { name: config_compilers.xml, src_var: config_compilers_src, template: "" }
+  - { name: config_machines.xml, src_var: config_machines_src, template: "{{ cime_machines_template }}" }
+
+# Users whose ~/.cime/ should be kept in sync. Only existing .cime/ dirs
+# get updated — we don't create them for users who haven't set up CESM
+# yet (that still happens via setup_cesm.sh on first case).
+#
+# A UID heuristic is insufficient: ssm-user (created by SSM Session
+# Manager) is UID 1001 on this AMI but isn't a real CESM user. List
+# real users explicitly here; override per inventory if more are added.
+cesm_users:
+  - ubuntu
+
+# NCAR inputdata SVN cert-trust (issue #138). This is the filename svn gives
+# the accepted-cert cache entry: md5("https://<host>:443"). It keys on the
+# realm, NOT the cert, so it is stable across NCAR cert rotations — only the
+# file *content* (files/svn.ssl.server/<name>) changes when the cert rotates.
+# See the seeding tasks in tasks/main.yml for the regeneration recipe.
+svn_trust_filename: cb4d43d99f7067940d869e6e93ed4802

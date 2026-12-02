@@ -1,0 +1,57 @@
+# climorc bucket-sync topology — which cluster outputs sync to the central sink
+# (issue #152).
+#
+# This is your topology, not the tool's. Copy to `bucket-sync.yaml` (gitignored)
+# and edit it for your clusters — or set CLIMORC_BUCKET_SYNC_FILE to point
+# elsewhere. If neither exists, climorc falls back to this file, so a fresh
+# checkout works.
+#
+# This ONE file drives both sides of bucket-sync:
+#   - the Terraform in `bucket-sync/` yamldecodes it to CREATE the transfer jobs
+#   - `climorc bucket-sync` reads it to trigger/monitor those jobs
+# The jobs are created with stable custom names (`transferJobs/{prefix}-<alias>`),
+# so no GCP-assigned IDs are ever stored — the alias is the reference.
+#
+# `{prefix}` in a bucket value is replaced by CLIMORC_PREFIX (default `myorg`);
+# set CLIMORC_PREFIX=<org> in your `.env` so buckets resolve to your real names.
+#
+# The values below are an example topology matching clusters.yaml.example: copy it,
+# set CLIMORC_PREFIX and `project`, and edit the jobs to match your clusters.
+
+# Central destination (sink) bucket that all sources sync into.
+dest_bucket: "{prefix}-model-data-euw4"
+
+# GCP project that runs the Storage Transfer Service jobs.
+project: my-gcp-project
+
+# Sync interval in hours (all jobs share it; start minutes are staggered below).
+interval_hours: 3
+
+# Each job: cloud (aws|gcs source), source_bucket, dest_prefix under the sink,
+# and the staggered schedule minute. The alias is the job's stable identity.
+jobs:
+  aws-eun1b-prod:
+    cloud: aws
+    source_bucket: "{prefix}-cesm-data"
+    dest_prefix: output/runs-aws-eun1b-prod/
+    minute: 0
+  aws-eun1b-dev:
+    cloud: aws
+    source_bucket: "{prefix}-model-data-eun1-dev"
+    dest_prefix: output/runs-aws-eun1b-dev/
+    minute: 10
+  gcp-usc1b-prod:
+    cloud: gcs
+    source_bucket: "{prefix}-model-data-usc1"
+    dest_prefix: output/runs-gcp-usc1b-prod/
+    minute: 20
+  gcp-usc1b-dev:
+    cloud: gcs
+    source_bucket: "{prefix}-model-data-usc1-dev"
+    dest_prefix: output/runs-gcp-usc1b-dev/
+    minute: 30
+  gcp-euw4b-dev:
+    cloud: gcs
+    source_bucket: "{prefix}-model-data-euw4-dev"
+    dest_prefix: output/runs-gcp-euw4b-dev/
+    minute: 40

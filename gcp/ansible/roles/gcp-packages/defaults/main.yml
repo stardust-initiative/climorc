@@ -1,0 +1,18 @@
+---
+# gcp-packages — pinned versions and download URLs.
+#
+# Matched to aws-packages and to the bakery scripts. Bumping a version is a
+# one-line change here + a re-apply of the playbook.
+
+otelcol_version: "0.148.0"
+slurm_exporter_version: "1.8.0"
+
+_otelcol_release_base: "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download"
+_slurm_exporter_release_base: "https://github.com/rivosinc/prometheus-slurm-exporter/releases/download"
+
+otelcol_rpm_url: >-
+  {{ _otelcol_release_base }}/v{{ otelcol_version
+  }}/otelcol-contrib_{{ otelcol_version }}_linux_amd64.rpm
+slurm_exporter_rpm_url: >-
+  {{ _slurm_exporter_release_base }}/v{{ slurm_exporter_version
+  }}/prometheus-slurm-exporter_{{ slurm_exporter_version }}_linux_amd64.rpm

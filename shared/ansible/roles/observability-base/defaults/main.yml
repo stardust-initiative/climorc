@@ -1,0 +1,12 @@
+---
+# observability-base — default variables.
+#
+# shared_bakery_dir: where the canonical scripts live in the repo.
+
+shared_bakery_dir: "{{ playbook_dir }}/../../../shared/bakery"
+
+# Per-cloud override. AWS ParallelCluster keeps Slurm in /opt/slurm/bin which
+# is not on the default PATH, so prometheus-slurm-exporter needs an explicit
+# Environment= line. GCP Slurm Toolkit puts binaries in places that are
+# already on PATH, so the override is empty by default.
+slurm_exporter_path: ""

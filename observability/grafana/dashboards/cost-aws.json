@@ -1,0 +1,102 @@
+{
+  "title": "Cost — AWS (per-job)",
+  "uid": "cost-aws",
+  "tags": ["cost", "aws", "per-job"],
+  "editable": true,
+  "schemaVersion": 39,
+  "time": { "from": "now-90d", "to": "now" },
+  "description": "Per-job cost (Slurm adapter, Athena). Cloud/cluster/per-resource cost is native — see AWS Cost Explorer (docs/native-cost-guide.md).",
+  "templating": {
+    "list": [
+      {
+        "name": "DS_ATHENA",
+        "label": "Athena datasource",
+        "type": "datasource",
+        "query": "grafana-athena-datasource",
+        "current": {}
+      },
+      {
+        "name": "cluster",
+        "label": "Cluster",
+        "type": "query",
+        "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "definition": "SELECT DISTINCT cluster FROM v_job_costs ORDER BY cluster",
+        "query": {
+          "rawSQL": "SELECT DISTINCT cluster FROM v_job_costs ORDER BY cluster",
+          "format": 1,
+          "connectionArgs": { "region": "__default", "catalog": "__default", "database": "cost_monitoring" }
+        }
+      },
+      {
+        "name": "job",
+        "label": "Job",
+        "type": "query",
+        "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "definition": "SELECT DISTINCT job_id FROM v_job_costs WHERE regexp_like(cluster, '${cluster:regex}')",
+        "query": {
+          "rawSQL": "SELECT DISTINCT job_id FROM v_job_costs WHERE regexp_like(cluster, '${cluster:regex}') ORDER BY job_id",
+          "format": 1,
+          "connectionArgs": { "region": "__default", "catalog": "__default", "database": "cost_monitoring" }
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Estimated job cost (range, selection)",
+      "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+          "format": 1,
+          "connectionArgs": { "region": "__default", "catalog": "__default", "database": "cost_monitoring" },
+          "rawSQL": "SELECT ROUND(SUM(est_cost),2) AS est_usd FROM v_job_costs WHERE regexp_like(cluster, '${cluster:regex}') AND regexp_like(job_id, '${job:regex}') AND try(from_iso8601_timestamp(\"start\")) BETWEEN from_iso8601_timestamp('${__from:date:iso}') AND from_iso8601_timestamp('${__to:date:iso}')"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Jobs costed (range)",
+      "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+          "format": 1,
+          "connectionArgs": { "region": "__default", "catalog": "__default", "database": "cost_monitoring" },
+          "rawSQL": "SELECT COUNT(*) AS jobs FROM v_job_costs WHERE regexp_like(cluster, '${cluster:regex}') AND regexp_like(job_id, '${job:regex}') AND try(from_iso8601_timestamp(\"start\")) BETWEEN from_iso8601_timestamp('${__from:date:iso}') AND from_iso8601_timestamp('${__to:date:iso}')"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Top jobs by estimated cost (range)",
+      "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 5 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-athena-datasource", "uid": "${DS_ATHENA}" },
+          "format": 1,
+          "connectionArgs": { "region": "__default", "catalog": "__default", "database": "cost_monitoring" },
+          "rawSQL": "SELECT job_id, job_name, \"user\", partition, instance_type, node_seconds, ROUND(est_cost,4) AS est_usd FROM v_job_costs WHERE regexp_like(cluster, '${cluster:regex}') AND regexp_like(job_id, '${job:regex}') AND try(from_iso8601_timestamp(\"start\")) BETWEEN from_iso8601_timestamp('${__from:date:iso}') AND from_iso8601_timestamp('${__to:date:iso}') ORDER BY est_cost DESC LIMIT 100"
+        }
+      ]
+    }
+  ]
+}

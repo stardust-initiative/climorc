@@ -1,0 +1,31 @@
+---
+# cesm-common — default variables.
+#
+# Deployment-specific bucket URIs consumed by sync-input / sync-cesm-data.
+# Set per environment in each inventory's group_vars/all.yml. Empty by
+# default so the Molecule container scenario (which has no bucket) skips the
+# profile.d task.
+cesm_input_bucket: ""
+cesm_output_bucket: ""
+
+# Mods repository the cluster's `apply-cesm-mods` defaults to. Declared in
+# clusters.yaml (`cesm_mods:`, top level + per-cluster override); `climorc
+# {aws,gcp} cluster configure` resolves it for the cluster being configured and
+# exports it as CLIMORC_CESM_MODS_* for this play only, rather than per-inventory
+# group_vars (which an inventory may still override).
+#
+# Empty means the cluster gets no default and `apply-cesm-mods` requires an
+# explicit -r/CESM_MODS_REPO — which is the correct behaviour for an org that has
+# no mods repo, and is why nothing is baked in here.
+cesm_mods_gh_org: "{{ lookup('env', 'CLIMORC_CESM_MODS_GH_ORG') | default('', true) }}"
+cesm_mods_repo: "{{ lookup('env', 'CLIMORC_CESM_MODS_REPO') | default('', true) }}"
+# Deploy-key secret name for the DEFAULT repo, written as CESM_MODS_DEFAULT_SECRET
+# (not CESM_MODS_SECRET, which stays the user's explicit per-run override and so
+# would otherwise shadow every alias's own key). Empty: the script's built-in name.
+cesm_mods_secret: "{{ lookup('env', 'CLIMORC_CESM_MODS_SECRET') | default('', true) }}"
+# Repo aliases for `apply-cesm-mods -r <name>`: "name=url[#secret]" entries,
+# space/comma separated. See docs/cesm-mods.md.
+cesm_mods_aliases: "{{ lookup('env', 'CLIMORC_CESM_MODS_ALIASES') | default('', true) }}"
+# Default ref (branch/tag/sha) apply-cesm-mods checks out when -b is not given.
+# Empty: the script's built-in "main".
+cesm_mods_ref: "{{ lookup('env', 'CLIMORC_CESM_MODS_REF') | default('', true) }}"

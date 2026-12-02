@@ -1,0 +1,15 @@
+---
+# Create a managed CESM user before converge so the cesm-cime-config per-user
+# ~/.cime symlink path is actually exercised (with cesm_users empty it was a
+# no-op loop and silently untested).
+- name: Prepare — seed a managed CESM user
+  hosts: head_node
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Create molecule test user
+      ansible.builtin.user:
+        name: moltest
+        home: /home/moltest
+        create_home: true
+        shell: /bin/bash

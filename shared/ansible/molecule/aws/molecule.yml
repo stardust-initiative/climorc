@@ -1,0 +1,54 @@
+---
+# Molecule scenario for the AWS playbook (Ubuntu 22.04 head node).
+#
+# Phase 0: verifies smoke tasks converge idempotently in a container.
+# Run from shared/ansible/: uv run molecule test -s aws
+
+dependency:
+  name: galaxy
+  options:
+    requirements-file: ../collections/requirements.yml
+
+driver:
+  name: docker
+
+platforms:
+  - name: cesm-head-aws
+    image: geerlingguy/docker-ubuntu2204-ansible:latest
+    pre_build_image: true
+    # systemd init — required so the role can `systemctl daemon-reload`
+    # and start otelcol-contrib / slurm-exporter inside the container.
+    privileged: true
+    command: /lib/systemd/systemd
+    cgroupns_mode: host
+    tmpfs:
+      - /tmp
+      - /run
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    groups:
+      - head_node
+
+provisioner:
+  name: ansible
+  env:
+    # MOLECULE_PROJECT_DIRECTORY = shared/ansible (parent of molecule/)
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles:${MOLECULE_PROJECT_DIRECTORY}/../../aws/ansible/roles
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/collections
+  config_options:
+    defaults:
+      stdout_callback: yaml
+  inventory:
+    group_vars:
+      all:
+        deployment_name: molecule-aws
+        aws_region: eu-north-1
+        aws_profile: myorg
+        environment_tier: test
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+    verify: verify.yml
+
+verifier:
+  name: ansible

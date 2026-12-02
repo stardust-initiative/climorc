@@ -1,0 +1,189 @@
+{
+  "title": "Cost — GCP (per-job)",
+  "uid": "cost-gcp",
+  "tags": ["cost", "gcp", "per-job"],
+  "editable": true,
+  "schemaVersion": 39,
+  "time": { "from": "now-90d", "to": "now" },
+  "description": "Per-job cost (Slurm adapter). Cloud/cluster/per-resource cost is native — see GCP Billing Reports (docs/native-cost-guide.md).",
+  "templating": {
+    "list": [
+      {
+        "name": "DS_BQ",
+        "label": "BigQuery datasource",
+        "type": "datasource",
+        "query": "grafana-bigquery-datasource",
+        "current": {}
+      },
+      {
+        "name": "gcp_project",
+        "label": "GCP project",
+        "description": "GCP project that runs the BigQuery cost queries. Set to your project on import.",
+        "type": "textbox",
+        "query": "",
+        "current": { "text": "", "value": "" }
+      },
+      {
+        "name": "cluster",
+        "label": "Cluster",
+        "type": "query",
+        "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "definition": "SELECT DISTINCT cluster FROM cost_monitoring.v_job_costs ORDER BY cluster",
+        "query": {
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT DISTINCT cluster FROM cost_monitoring.v_job_costs ORDER BY cluster",
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [], "limit": 50 }
+        }
+      },
+      {
+        "name": "job",
+        "label": "Job",
+        "type": "query",
+        "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "definition": "SELECT DISTINCT job_id FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}')",
+        "query": {
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT DISTINCT job_id FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') ORDER BY job_id",
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [], "limit": 50 }
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Estimated job cost (range, selection)",
+      "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [] },
+          "rawSql": "SELECT ROUND(SUM(est_cost),2) AS est_usd FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') AND REGEXP_CONTAINS(job_id, '${job:regex}') AND SAFE.TIMESTAMP(start) BETWEEN TIMESTAMP('${__from:date:iso}') AND TIMESTAMP('${__to:date:iso}')"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Jobs costed (range)",
+      "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [] },
+          "rawSql": "SELECT COUNT(*) AS jobs FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') AND REGEXP_CONTAINS(job_id, '${job:regex}') AND SAFE.TIMESTAMP(start) BETWEEN TIMESTAMP('${__from:date:iso}') AND TIMESTAMP('${__to:date:iso}')"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "$ / core-hour",
+      "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [] },
+          "rawSql": "SELECT ROUND(SUM(est_cost) / NULLIF(SUM(node_seconds*alloc_cpus/NULLIF(alloc_nodes,0))/3600,0),4) AS usd_per_core_hour FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') AND SAFE.TIMESTAMP(start) BETWEEN TIMESTAMP('${__from:date:iso}') AND TIMESTAMP('${__to:date:iso}')"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Estimated job cost per day",
+      "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+          "editorMode": "code",
+          "format": 0,
+          "rawQuery": true,
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [] },
+          "rawSql": "SELECT TIMESTAMP_TRUNC(SAFE.TIMESTAMP(start), DAY) AS time, ROUND(SUM(est_cost),2) AS est_usd FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') AND SAFE.TIMESTAMP(start) BETWEEN TIMESTAMP('${__from:date:iso}') AND TIMESTAMP('${__to:date:iso}') GROUP BY time ORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "barchart",
+      "title": "Estimated cost by user",
+      "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [] },
+          "rawSql": "SELECT user, ROUND(SUM(est_cost),2) AS usd FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') AND SAFE.TIMESTAMP(start) BETWEEN TIMESTAMP('${__from:date:iso}') AND TIMESTAMP('${__to:date:iso}') GROUP BY user ORDER BY usd DESC LIMIT 15"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Top jobs by estimated cost (range)",
+      "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 13 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-bigquery-datasource", "uid": "${DS_BQ}" },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "location": "US",
+          "project": "${gcp_project}",
+          "sql": { "columns": [], "groupBy": [] },
+          "rawSql": "SELECT job_id, job_name, user, partition, instance_type, node_seconds, ROUND(est_cost,2) AS est_usd FROM cost_monitoring.v_job_costs WHERE REGEXP_CONTAINS(cluster, '${cluster:regex}') AND REGEXP_CONTAINS(job_id, '${job:regex}') AND SAFE.TIMESTAMP(start) BETWEEN TIMESTAMP('${__from:date:iso}') AND TIMESTAMP('${__to:date:iso}') ORDER BY est_cost DESC LIMIT 100"
+        }
+      ]
+    }
+  ]
+}

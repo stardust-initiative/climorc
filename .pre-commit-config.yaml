@@ -1,0 +1,85 @@
+repos:
+  # Ruff — official hook (format + lint)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.9.7
+    hooks:
+      - id: ruff-format
+      - id: ruff
+
+  # Gitleaks — block secrets from ever being committed. Config-specific
+  # identifiers (account IDs, project IDs, buckets) live in gitignored files;
+  # this is the backstop against a real credential slipping into the tree.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  # Project-specific hooks
+  - repo: local
+    hooks:
+      - id: pytest
+        name: pytest
+        entry: uv run pytest tests/ -v
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: bats
+        name: bats shell tests
+        entry: ./tests/bats/bin/bats tests/shell/ --recursive
+        language: system
+        files: '(scripts/.*\.sh$|tests/shell/)'
+        pass_filenames: false
+
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: .githooks/terraform-fmt.sh
+        language: script
+        files: '^((aws|gcp)/terraform/.*|bucket-sync/.*)\.(tf|tfvars)$'
+        pass_filenames: true
+
+      - id: terraform-validate
+        name: terraform validate
+        entry: .githooks/terraform-validate.sh
+        language: script
+        files: '^(aws|gcp)/terraform/cesm-hpc/.*\.tf$'
+        pass_filenames: true
+        # Serialize: parallel invocations race on per-module .terraform caches
+        # (one rm's the dir mid-init of another), causing flaky "init failed".
+        require_serial: true
+
+      - id: packer-validate
+        name: packer validate
+        entry: .githooks/packer-validate.sh
+        language: script
+        files: '\.pkr\.hcl$'
+        pass_filenames: true
+
+      - id: ansible-lint
+        name: ansible-lint
+        entry: uv run ansible-lint shared/ansible aws/ansible gcp/ansible
+        language: system
+        files: '(shared|aws|gcp)/ansible/.*\.(yml|yaml)$|\.ansible-lint$'
+        pass_filenames: false
+
+      - id: shellcheck
+        name: shellcheck
+        entry: .githooks/shellcheck.sh
+        language: script
+        types: [shell]
+        exclude: '^(tests/bats/|\.venv/)|ansible_collections/|gcluster-out/'
+        pass_filenames: true
+
+      - id: packer-bootstrap-check
+        name: bakery bakes init_cesm.sh + setup_cesm.sh
+        entry: .githooks/packer-bootstrap-check.sh
+        language: script
+        files: 'bakery/cesm-hpc/cesm-slurm\.pkr\.hcl$'
+        pass_filenames: false
+
+      - id: prevent-destroy-check
+        name: data buckets keep prevent_destroy
+        entry: .githooks/prevent-destroy-check.sh
+        language: script
+        files: '(aws|gcp)/terraform/cesm-hpc/modules/storage/main\.tf$'
+        pass_filenames: false

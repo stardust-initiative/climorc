@@ -1,0 +1,12 @@
+[Unit]
+Description=Prometheus Slurm Exporter
+After=slurmctld.service
+
+[Service]
+{% if slurm_exporter_path %}Environment=PATH={{ slurm_exporter_path }}
+{% endif %}ExecStart=/usr/bin/prometheus-slurm-exporter
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

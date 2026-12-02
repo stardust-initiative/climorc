@@ -1,0 +1,10 @@
+cloud,region,instance_type,lifecycle,price_per_hour,effective_date
+aws,eu-north-1,hpc7a.96xlarge,on-demand,7.20,2026-07-01
+aws,eu-north-1,c5.2xlarge,on-demand,0.384,2026-07-01
+aws,eu-north-1,t3.xlarge,on-demand,0.1664,2026-07-01
+gcp,europe-west4,h4d-standard-192,on-demand,9.00,2026-07-01
+gcp,europe-west4,h3-standard-88,on-demand,3.90,2026-07-01
+gcp,europe-west4,c2d-highcpu-112,on-demand,3.80,2026-07-01
+gcp,europe-west4,c3-standard-8,on-demand,0.39,2026-07-01
+aws,eu-north-1,hpc7a.48xlarge,on-demand,3.4632,2026-07-01
+aws,eu-north-1,hpc6a.48xlarge,on-demand,2.8800,2026-07-01

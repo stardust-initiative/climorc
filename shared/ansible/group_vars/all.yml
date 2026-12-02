@@ -1,0 +1,3 @@
+---
+cesm_data_root: /shared/cesm
+cesm_user_bin_dir: /usr/local/bin

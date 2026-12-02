@@ -1,0 +1,51 @@
+---
+- name: Converge — AWS site.yml
+  ansible.builtin.import_playbook: ../../../../aws/ansible/playbooks/site.yml
+  vars:
+    # Skip the cloud-API-dependent tasks (Secrets Manager fetch). The
+    # role tasks themselves still get parsed and lint-checked.
+    in_molecule: true
+    # Override role defaults that assume a real cluster:
+    # - cime_system_owner: real clusters have an `ubuntu` user; containers
+    #   don't, so chown fails.
+    cime_system_owner: root
+    cime_system_group: root
+    # Exercise the per-user .cime loop and the bucket-env file (verify.yml
+    # asserts both). `moltest` is created by prepare.yml; an empty cesm_users
+    # or bucket would leave these code paths untested.
+    cesm_users:
+      - moltest
+    cesm_input_bucket: "s3://molecule-test-input"
+    cesm_output_bucket: "s3://molecule-test-output"
+    # Drive the RENDERED CIME branch, which is what a real AWS cluster now takes.
+    # Without these the role falls back to its copy: branch and the AWS templates are
+    # never executed -- the scenario went green while exercising none of them (#228).
+    # Mirrors workspace._aws_partition_vars: three queues, and the two 48xl ones are
+    # 96-core, not 192.
+    mach_base: aws-pcluster
+    cime_machines_template: "{{ playbook_dir }}/../templates/cime/config_machines.xml.j2"
+    cluster_partitions:
+      - name: production
+        machine_type: hpc7a.96xlarge
+        cores: 192
+        rdma: false
+        march: znver3
+        mtune: znver3
+        max_nodes: 50
+        default: true
+      - name: hpc7a-48xl
+        machine_type: hpc7a.48xlarge
+        cores: 96
+        rdma: false
+        march: znver3
+        mtune: znver3
+        max_nodes: 50
+        default: false
+      - name: hpc6a-48xl
+        machine_type: hpc6a.48xlarge
+        cores: 96
+        rdma: false
+        march: znver3
+        mtune: znver3
+        max_nodes: 50
+        default: false

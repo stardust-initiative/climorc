@@ -1,0 +1,62 @@
+---
+# gcp-secrets — render /etc/default/otelcol from GCP Secret Manager.
+#
+# Fetches the clickhouse-credentials JSON, parses it, and renders the env file
+# consumed by otelcol-contrib's systemd drop-in. Also writes a 0644 copy to /shared so compute nodes' init
+# service can read it.
+#
+# Secret fetch runs on the controller so it uses the existing service
+# account — same security model as today.
+#
+# All tasks are guarded by `not in_molecule` so the role stays parseable
+# in Molecule container tests but skips the real gcloud calls (which have
+# no credentials in CI).
+
+- name: Fetch ClickHouse credentials from Secret Manager
+  ansible.builtin.command:
+    cmd: >-
+      gcloud secrets versions access latest
+      --secret={{ clickhouse_secret_name }}
+      --project={{ gcp_project }}
+  register: _clickhouse_secret_raw
+  changed_when: false
+  check_mode: false  # read-only fetch; safe to run during --check
+  no_log: true
+  when: not in_molecule | default(false)
+
+- name: Parse ClickHouse credentials
+  ansible.builtin.set_fact:
+    _clickhouse: "{{ _clickhouse_secret_raw.stdout | from_json }}"
+  no_log: true
+  when: not in_molecule | default(false)
+
+- name: Render /etc/default/otelcol
+  ansible.builtin.copy:
+    dest: "{{ otelcol_env_file }}"
+    content: |
+      CLICKHOUSE_ENDPOINT={{ _clickhouse.endpoint }}
+      CLICKHOUSE_USER={{ _clickhouse.user }}
+      CLICKHOUSE_PASSWORD={{ _clickhouse.password }}
+      CLUSTER_NAME={{ cluster_name }}
+      CLOUD=gcp
+    mode: "0600"
+    owner: root
+    group: root
+  no_log: true
+  notify: Restart otelcol-contrib
+  when: not in_molecule | default(false)
+
+- name: Render /shared/.otelcol-env for compute nodes
+  ansible.builtin.copy:
+    dest: "{{ otelcol_shared_env_file }}"
+    content: |
+      CLICKHOUSE_ENDPOINT={{ _clickhouse.endpoint }}
+      CLICKHOUSE_USER={{ _clickhouse.user }}
+      CLICKHOUSE_PASSWORD={{ _clickhouse.password }}
+      CLUSTER_NAME={{ cluster_name }}
+      CLOUD=gcp
+    mode: "0644"
+    owner: root
+    group: root
+  no_log: true
+  when: not in_molecule | default(false)

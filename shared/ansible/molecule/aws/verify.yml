@@ -1,0 +1,211 @@
+---
+# Asserts the cesm-* roles produced the artifacts a real head node needs, not
+# just that the playbook ran. Mirrors molecule/gcp/verify.yml.
+- name: Verify — AWS scenario
+  hosts: head_node
+  become: true
+  gather_facts: false
+  vars:
+    expected_input_bucket: "s3://molecule-test-input"
+    expected_output_bucket: "s3://molecule-test-output"
+    cime_names:
+      - config_batch.xml
+      - config_compilers.xml
+      - config_machines.xml
+    # NCAR inputdata svn cert-trust (issue #138): md5("https://<host>:443").
+    svn_trust_filename: cb4d43d99f7067940d869e6e93ed4802
+  tasks:
+    - name: Stat operator tools
+      ansible.builtin.stat:
+        path: "/usr/local/bin/{{ item }}"
+      loop:
+        - sync-cesm-data
+        - sync-input
+        - view-sync-logs
+        - cluster-teardown-check
+        - apply-cesm-mods
+        - snapshot-cam
+        - restore-cam
+      register: _tools
+    - name: Operator tools are installed and executable
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.executable
+        fail_msg: "missing or non-executable: /usr/local/bin/{{ item.item }}"
+      loop: "{{ _tools.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat lib_cam_restore.sh (sourced CAM-restore helper)
+      ansible.builtin.stat:
+        path: /usr/local/bin/lib_cam_restore.sh
+      register: _cam_lib
+    - name: Confirm lib_cam_restore.sh is installed for apply-cesm-mods/restore-cam to source
+      ansible.builtin.assert:
+        that:
+          - _cam_lib.stat.exists
+        fail_msg: "/usr/local/bin/lib_cam_restore.sh missing (apply-cesm-mods/restore-cam source it)"
+
+    - name: Stat set_case_env.sh
+      ansible.builtin.stat:
+        path: /shared/cesm/scripts/set_case_env.sh
+      register: _sce
+    - name: Confirm set_case_env.sh staged in the shared scripts dir
+      ansible.builtin.assert:
+        that:
+          - _sce.stat.exists
+          - _sce.stat.executable
+        fail_msg: "/shared/cesm/scripts/set_case_env.sh missing or non-executable"
+
+    - name: Stat cesm-mpirun (Cloud RDMA wrapper on shared storage)
+      ansible.builtin.stat:
+        path: /shared/cesm/scripts/cesm-mpirun
+      register: _cmpi
+    - name: Confirm cesm-mpirun staged in the shared scripts dir (compute nodes need it)
+      ansible.builtin.assert:
+        that:
+          - _cmpi.stat.exists
+          - _cmpi.stat.executable
+        fail_msg: "/shared/cesm/scripts/cesm-mpirun missing or non-executable"
+
+    - name: Stat system CIME configs
+      ansible.builtin.stat:
+        path: "/shared/cesm/cime_config/{{ item }}"
+      loop: "{{ cime_names }}"
+      register: _sys
+    - name: System CIME configs installed
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "missing system CIME config: {{ item.item }}"
+      loop: "{{ _sys.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat /etc/skel/.cime entries
+      ansible.builtin.stat:
+        path: "/etc/skel/.cime/{{ item }}"
+      loop: "{{ cime_names }}"
+      register: _skel
+    - name: /etc/skel/.cime seeded as symlinks (new users inherit ~/.cime)
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.islnk
+        fail_msg: "/etc/skel/.cime/{{ item.item }} is not a symlink"
+      loop: "{{ _skel.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat managed user's ~/.cime entries
+      ansible.builtin.stat:
+        path: "/home/moltest/.cime/{{ item }}"
+      loop: "{{ cime_names }}"
+      register: _user
+    - name: Per-user ~/.cime symlinks created for the managed user
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.islnk
+        fail_msg: "/home/moltest/.cime/{{ item.item }} is not a symlink"
+      loop: "{{ _user.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Read bucket env file
+      ansible.builtin.slurp:
+        src: /etc/profile.d/cesm-bucket.sh
+      register: _bucket
+    - name: Bucket env file exports the configured URIs
+      ansible.builtin.assert:
+        that:
+          - expected_input_bucket in (_bucket.content | b64decode)
+          - expected_output_bucket in (_bucket.content | b64decode)
+        fail_msg: "/etc/profile.d/cesm-bucket.sh missing expected bucket URIs"
+
+    - name: Read CIME login-seed file
+      ansible.builtin.slurp:
+        src: /etc/profile.d/cesm-cime.sh
+      register: _cime_seed
+    - name: CIME login-seed references the system CIME configs
+      ansible.builtin.assert:
+        that:
+          - "'/shared/cesm/cime_config' in (_cime_seed.content | b64decode)"
+          - "'config_machines.xml' in (_cime_seed.content | b64decode)"
+        fail_msg: "/etc/profile.d/cesm-cime.sh missing or not referencing system CIME configs"
+
+    # NCAR inputdata svn cert-trust (issue #138) — seeded three ways.
+    - name: Stat /etc/skel svn cert-trust (future users)
+      ansible.builtin.stat:
+        path: "/etc/skel/.subversion/auth/svn.ssl.server/{{ svn_trust_filename }}"
+      register: _skel_svn
+    - name: /etc/skel svn cert-trust seeded
+      ansible.builtin.assert:
+        that:
+          - _skel_svn.stat.exists
+        fail_msg: "/etc/skel/.subversion/auth/svn.ssl.server/{{ svn_trust_filename }} missing"
+
+    - name: Stat managed user's svn cert-trust
+      ansible.builtin.stat:
+        path: "/home/moltest/.subversion/auth/svn.ssl.server/{{ svn_trust_filename }}"
+      register: _user_svn
+    - name: Per-user svn cert-trust installed and owned by the managed user
+      ansible.builtin.assert:
+        that:
+          - _user_svn.stat.exists
+          - _user_svn.stat.pw_name == 'moltest'
+        fail_msg: "/home/moltest/.subversion/... missing or not owned by moltest"
+
+    - name: Read svn cert-trust login-seed file
+      ansible.builtin.slurp:
+        src: /etc/profile.d/cesm-svn-trust.sh
+      register: _svn_seed
+    - name: SVN cert-trust login-seed references the cert file
+      ansible.builtin.assert:
+        that:
+          - "svn_trust_filename in (_svn_seed.content | b64decode)"
+        fail_msg: "/etc/profile.d/cesm-svn-trust.sh missing or not referencing the cert file"
+
+    # --- the rendered AWS CIME configs (#228) --------------------------------
+    - name: Read the rendered CIME configs
+      ansible.builtin.slurp:
+        src: "/shared/cesm/cime_config/{{ item }}"
+      loop:
+        - config_machines.xml
+        - config_batch.xml
+      register: _rendered
+
+    - name: Rendered configs are AWS's, not GCP's
+      vars:
+        machines_xml: "{{ _rendered.results[0].content | b64decode }}"
+        batch_xml: "{{ _rendered.results[1].content | b64decode }}"
+        # CIME's own placeholder, built up so Jinja here cannot evaluate it.
+        cime_np: "-np {{ '{{' }} total_tasks {{ '}}' }}"
+      ansible.builtin.assert:
+        that:
+          # One stanza per queue; the default keeps the bare machine name.
+          - '"<machine MACH=\"aws-pcluster\">" in machines_xml'
+          - '"MACH=\"aws-pcluster-hpc7a-48xl\"" in machines_xml'
+          - '"MACH=\"aws-pcluster-hpc6a-48xl\"" in machines_xml'
+          - '"gcp-cluster-toolkit" not in machines_xml'
+          # EFA, not Cloud RDMA: plain mpirun, no wrapper, no ofi_rxm tuning.
+          - '"cesm-mpirun" not in machines_xml'
+          - '"FI_OFI_RXM" not in machines_xml'
+          - '"<env name=\"FI_PROVIDER\">efa</env>" in machines_xml'
+          # Must survive Jinja, or mpirun gets `-np` with no rank count.
+          - "cime_np in machines_xml"
+          # The batch config reached AWS at all, and brought --cpus-per-task (#216 C).
+          - '"--cpus-per-task" in batch_xml'
+          - '"gcp-cluster-toolkit" not in batch_xml'
+        fail_msg: "rendered CIME configs are not the AWS variant"
+
+    - name: The 48xl queues advertise their real 96 cores, not 192
+      vars:
+        machines_xml: "{{ _rendered.results[0].content | b64decode }}"
+        stanza_48xl: "{{ machines_xml.split('MACH=\"aws-pcluster-hpc7a-48xl\"')[1].split('</machine>')[0] }}"
+      ansible.builtin.assert:
+        that:
+          - '"<MAX_MPITASKS_PER_NODE>96</MAX_MPITASKS_PER_NODE>" in stanza_48xl'
+          - '"<MAX_MPITASKS_PER_NODE>192</MAX_MPITASKS_PER_NODE>" not in stanza_48xl'
+        fail_msg: "a 96-core queue is still told it has 192 ranks per node (#228)"

@@ -1,0 +1,349 @@
+# =============================================================================
+# CESM HPC Cluster Blueprint
+# =============================================================================
+# GCP Cluster Toolkit blueprint for CESM workloads with:
+#   - Slurm job scheduler
+#   - Managed Lustre (DDN EXAScaler) for high-performance shared storage
+#   - Multi-partition compute: H3 (primary) + H4D + C2D (fallbacks)
+#   - IAP-enabled controller for secure SSH access (no separate login node)
+#
+# Usage:
+#   gcluster create ./cesm-slurm.yaml -o ../deployments --vars project_id=YOUR_PROJECT
+#   gcluster deploy ../deployments/cesm-euw4b
+#
+# Compute Partitions:
+#   - h3 (default):  h3-standard-88, 88 single-threaded cores, 200 Gbps
+#   - h4d:           h4d-standard-192, 192 single-threaded cores, Cloud RDMA
+#   - c2d:           c2d-highcpu-112, 112 vCPUs, widest availability
+#   Submit with: sbatch -p h3 job.sh  (or -p h4d / -p c2d for fallback)
+# =============================================================================
+
+blueprint_name: cesm-slurm
+
+# Cluster-layer Terraform state lives in the shared GCS backend (issue #92),
+# alongside the deployment-layer state (gs://<tfstate_bucket>/gcp/cesm-hpc/...).
+# The bucket is org-specific so it is a deployment variable, supplied by deploy.sh
+# from the same source `terraform init -backend-config=bucket=` uses. NOTE: do NOT
+# switch this to `gcluster create --backend-config` — that flag REPLACES the whole
+# backend block, discarding the prefix below and silently relocating cluster state
+# to gcluster's default path.
+# Without this, gcluster keeps state locally under gcluster-out/, which is
+# gitignored and per-machine: losing it orphans the ephemeral startup-scripts
+# and slurm-files buckets on destroy. gcluster uses this prefix verbatim (the
+# blueprint has a single deployment group, so there is no collision).
+terraform_backend_defaults:
+  type: gcs
+  configuration:
+    bucket: $(vars.tfstate_bucket)
+    prefix: gcp/cesm-hpc-gcluster/euw4b
+
+vars:
+  # Required
+  project_id: (required)
+  tfstate_bucket: (required)     # deploy.sh: CLIMORC_TF_STATE_BUCKET / {prefix}-tfstate
+  cesm_data_bucket: (required)   # deploy.sh: gcs_data_bucket from terraform.tfvars
+
+  # Deployment naming
+  deployment_name: cesm-euw4b
+  region: europe-west4
+  zone: europe-west4-b
+
+  # Global labels applied to every gcluster-created resource (controller,
+  # compute, Lustre, ephemeral buckets) so prod infra is never mistaken for
+  # dev. TF-managed resources get this via the google provider default_labels.
+  labels:
+    environment: prod
+
+  # Compute configuration — H4D partition (primary)
+  # h4d-standard-192: 192 single-threaded cores, 720GB RAM, Cloud RDMA, hyperdisk
+  h4d_machine_type: h4d-standard-192
+  h4d_disk_type: hyperdisk-balanced
+  h4d_max_nodes: 50
+
+  # Cloud RDMA (Falcon/IRDMA) network for the H4D partition — without a dedicated
+  # RDMA vNIC, H4D inter-node MPI falls back to TCP and 2-node runs are SLOWER
+  # than 1-node. europe-west4-b has the Falcon network profile. Ephemeral VPC,
+  # attached only to h4d (h3/c2d don't support RDMA).
+  rdma_net_range: 192.168.128.0/18
+
+  # Compute configuration — H3 partition (fallback)
+  # h3-standard-88: 88 single-threaded cores, 352GB RAM, 200 Gbps, HPC-optimized
+  # Use when H4D is stock-constrained: sbatch -p h3 job.sh
+  h3_machine_type: h3-standard-88
+  h3_disk_type: pd-balanced
+  h3_max_nodes: 20
+
+  # Compute configuration — C2D partition (wide availability fallback)
+  # c2d-highcpu-112: 112 vCPUs (SMT), 224GB RAM, proven HPC workhorse
+  # Widest availability (24+ regions). Use when H4D/H3 are unavailable: sbatch -p c2d job.sh
+  c2d_machine_type: c2d-highcpu-112
+  c2d_disk_type: pd-ssd
+  c2d_max_nodes: 20
+
+  # Controller (also serves as login node — users SSH here via IAP)
+  controller_machine_type: c3-standard-8
+
+  # Storage - Managed Lustre (DDN EXAScaler, GA July 2025)
+  # ~9 GB/s throughput at 1000 tier, <1ms latency, Lustre POSIX interface
+  # Tier options: 125, 250, 500, 1000 MB/s per TiB (higher tier = less min capacity)
+  lustre_size_gib: 9000       # 9 TB minimum at 1000 tier
+  lustre_throughput_tier: 1000  # MB/s per TiB
+
+deployment_groups:
+  - group: primary
+    modules:
+      # -------------------------------------------------------------------------
+      # Network (use existing VPC created by Terraform)
+      # -------------------------------------------------------------------------
+      - id: network
+        source: modules/network/pre-existing-vpc
+        settings:
+          network_name: cesm-vpc-euw4
+          subnetwork_name: cesm-euw4b-controller-subnet
+
+      # Dedicated Cloud RDMA VPC for H4D (Falcon profile / Intel IRDMA NIC).
+      # RDMA-only; attached to the h4d nodeset as a second NIC below.
+      - id: rdma_net
+        source: modules/network/vpc
+        settings:
+          network_name: $(vars.deployment_name)-rdma-net
+          mtu: 8896
+          network_profile: https://www.googleapis.com/compute/beta/projects/$(vars.project_id)/global/networkProfiles/$(vars.zone)-vpc-falcon
+          network_routing_mode: REGIONAL
+          enable_cloud_router: false
+          enable_cloud_nat: false
+          enable_internal_traffic: false
+          subnetworks:
+            - subnet_name: $(vars.deployment_name)-rdma-sub
+              subnet_region: $(vars.region)
+              subnet_ip: $(vars.rdma_net_range)
+              region: $(vars.region)
+          nic_type: "IRDMA"
+
+      # -------------------------------------------------------------------------
+      # Managed Lustre (High-Performance Shared Storage)
+      # -------------------------------------------------------------------------
+      # DDN EXAScaler-powered Lustre, GA July 2025
+      # ~9 GB/s throughput at 1000 tier (9 TB), <1ms latency
+      - id: homefs
+        source: modules/file-system/managed-lustre
+        use: [network]
+        settings:
+          name: cesm-lustre
+          size_gib: $(vars.lustre_size_gib)
+          per_unit_storage_throughput: $(vars.lustre_throughput_tier)
+          local_mount: /shared
+          remote_mount: lustrefs
+          private_vpc_connection_peering: servicenetworking-googleapis-com
+
+      # -------------------------------------------------------------------------
+      # H4D Nodeset (Primary HPC — 192 single-threaded cores, Cloud RDMA)
+      # -------------------------------------------------------------------------
+      # H4D compute startup: set_ofi_cloud_rdma_tunables binds Intel-MPI to the
+      # RDMA fabric (FI_PROVIDER=verbs;ofi_rxm, ...). H4D-only.
+      - id: h4d_startup
+        source: modules/scripts/startup-script
+        settings:
+          set_ofi_cloud_rdma_tunables: true
+
+      - id: h4d_nodeset
+        source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+        use: [network, h4d_startup]
+        settings:
+          machine_type: $(vars.h4d_machine_type)
+          node_count_static: 0
+          node_count_dynamic_max: $(vars.h4d_max_nodes)
+          enable_public_ips: false
+          enable_oslogin: false
+          disk_type: $(vars.h4d_disk_type)
+          bandwidth_tier: gvnic_enabled
+          enable_placement: true
+          # Second NIC on the Falcon/IRDMA RDMA VPC -> RDMA instead of TCP.
+          additional_networks: $(rdma_net.instance_additional_networks)
+          on_host_maintenance: TERMINATE   # RDMA VMs cannot live-migrate
+          instance_image:
+            family: cesm-slurm-rocky9
+            project: $(vars.project_id)
+          instance_image_custom: true
+          disk_size_gb: 200
+          labels:
+            cluster: cesm-euw4b
+          tags:
+            - cesm-euw4b
+
+      # -------------------------------------------------------------------------
+      # H4D Partition (default — AMD Turin / Zen 5). The CESM build is
+      # -march=znver3 (config_compilers.xml), which runs on any AMD Zen 3+ node
+      # (h4d and the c2d fallback); Intel h3 SIGILLs on the AMD build. h4d is the
+      # default for capacity/perf. h4d can be stock-constrained in europe-west4-b
+      # — Slurm queues until capacity is available. (issue #91)
+      # -------------------------------------------------------------------------
+      - id: h4d_partition
+        source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+        use: [h4d_nodeset]
+        settings:
+          partition_name: h4d
+          is_default: true
+          exclusive: false
+          # Explicit rather than relying on the partition module's hidden default,
+          # which is what let a global 1800 sit unused behind a partition 300 (#208).
+          # 1800 for every partition: 300 is shorter than h4d's measured 563-576 s
+          # provisioning tail, and h3 nodes can also be DOWNed by "not resumed by
+          # ResumeTimeout(300)". Must be set on
+          # the PARTITION -- a partition value shadows cloud_parameters. (#208)
+          resume_timeout: 1800
+
+      # -------------------------------------------------------------------------
+      # H3 Nodeset (Intel HPC — 88 single-threaded cores, 200 Gbps)
+      # -------------------------------------------------------------------------
+      # NOTE: h3 is Intel; the default -march=znver3 build SIGILLs here. Kept
+      # only for Intel-targeted rebuilds (rebuild config_compilers.xml first).
+      - id: h3_nodeset
+        source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+        use: [network]
+        settings:
+          machine_type: $(vars.h3_machine_type)
+          node_count_static: 0
+          node_count_dynamic_max: $(vars.h3_max_nodes)
+          enable_public_ips: false
+          enable_oslogin: false
+          disk_type: $(vars.h3_disk_type)
+          bandwidth_tier: gvnic_enabled
+          enable_placement: true
+          instance_image:
+            family: cesm-slurm-rocky9
+            project: $(vars.project_id)
+          instance_image_custom: true
+          disk_size_gb: 200
+          labels:
+            cluster: cesm-euw4b
+          tags:
+            - cesm-euw4b
+
+      # -------------------------------------------------------------------------
+      # H3 Partition (non-default — Intel; see h3 nodeset note above)
+      # -------------------------------------------------------------------------
+      - id: h3_partition
+        source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+        use: [h3_nodeset]
+        settings:
+          partition_name: h3
+          exclusive: false
+          # 1800 for every partition: 300 is shorter than h4d's measured 563-576 s
+          # provisioning tail, and h3 nodes can also be DOWNed by "not resumed by
+          # ResumeTimeout(300)". Must be set on
+          # the PARTITION -- a partition value shadows cloud_parameters. (#208)
+          resume_timeout: 1800
+
+      # -------------------------------------------------------------------------
+      # C2D Nodeset (Wide-availability fallback — 112 vCPUs, 24+ regions)
+      # -------------------------------------------------------------------------
+      # Proven HPC workhorse with widest availability. Use when H4D/H3
+      # are stock-constrained: sbatch -p c2d job.sh
+      - id: c2d_nodeset
+        source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
+        use: [network]
+        settings:
+          machine_type: $(vars.c2d_machine_type)
+          node_count_static: 0
+          node_count_dynamic_max: $(vars.c2d_max_nodes)
+          enable_public_ips: false
+          enable_oslogin: false
+          disk_type: $(vars.c2d_disk_type)
+          bandwidth_tier: tier_1_enabled
+          enable_placement: true
+          instance_image:
+            family: cesm-slurm-rocky9
+            project: $(vars.project_id)
+          instance_image_custom: true
+          disk_size_gb: 200
+          labels:
+            cluster: cesm-euw4b
+          tags:
+            - cesm-euw4b
+
+      # -------------------------------------------------------------------------
+      # C2D Partition (wide-availability fallback)
+      # -------------------------------------------------------------------------
+      - id: c2d_partition
+        source: community/modules/compute/schedmd-slurm-gcp-v6-partition
+        use: [c2d_nodeset]
+        settings:
+          partition_name: c2d
+          exclusive: false
+          # 1800 for every partition: 300 is shorter than h4d's measured 563-576 s
+          # provisioning tail, and h3 nodes can also be DOWNed by "not resumed by
+          # ResumeTimeout(300)". Must be set on
+          # the PARTITION -- a partition value shadows cloud_parameters. (#208)
+          resume_timeout: 1800
+
+      # -------------------------------------------------------------------------
+      # Controller Startup Script (runs init_cesm.sh after Lustre mounts)
+      # -------------------------------------------------------------------------
+      # Runners run in order (mirrors us-central1-b, validated end-to-end):
+      #   1) slurmctld -i (skip missing state on slurm 25.11.4),
+      #   2) init_cesm (~15 min) — covers slurm-gcp's post-boot topology.conf gen,
+      #   3) slurmctld retry — topology.conf exists by now, so it starts clean.
+      # NOTE: no shell command substitution ($ + parens) in these blocks —
+      # gcluster parses that syntax (even in comments) as a blueprint expression.
+      - id: controller_startup
+        source: modules/scripts/startup-script
+        settings:
+          runners:
+            - type: shell
+              destination: slurmctld_ignore_missing_state.sh
+              content: |
+                #!/bin/bash
+                echo "SLURMCTLD_OPTIONS=-i" > /etc/sysconfig/slurmctld
+                exit 0
+            - type: shell
+              destination: init_cesm_startup.sh
+              content: |
+                #!/bin/bash
+                # MUST exit 0 — all errors logged but non-fatal.
+                LOG="/var/log/init_cesm.log"
+                log_msg() { echo "[`date`] $1" | tee -a "$LOG"; }
+                log_msg "Controller startup: running init_cesm.sh"
+                if [ -x /opt/cesm/setup/init_cesm.sh ]; then
+                  /opt/cesm/setup/init_cesm.sh $(vars.cesm_data_bucket) 2>&1 | tee -a "$LOG" || log_msg "WARNING: init_cesm.sh exited with errors (non-fatal)"
+                  log_msg "init_cesm.sh completed"
+                else
+                  log_msg "WARNING: /opt/cesm/setup/init_cesm.sh not found"
+                fi
+                exit 0
+            - type: shell
+              destination: ensure_slurmctld_up.sh
+              content: |
+                #!/bin/bash
+                n=0
+                while [ "$n" -lt 40 ]; do
+                  let n=n+1
+                  systemctl reset-failed slurmctld 2>/dev/null || true
+                  if systemctl restart slurmctld 2>/dev/null && systemctl is-active --quiet slurmctld; then
+                    break
+                  fi
+                  sleep 20
+                done
+                exit 0
+
+      # -------------------------------------------------------------------------
+      # Slurm Controller
+      # -------------------------------------------------------------------------
+      - id: slurm_controller
+        source: community/modules/scheduler/schedmd-slurm-gcp-v6-controller
+        use: [network, homefs, h4d_partition, h3_partition, c2d_partition]
+        settings:
+          machine_type: $(vars.controller_machine_type)
+          enable_controller_public_ips: false
+          # Custom image + Lustre mount can take >300s to boot a compute node;
+          # raise ResumeTimeout so Slurm doesn't mark slow nodes DOWN and requeue.
+          cloud_parameters:
+            resume_timeout: 900
+          controller_startup_script: $(controller_startup.startup_script)
+          # Boot checkout (init_cesm) + slurmctld retry need ~15-20 min.
+          controller_startup_scripts_timeout: 1800
+          instance_image:
+            family: cesm-slurm-rocky9
+            project: $(vars.project_id)
+          instance_image_custom: true
+          disk_size_gb: 200

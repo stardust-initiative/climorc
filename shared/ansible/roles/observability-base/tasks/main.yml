@@ -1,0 +1,152 @@
+---
+# observability-base — install cluster observability files, scripts, crons,
+# and systemd unit files.
+#
+# Mirrors what aws/bakery/cesm-hpc/provision/install_observability.sh and
+# gcp/bakery/cesm-hpc/provision/install_observability.sh do for these items.
+# This role runs idempotently on top of them.
+
+- name: Install decompress-cesm-logs script
+  ansible.builtin.copy:
+    src: "{{ shared_bakery_dir }}/decompress_cesm_logs.sh"
+    dest: /usr/local/bin/decompress-cesm-logs
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install parse-darshan-logs script
+  ansible.builtin.copy:
+    src: "{{ shared_bakery_dir }}/parse_darshan_logs.sh"
+    dest: /usr/local/bin/parse-darshan-logs
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Ensure /opt/cesm/setup directory exists
+  ansible.builtin.file:
+    path: /opt/cesm/setup
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install setup_otelcol_compute.sh
+  ansible.builtin.copy:
+    src: "{{ shared_bakery_dir }}/setup_otelcol_compute.sh"
+    dest: /opt/cesm/setup/setup_otelcol_compute.sh
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install cesm-log-decompress cron
+  ansible.builtin.copy:
+    dest: /etc/cron.d/cesm-log-decompress
+    content: "* * * * * root /usr/local/bin/decompress-cesm-logs 2>/dev/null\n"
+    mode: "0644"
+    owner: root
+    group: root
+
+- name: Install darshan-log-parse cron
+  ansible.builtin.copy:
+    dest: /etc/cron.d/darshan-log-parse
+    content: "* * * * * root /usr/local/bin/parse-darshan-logs 2>/dev/null\n"
+    mode: "0644"
+    owner: root
+    group: root
+# Using `copy:` rather than `ansible.builtin.cron` because the cron module
+# shells out to the `crontab` binary even when writing to /etc/cron.d/,
+# which Molecule's bare Docker container images don't carry. Real cluster
+# nodes (Ubuntu cron, Rocky cronie) have it either way — the file content
+# is identical to what `cron:` would write.
+
+- name: Ensure otelcol-contrib service drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/otelcol-contrib.service.d
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install otelcol-contrib service drop-in
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/otelcol-contrib.service.d/override.conf
+    content: |
+      [Service]
+      User=root
+      Group=root
+      EnvironmentFile=-/etc/default/otelcol
+      ExecStart=
+      ExecStart=/usr/bin/otelcol-contrib --config /etc/otelcol/config.yaml
+    mode: "0644"
+    owner: root
+    group: root
+  notify: Reload systemd
+
+- name: Install slurm-exporter service unit
+  ansible.builtin.template:
+    src: slurm-exporter.service.j2
+    dest: /etc/systemd/system/slurm-exporter.service
+    mode: "0644"
+    owner: root
+    group: root
+  notify: Reload systemd
+
+- name: Install otelcol-compute-init service unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/otelcol-compute-init.service
+    content: |
+      [Unit]
+      Description=OTel Collector Init for Compute Nodes
+      After=remote-fs.target
+      Before=otelcol-contrib.service
+      ConditionPathExists=!/etc/default/otelcol
+
+      [Service]
+      Type=oneshot
+      ExecStart=/opt/cesm/setup/setup_otelcol_compute.sh
+      RemainAfterExit=yes
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+    owner: root
+    group: root
+  notify: Reload systemd
+
+# Flush handlers BEFORE enabling/starting services so the
+# "Reload systemd" handler runs first. Otherwise systemd would start
+# otelcol-contrib using the package's default ExecStart
+# (--config=/etc/otelcol-contrib/config.yaml — a minimal debug stub)
+# before our drop-in is loaded, and the operator-managed config never
+# gets read.
+- name: Flush systemd-reload handler
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable observability service units
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+  loop:
+    - otelcol-contrib.service
+    - slurm-exporter.service
+
+# state=started is skipped in molecule because otelcol-contrib requires
+# /etc/default/otelcol (rendered by aws-secrets/gcp-secrets from cloud
+# Secret Managers, which we don't have credentials for in CI), and would
+# crashloop without it. Real clusters always have those creds.
+- name: Start otelcol-contrib + slurm-exporter
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+  loop:
+    - otelcol-contrib.service
+    - slurm-exporter.service
+  when: not in_molecule | default(false)
+
+- name: Enable otelcol-compute-init oneshot
+  ansible.builtin.systemd:
+    name: otelcol-compute-init.service
+    enabled: true
+  # Type=oneshot — enabling lines it up for next boot on compute nodes.
+  # Don't start here: the unit's ConditionPathExists=!/etc/default/otelcol
+  # would skip on the head node anyway (head node has the file).

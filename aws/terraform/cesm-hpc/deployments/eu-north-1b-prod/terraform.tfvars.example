@@ -1,0 +1,47 @@
+# Example per-deployment tfvars — copy to terraform.tfvars (gitignored) and edit.
+# Replace every placeholder (<...>, ami-..., empty account/Slack IDs). The org name
+# is never written here.
+
+# `prefix` is NOT set here — climorc supplies it as TF_VAR_prefix from
+# CLIMORC_PREFIX. `{prefix}` below resolves against it. (Running terraform by
+# hand outside climorc? `export TF_VAR_prefix=<your-org>` first.)
+aws_region        = "eu-north-1"
+aws_profile       = "" # empty = default credential chain; set your CLI profile
+pcluster_role_arn = "arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-..."
+environment       = "prod"
+project_name      = "cesm-hpc"
+cluster_name      = "cesm-eun1b-prod"
+
+compute_availability_zone = "eu-north-1b"
+# hpc7a.96xlarge: 192 physical cores + EFA, the AWS counterpart of h4d-standard-192.
+# Derived by climorc; set `compute:` in the registry entry to change it.
+compute_instance_type     = "hpc7a.96xlarge"
+compute_max_count         = 50
+key_name                  = "{prefix}-cesm-parallelcluster"
+s3_data_bucket            = "{prefix}-cesm-data"
+custom_ami_id             = "ami-xxxxxxxxxxxxxxxxx" # CESM AMI built with Packer
+compute_root_volume_size  = 100
+enable_guardduty          = true
+manage_fsx_externally     = true
+deploy_pcluster_ui        = false
+pcluster_ui_admin_email   = "" # required only if deploy_pcluster_ui = true
+
+# GuardDuty → Slack alerts (both empty disables the Slack pipeline). Get the IDs
+# from the AWS Chatbot console.
+slack_workspace_id = ""
+slack_channel_id   = ""
+
+# 2nd arg to init_cesm.sh OnNodeConfigured (vestigial; must match the running
+# cluster, drops on recreate). Convention: <cluster_name>-scripts-checksums.
+scripts_checksums_secret_name = "cesm-eun1b-prod-scripts-checksums"
+
+# Secrets Manager secrets granted to the cluster role (deploy keys, etc.).
+secret_names = [
+  "cesm-github-deploy-key",
+  "extra-mods-deploy-key",
+  "clickhouse-credentials",
+]
+
+# Slurm accounting
+create_accounting_db    = true
+enable_slurm_accounting = true

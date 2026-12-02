@@ -1,0 +1,17 @@
+---
+# cesm-helpers — default variables.
+#
+# shared_scripts_dir: where the canonical sync/helper scripts live in the repo.
+
+shared_scripts_dir: "{{ playbook_dir }}/../../../shared/scripts"
+
+# Shared CESM working dirs that every cluster user must be able to write to.
+# Kept in sync with the same list in shared/scripts/init_cesm.sh (issue #95).
+cesm_shared_writable_dirs:
+  - inputdata
+  - cases
+  - output
+  - archive
+  - bld_cases
+  - tmp
+  - logs

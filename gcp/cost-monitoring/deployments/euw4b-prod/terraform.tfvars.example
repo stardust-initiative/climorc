@@ -1,0 +1,6 @@
+project_id                 = "your-gcp-project"
+billing_account            = "XXXXXX-XXXXXX-XXXXXX"
+cluster                    = "cesm-euw4b"
+controller_service_account = "<PROJECT_NUMBER>-compute@developer.gserviceaccount.com"
+budget_amount_usd          = 5000
+# monitoring_notification_channels = ["projects/your-project/notificationChannels/123"]

@@ -1,0 +1,43 @@
+---
+# AWS cluster head node configuration playbook.
+#
+# Applies the shared + AWS roles to a running controller. See
+# ../../shared/ansible/README.md for the layout, roles, and migration status.
+# Prefer the climorc entry point: `climorc aws cluster configure <alias>`.
+#
+# Usage (from aws/ansible/):
+#   uv run ansible-playbook -i inventories/eun1-dev/aws_ec2.yml playbooks/site.yml
+
+- name: Configure AWS CESM head node
+  hosts: head_node
+  become: true
+  vars:
+    # ParallelCluster keeps Slurm in /opt/slurm/bin — not on the default PATH,
+    # so prometheus-slurm-exporter needs an explicit Environment= line. GCP
+    # cluster controllers have Slurm on PATH and leave this empty.
+    slurm_exporter_path: "/opt/slurm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  pre_tasks:
+    # The stub boot installs CESM asynchronously after the head node is up.
+    # Wait for it to finish (create_newcase present) so we don't race it when
+    # the deploy target runs Ansible immediately after terraform apply.
+    - name: Wait for stub boot (CESM install) to complete
+      ansible.builtin.wait_for:
+        path: /shared/cesm/CESM2.1.5/CESM2.1.5/cime/scripts/create_newcase
+        timeout: 1800
+      when: not (in_molecule | default(false))
+  roles:
+    - cesm-common
+    - aws-packages
+    # Tagged so a collector-config change can be pushed to a running head node
+    # in isolation (`--tags observability`) without re-running cesm-cime-config,
+    # which would revert in-place per-user config_batch.xml (e.g. partition default).
+    - { role: observability-base, tags: [observability] }
+    - { role: observability-config, tags: [observability] }
+    - aws-secrets
+    # Tagged so helper-script updates can be pushed to a running head node in
+    # isolation (`--tags helpers`) without re-running cesm-cime-config.
+    - { role: cesm-helpers, tags: [helpers] }
+    - cesm-cime-config
+    # Install CESM 2.2.0 side-by-side with the boot-installed 2.1.5 (issue #159).
+    # Tagged so it can be run/skipped independently (first run adds ~10 min).
+    - { role: cesm-install, tags: [cesm220], cesm_secondary_machine: "aws-pcluster-cesm22" }

@@ -1,0 +1,177 @@
+---
+# cesm-helpers — install operator-facing CESM scripts to /usr/local/bin/.
+#
+# Installs idempotently from the canonical files in shared/scripts/.
+
+- name: Install sync-cesm-data
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/sync_output.sh"
+    dest: /usr/local/bin/sync-cesm-data
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install sync-input
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/sync_input.sh"
+    dest: /usr/local/bin/sync-input
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install view-sync-logs
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/view_sync_logs.sh"
+    dest: /usr/local/bin/view-sync-logs
+    mode: "0755"
+    owner: root
+    group: root
+
+# Teardown-only preflight gate (opt-in; not part of the run workflow).
+- name: Install cluster-teardown-check
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/teardown_check.sh"
+    dest: /usr/local/bin/cluster-teardown-check
+    mode: "0755"
+    owner: root
+    group: root
+
+# Sourced (not executed) library holding the shared CAM verify+restore step.
+# Both apply-cesm-mods and restore-cam source it from their own dir, so it must
+# land alongside them in /usr/local/bin. Installed 0644 — it is not a command.
+- name: Install lib_cam_restore.sh (shared CAM-restore helper)
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/lib_cam_restore.sh"
+    dest: /usr/local/bin/lib_cam_restore.sh
+    mode: "0644"
+    owner: root
+    group: root
+
+- name: Install apply-cesm-mods
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/apply-cesm-mods"
+    dest: /usr/local/bin/apply-cesm-mods
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Install snapshot-cam
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/snapshot_cam.sh"
+    dest: /usr/local/bin/snapshot-cam
+    mode: "0755"
+    owner: root
+    group: root
+
+# restore-cam is the CAM-restore step of apply-cesm-mods on its own — restores
+# the shared CAM tree to stock so a subsequent build compiles pure CESM.
+- name: Install restore-cam
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/restore_cam.sh"
+    dest: /usr/local/bin/restore-cam
+    mode: "0755"
+    owner: root
+    group: root
+
+# set_case_env.sh is sourced by users from /shared/cesm/scripts/ (not a
+# /usr/local/bin command). The legacy init_cesm.sh staged it there via
+# setup_cesm.sh; with the stub boot, Ansible owns it.
+- name: Ensure shared CESM scripts directory exists
+  ansible.builtin.file:
+    path: /shared/cesm/scripts
+    state: directory
+    mode: "0755"
+
+- name: Install set_case_env.sh to the shared scripts dir
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/set_case_env.sh"
+    dest: /shared/cesm/scripts/set_case_env.sh
+    mode: "0755"
+    owner: root
+    group: root
+
+# cesm-mpirun: runtime-detecting mpirun wrapper that binds Intel-MPI to the GCP
+# Cloud RDMA (verbs;ofi_rxm) fabric when an IRDMA device is present, else passes
+# through to mpirun. Referenced as the CESM <mpirun> executable in
+# config_machines_h4d.xml. MUST live on shared storage (not /usr/local/bin):
+# mpirun runs on the compute node, which mounts /shared but is not configured by
+# Ansible (only the controller is). Harmless on non-RDMA nodes (pass-through).
+- name: Install cesm-mpirun (Cloud RDMA mpirun wrapper) to the shared scripts dir
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/mpirun_rdma.sh"
+    dest: /shared/cesm/scripts/cesm-mpirun
+    mode: "0755"
+    owner: root
+    group: root
+
+# Shared CESM working dirs must be writable by every cluster user, since
+# sync-input / sync-cesm-data / case creation run as whichever scientist is
+# logged in — not a single service account. The dirs are created root- or
+# first-user-owned at image/boot time, which locks out everyone else.
+#
+# Two layers (issue #95):
+#  - chmod 1777: world-writable + sticky (like /tmp) so any user can add files
+#    but only the owner can remove their own.
+#  - default ACL (rwx for group + other): the filesystem applies it to every
+#    NEW file/subdir regardless of the creator's umask, and it propagates into
+#    new subdirs. Without it, a 0775 subdir one user creates (sync-input, or a
+#    build's check_input_data) blocks every other user — the recurring failure.
+# Both NON-recursive on purpose — default-ACL inheritance covers new subtrees,
+# so we never pay a recursive chmod of the populated Lustre tree.
+- name: Ensure shared CESM working dirs are sticky + world-writable
+  ansible.builtin.file:
+    path: "/shared/cesm/{{ item }}"
+    state: directory
+    mode: "1777"
+  loop: "{{ cesm_shared_writable_dirs }}"
+
+# setfacl comes from the `acl` package. Real cluster images already ship it, but a
+# minimal base (the CI/molecule container) may not — ensure it so the default-ACL
+# task below never fails with "setfacl: No such file or directory". Gate the whole
+# thing on setfacl actually being absent so a converged run stays changed=0 (an
+# unconditional apt update_cache reports `changed` on every run). When missing,
+# refresh the apt index first on Debian (a fresh container's cache can be empty),
+# then install via the generic package module so it works on both the Ubuntu (AWS)
+# and RHEL-family (GCP) images.
+- name: Check whether setfacl is present
+  ansible.builtin.stat:
+    path: /usr/bin/setfacl
+  register: _setfacl
+
+- name: Refresh apt cache on Debian before installing acl
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - not _setfacl.stat.exists
+    - ansible_os_family == 'Debian'
+
+- name: Ensure acl (setfacl) is installed
+  ansible.builtin.package:
+    name: acl
+    state: present
+  when: not _setfacl.stat.exists
+
+- name: Set default ACLs so new entries stay multi-user-writable
+  ansible.builtin.command:
+    cmd: "setfacl -d -m u::rwx -m g::rwx -m o::rwx -m m::rwx /shared/cesm/{{ item }}"
+  loop: "{{ cesm_shared_writable_dirs }}"
+  changed_when: false
+
+# apply-cesm-mods restores CAM from /shared/cesm/cam-stock-snapshot.tar.gz
+# before overlaying mods. snapshot-cam is installed above but was never run, so
+# the snapshot never existed and every run warned "CAM snapshot not found".
+# Create it once, from the freshly-installed (stock) CAM tree. `creates:` makes
+# this idempotent — it never re-runs once the snapshot exists, so it can never
+# clobber a good snapshot with a mods-contaminated CAM tree on later configures.
+- name: Check whether the CESM CAM tree is a git checkout
+  ansible.builtin.stat:
+    path: /shared/cesm/CESM2.1.5/CESM2.1.5/components/cam/.git
+  register: cesm_cam_git
+
+- name: Create the stock CAM snapshot if missing (apply-cesm-mods needs it)
+  ansible.builtin.command: /usr/local/bin/snapshot-cam
+  args:
+    creates: /shared/cesm/cam-stock-snapshot.tar.gz
+  become: true
+  when: cesm_cam_git.stat.exists

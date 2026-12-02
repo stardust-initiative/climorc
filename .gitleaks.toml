@@ -1,0 +1,26 @@
+title = "climorc gitleaks config"
+
+# Start from gitleaks' built-in rules, then narrow with the allowlist below.
+[extend]
+useDefault = true
+
+[allowlist]
+description = """
+Known false positives:
+  * Terraform state files — gitignored and never belong in the tree. If one is
+    present locally it holds cloud resource IDs (KMS key IDs, EC2 key-pair IDs),
+    not credentials, which the default 'generic-api-key' rule over-matches as
+    UUID-like strings.
+  * `curl --user "${VAR}:${VAR}"` passes credentials via shell-variable
+    interpolation, not a hardcoded secret; 'curl-auth-user' flags the flag
+    regardless of the value.
+"""
+#   * The Slurm cost epilog authenticates with `curl --user
+#     "${CLICKHOUSE_USER:-default}:${CLICKHOUSE_PASSWORD}"`. Scoped to that one
+#     script by path rather than an over-broad
+#     secret regex that could suppress a real leak merely containing a ${...}.
+paths = [
+  '''.*\.tfstate$''',
+  '''.*\.tfstate\.backup$''',
+  '''.*/cost_epilog\.sh$''',
+]

@@ -1,0 +1,70 @@
+---
+# Org-naming prefix for {prefix}-* buckets (from CLIMORC_PREFIX; default myorg).
+prefix: "{{ lookup('env', 'CLIMORC_PREFIX') | default('myorg', true) }}"
+# See euw4-dev/group_vars/all.yml for OS Login lookup rationale.
+ansible_user: "{{ lookup('pipe', 'gcloud compute os-login describe-profile --format=\"value(posixAccounts[0].username)\"') }}"
+
+deployment_name: euw4-prod
+cluster_name: cesmeuw4b
+gcp_project: "{{ lookup('env', 'CLIMORC_GCP_PROJECT') | default('', true) }}"
+gcp_region: europe-west4
+gcp_zone: europe-west4-b
+environment_tier: prod
+
+# Bucket URIs for sync-input / sync-cesm-data (cesm-common writes these to
+# /etc/profile.d/cesm-bucket.sh). Convention: {{ prefix }}-model-data-{region}{-dev}.
+cesm_input_bucket: "gs://{{ prefix }}-model-data-euw4/input"
+cesm_output_bucket: "gs://{{ prefix }}-model-data-euw4"
+
+config_batch_src: "{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_batch_euw4.xml"
+
+# All GCP deployments default to the h4d partition (192 single-threaded
+# cores/node), so use the h4d machine config (192 tasks/node + the cesm-mpirun
+# Cloud RDMA wrapper), not the default config_machines.xml (h3, 88). Without
+# this override the cluster silently caps H4D nodes at 88 tasks/node (#143).
+config_machines_src: "{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_machines_h4d.xml"
+
+# The partitions this cluster has, with the capability of each. The CIME configs are
+# rendered from this rather than copied from one fixed file, so a case bound for h3
+# gets h3's core count and an -march its Intel CPU can legally execute, instead of
+# h4d's 192 and znver3 (#224/#225). Default partition first: CIME treats the first
+# <queue> as the default and the unsuffixed machine name as the default partition's.
+cluster_partitions:
+  - name: h4d
+    machine_type: h4d-standard-192
+    cores: 192
+    rdma: true
+    march: znver3
+    mtune: znver3
+    max_nodes: 50
+    default: true
+  - name: h3
+    machine_type: h3-standard-88
+    cores: 88
+    rdma: false
+    march: x86-64-v3
+    mtune: generic
+    max_nodes: 20
+    default: false
+  - name: c2d
+    machine_type: c2d-highcpu-112
+    cores: 56
+    rdma: false
+    march: znver3
+    mtune: znver3
+    max_nodes: 20
+    default: false
+# IAP SSH proxy. Set here (not in the inventory plugin's `compose:` block) so
+# {{ gcp_project }} / {{ gcp_zone }} resolve — inventory
+# compose runs before group_vars load and cannot see them.
+ansible_ssh_common_args: >-
+  '-o ProxyCommand="gcloud compute start-iap-tunnel
+  %h 22 --listen-on-stdin
+  --project={{ gcp_project }} --zone={{ gcp_zone }}"'
+
+# The CIME machine name every stanza attaches to, and the cloud's own machine template.
+# config_machines.xml is the one CIME file that genuinely differs per cloud -- GCP runs
+# the cesm-mpirun wrapper over Cloud RDMA, AWS runs OpenMPI over EFA -- so each cloud
+# keeps its own beside its playbooks instead of in the shared role (#228).
+mach_base: gcp-cluster-toolkit
+cime_machines_template: "{{ playbook_dir }}/../templates/cime/config_machines.xml.j2"

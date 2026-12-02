@@ -1,0 +1,65 @@
+---
+# aws-secrets — render /etc/default/otelcol from AWS Secrets Manager.
+#
+# Fetches the clickhouse-credentials JSON, parses it, and renders the env file
+# consumed by otelcol-contrib's systemd drop-in. Also writes a 0644 copy to
+# /shared so compute nodes' init service can read it. Idempotent.
+#
+# Secret fetch runs on the head node so it uses the existing instance
+# profile — same security model as today, no new IAM grants needed for
+# the operator running the playbook.
+
+- name: Fetch ClickHouse credentials from Secrets Manager
+  ansible.builtin.command:
+    cmd: >-
+      aws secretsmanager get-secret-value
+      --secret-id {{ clickhouse_secret_name }}
+      --region {{ aws_region }}
+      --query SecretString
+      --output text
+  register: _clickhouse_secret_raw
+  changed_when: false
+  check_mode: false  # read-only fetch; safe to run during --check
+  no_log: true
+  when: not in_molecule | default(false)
+
+- name: Parse ClickHouse credentials
+  ansible.builtin.set_fact:
+    _clickhouse: "{{ _clickhouse_secret_raw.stdout | from_json }}"
+  no_log: true
+  when: not in_molecule | default(false)
+
+- name: Render /etc/default/otelcol
+  ansible.builtin.copy:
+    dest: "{{ otelcol_env_file }}"
+    content: |
+      CLICKHOUSE_ENDPOINT={{ _clickhouse.endpoint }}
+      CLICKHOUSE_USER={{ _clickhouse.user }}
+      CLICKHOUSE_PASSWORD={{ _clickhouse.password }}
+      CLUSTER_NAME={{ cluster_name }}
+      CLOUD=aws
+    mode: "0600"
+    owner: root
+    group: root
+  no_log: true
+  notify: Restart otelcol-contrib
+  when: not in_molecule | default(false)
+
+- name: Render /shared/.otelcol-env for compute nodes
+  ansible.builtin.copy:
+    dest: "{{ otelcol_shared_env_file }}"
+    content: |
+      CLICKHOUSE_ENDPOINT={{ _clickhouse.endpoint }}
+      CLICKHOUSE_USER={{ _clickhouse.user }}
+      CLICKHOUSE_PASSWORD={{ _clickhouse.password }}
+      CLUSTER_NAME={{ cluster_name }}
+      CLOUD=aws
+    mode: "0644"
+    owner: root
+    group: root
+  no_log: true
+  when: not in_molecule | default(false)
+# in_molecule guards keep the role parseable but skip the actual
+# cloud-API calls during Molecule container tests. Real clusters use
+# the head node's instance profile to read the secret — no operator
+# AWS credentials needed.

@@ -1,0 +1,128 @@
+"""GCP authentication commands and helpers."""
+
+import subprocess
+import sys
+
+import typer
+
+from climorc.utils.console import console
+
+app = typer.Typer()
+
+
+def _offer_login_or_exit(message: str) -> None:
+    """Prompt for interactive login when attached to a TTY, else exit with guidance.
+
+    On a workstation climorc runs headless (e.g. driven by a Claude agent) and
+    authenticates via the attached service account, so there is no one to answer a
+    prompt — fail fast with actionable guidance instead of blocking on input.
+    """
+    console.print(f"[yellow]{message}[/yellow]")
+    if sys.stdin.isatty() and typer.confirm("Would you like to login now?"):
+        gcp_login()
+        return
+    console.print(
+        "[red]GCP authentication required. Run 'climorc gcp login', or on a workstation "
+        "ensure the analysis-workstation service account is attached.[/red]"
+    )
+    raise typer.Exit(1)
+
+
+@app.command()
+def login() -> None:
+    """Authenticate with Google Cloud using gcloud CLI."""
+    gcp_login()
+
+
+def gcp_login() -> None:
+    """Authenticate BOTH credentials gcloud keeps, because climorc needs both.
+
+    ``gcloud auth login`` gets credentials for the gcloud CLI. Packer and Terraform
+    do not use those: they use Application Default Credentials, refreshed by
+    ``gcloud auth application-default login``. Logging in with only the first leaves
+    `climorc gcp image build` and `cluster deploy` failing on an opaque provider-level
+    ``invalid_grant`` / ``invalid_rapt`` dump that never mentions ADC (#248).
+    """
+    steps = (
+        (["gcloud", "auth", "login"], "gcloud CLI credentials"),
+        (
+            ["gcloud", "auth", "application-default", "login"],
+            "Application Default Credentials (used by Packer and Terraform)",
+        ),
+    )
+    try:
+        for cmd, what in steps:
+            console.print(f"[blue]Authenticating: {what}...[/blue]")
+            subprocess.run(cmd, check=True)
+        console.print("[green]✓ Successfully authenticated with Google Cloud (CLI + ADC)![/green]")
+    except subprocess.CalledProcessError:
+        console.print("[red]Error: gcloud authentication failed.[/red]")
+        raise typer.Exit(1)
+    except FileNotFoundError:
+        console.print("[red]Error: gcloud CLI not found. Please install Google Cloud SDK first.[/red]")
+        raise typer.Exit(1)
+
+
+def adc_is_valid() -> bool:
+    """Whether Application Default Credentials exist and can still mint a token.
+
+    This is the credential Packer and Terraform use, and it expires independently of
+    the gcloud CLI login — on orgs with a reauth policy it goes stale on its own.
+
+    The token itself is never captured into a variable that is logged, printed or
+    returned: only the exit status is used. Per #242, credential material must not
+    reach tool output, chat or logs.
+    """
+    try:
+        result = subprocess.run(
+            ["gcloud", "auth", "application-default", "print-access-token"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return False
+    return result.returncode == 0
+
+
+def check_gcp_authentication() -> None:
+    """Check if user is authenticated with gcloud."""
+    try:
+        result = subprocess.run(
+            ["gcloud", "config", "get-value", "project"], capture_output=True, text=True, check=False
+        )
+
+        if result.returncode != 0 or not result.stdout.strip():
+            _offer_login_or_exit("No default project set or authentication invalid.")
+            return
+
+        result = subprocess.run(
+            ["gcloud", "compute", "instances", "list", "--limit=1", "--format=value(name)"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        if result.returncode != 0:
+            _offer_login_or_exit("Authentication invalid or expired.")
+
+    except FileNotFoundError:
+        console.print("[yellow]gcloud CLI not found.[/yellow]")
+        console.print("[red]Please install Google Cloud SDK first.[/red]")
+        raise typer.Exit(1)
+
+
+def get_gcp_project_id() -> str:
+    """Get the current GCP project ID."""
+    try:
+        result = subprocess.run(
+            ["gcloud", "config", "get-value", "project"], capture_output=True, text=True, check=True
+        )
+        project_id = result.stdout.strip()
+        if not project_id:
+            console.print("[red]Error: No default project set. Run 'gcloud config set project PROJECT_ID' first.[/red]")
+            raise typer.Exit(1)
+        return project_id
+    except subprocess.CalledProcessError:
+        console.print("[red]Error: Could not get GCP project ID. Make sure you're authenticated with gcloud.[/red]")
+        raise typer.Exit(1)

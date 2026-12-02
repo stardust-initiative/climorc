@@ -1,0 +1,92 @@
+#!/usr/bin/env bats
+
+# Guardrails for shared/scripts/init_cesm.sh — the only script baked into the
+# image and the boot orchestrator. It can't be run in bats (it mounts /shared,
+# installs CESM, execs to /var/log), so these assert the structural invariants
+# of the PURE-STUB boot. The pre-Ansible legacy bootstrap (script-mirror
+# download + checksum verify + inline host config) was removed in #94; these
+# tests lock in that it stays gone and that the stub still installs CESM.
+
+setup() {
+    load helpers
+    SCRIPT="${REPO_ROOT}/shared/scripts/init_cesm.sh"
+}
+
+@test "init_cesm: parses (bash -n)" {
+    run bash -n "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: no legacy bootstrap gate remains (#94)" {
+    run grep -E "CESM_LEGACY_BOOTSTRAP" "${SCRIPT}"
+    assert_failure
+}
+
+@test "init_cesm: no script-mirror download remains (#94)" {
+    # Neither the S3 nor GCS bulk script download from the retired scripts/ mirror.
+    run grep -E 'SCRIPTS_URL|s3 cp .*scripts|gsutil -m cp .*scripts' "${SCRIPT}"
+    assert_failure
+}
+
+@test "init_cesm: no checksum-secret verification remains (#94)" {
+    run grep -E "secretsmanager get-secret-value|secrets versions access|sha256sum --check|SECRET_NAME" "${SCRIPT}"
+    assert_failure
+}
+
+@test "init_cesm: bucket fallbacks are org-neutral placeholders (issue #152)" {
+    # No org-specific bucket name leaks into the tracked script; the [bucket_name]
+    # fallbacks use the neutral {prefix}=myorg placeholder (real bucket is arg $1).
+    run grep -E '\$\{1:-myorg-cesm-data\}' "${SCRIPT}"
+    assert_success
+    run grep -E 'myorg-model-data-euw4' "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: stub mode stages the baked setup_cesm.sh" {
+    run grep -E 'install -m 755 /opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: stub mode installs CESM (setup_cesm.sh is invoked)" {
+    run grep -E '\$\{SCRIPTS_DIR\}/setup_cesm.sh' "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: the CESM install step is present and unconditional" {
+    run grep -E 'Install CESM \(idempotent\)' "${SCRIPT}"
+    assert_success
+}
+
+# --- multi-user shared-dir permissions (issue #95) ---
+
+@test "init_cesm: shared working dirs get a default ACL for multi-user write" {
+    run grep -E 'setfacl -d -m .* "\$\{_dir\}"' "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: shared working dirs are sticky + world-writable (1777)" {
+    run grep -E 'chmod 1777 "\$\{_dir\}"' "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: missing setfacl degrades gracefully (warns, does not abort)" {
+    run grep -E "command -v setfacl" "${SCRIPT}"
+    assert_success
+}
+
+# --- fail loudly on an incomplete CESM install (#138 / #141) ---
+
+@test "init_cesm: writes a sentinel when setup_cesm.sh fails" {
+    run grep -E "CESM_INSTALL_FAILED" "${SCRIPT}"
+    assert_success
+    run grep -E "CESM_SETUP_FAILED=1" "${SCRIPT}"
+    assert_success
+}
+
+@test "init_cesm: 'complete' is gated behind success; failure exits non-zero" {
+    # The failure gate that gates the 'complete!' message and exits 1.
+    run grep -E "CESM_SETUP_FAILED:-0" "${SCRIPT}"
+    assert_success
+    run grep -E "initialization FAILED" "${SCRIPT}"
+    assert_success
+}

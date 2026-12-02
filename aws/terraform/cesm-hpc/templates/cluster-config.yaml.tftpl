@@ -1,0 +1,200 @@
+Region: ${region}
+
+Image:
+  Os: ${os}
+%{ if custom_ami != "" ~}
+  CustomAmi: ${custom_ami}
+%{ endif ~}
+
+HeadNode:
+  InstanceType: ${head_node_instance_type}
+  Networking:
+    SubnetId: ${head_node_subnet_id}
+    ElasticIp: true
+    SecurityGroups:
+      - ${head_node_security_group}
+  LocalStorage:
+    RootVolume:
+      Size: ${head_node_root_volume_size}
+      VolumeType: gp3
+      Iops: 3000
+      Throughput: 125
+      Encrypted: true
+      DeleteOnTermination: true
+  Ssh:
+    KeyName: ${key_name}
+%{ if enable_dcv ~}
+  Dcv:
+    Enabled: true
+    Port: 8443
+    AllowedIps: ${dcv_allowed_ips}
+%{ else ~}
+  Dcv:
+    Enabled: false
+%{ endif ~}
+  CustomActions:
+    OnNodeConfigured:
+      Script: ${init_script_s3_url}
+      Args:
+        - ${s3_data_bucket}
+        - ${scripts_checksums_secret_name}
+  Iam:
+    AdditionalIamPolicies:
+      - Policy: ${s3_access_policy_arn}
+      - Policy: ${fsx_management_policy_arn}
+      - Policy: ${head_node_policy_arn}
+      - Policy: arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+    S3Access:
+      - BucketName: ${s3_data_bucket}
+        EnableWriteAccess: true
+
+Scheduling:
+  Scheduler: slurm
+  SlurmSettings:
+    EnableMemoryBasedScheduling: true
+%{ if enable_slurm_accounting ~}
+    Database:
+      Uri: ${accounting_db_uri}
+      UserName: ${accounting_db_username}
+      PasswordSecretArn: ${accounting_db_secret_arn}
+%{ endif ~}
+  SlurmQueues:
+    - Name: production
+      CapacityType: ONDEMAND
+      ComputeSettings:
+        LocalStorage:
+          RootVolume:
+            Size: ${compute_root_volume_size}
+            VolumeType: gp3
+            Encrypted: true
+      Networking:
+        SubnetIds:
+          - ${compute_subnet_id}
+        SecurityGroups:
+          - ${compute_security_group}
+        PlacementGroup:
+          Enabled: true
+      Iam:
+        AdditionalIamPolicies:
+          - Policy: ${s3_access_policy_arn}
+        S3Access:
+          - BucketName: ${s3_data_bucket}
+            EnableWriteAccess: true
+      ComputeResources:
+        - Name: hpc
+          InstanceType: ${compute_instance_type}
+          MinCount: ${compute_min_count}
+          MaxCount: ${compute_max_count}
+          Efa:
+            Enabled: true
+          DisableSimultaneousMultithreading: true
+    - Name: hpc7a-48xl
+      CapacityType: ONDEMAND
+      ComputeSettings:
+        LocalStorage:
+          RootVolume:
+            Size: ${compute_root_volume_size}
+            VolumeType: gp3
+            Encrypted: true
+      Networking:
+        SubnetIds:
+          - ${compute_subnet_id}
+        SecurityGroups:
+          - ${compute_security_group}
+        PlacementGroup:
+          Enabled: true
+      Iam:
+        AdditionalIamPolicies:
+          - Policy: ${s3_access_policy_arn}
+        S3Access:
+          - BucketName: ${s3_data_bucket}
+            EnableWriteAccess: true
+      ComputeResources:
+        - Name: hpc7a-48xl
+          InstanceType: hpc7a.48xlarge
+          MinCount: 0
+          MaxCount: 50
+          Efa:
+            Enabled: true
+          DisableSimultaneousMultithreading: true
+    - Name: hpc6a-48xl
+      CapacityType: ONDEMAND
+      ComputeSettings:
+        LocalStorage:
+          RootVolume:
+            Size: ${compute_root_volume_size}
+            VolumeType: gp3
+            Encrypted: true
+      Networking:
+        SubnetIds:
+          - ${compute_subnet_id}
+        SecurityGroups:
+          - ${compute_security_group}
+        PlacementGroup:
+          Enabled: true
+      Iam:
+        AdditionalIamPolicies:
+          - Policy: ${s3_access_policy_arn}
+        S3Access:
+          - BucketName: ${s3_data_bucket}
+            EnableWriteAccess: true
+      ComputeResources:
+        - Name: hpc6a-48xl
+          InstanceType: hpc6a.48xlarge
+          MinCount: 0
+          MaxCount: 50
+          Efa:
+            Enabled: true
+          DisableSimultaneousMultithreading: true
+
+SharedStorage:
+  - Name: shared-storage
+    StorageType: FsxLustre
+    MountDir: /shared
+    FsxLustreSettings:
+%{ if fsx_file_system_id != "" ~}
+      # FSx managed by Terraform - reference existing filesystem
+      FileSystemId: ${fsx_file_system_id}
+%{ else ~}
+      # FSx managed by ParallelCluster - create new filesystem
+      StorageCapacity: ${fsx_storage_capacity}
+      DeploymentType: ${fsx_deployment_type}
+%{ if fsx_deployment_type == "PERSISTENT_1" || fsx_deployment_type == "PERSISTENT_2" ~}
+      PerUnitStorageThroughput: ${fsx_per_unit_throughput}
+%{ endif ~}
+%{ if fsx_deployment_type != "PERSISTENT_2" ~}
+      ImportPath: ${fsx_import_path}
+      ExportPath: ${fsx_export_path}
+      ImportedFileChunkSize: 1024
+      AutoImportPolicy: NEW_CHANGED_DELETED
+%{ endif ~}
+      DataCompressionType: LZ4
+%{ endif ~}
+
+Monitoring:
+  Logs:
+    CloudWatch:
+      Enabled: true
+      RetentionInDays: 14
+      DeletionPolicy: Delete
+  Dashboards:
+    CloudWatch:
+      Enabled: true
+
+Tags:
+  - Key: Project
+    Value: ${project_name}
+  - Key: Environment
+    Value: ${environment}
+  - Key: ManagedBy
+    Value: terraform
+  # Per-cluster cost-allocation tag. Lets the CUR-based cost pipeline attribute
+  # spend per cluster when several share an AWS account. Must be activated once under
+  # Billing -> Cost allocation tags before it appears in the CUR.
+  - Key: Cluster
+    Value: ${cluster_name}
+
+DevSettings:
+  Timeouts:
+    HeadNodeBootstrapTimeout: 1800
+    ComputeNodeBootstrapTimeout: 1800

@@ -1,0 +1,99 @@
+name: doctor (cross-platform install)
+
+# Validates `climorc doctor` + `--fix` install commands on real macOS (Apple
+# Silicon) and Linux runners — the fiddly per-OS/arch download/install steps
+# that unit tests can't cover (e.g. gcluster uses the "mac" bundle token while
+# HashiCorp uses "darwin"; SSM/aws differ by arm64/x86).
+# (macOS Intel dropped for now to cut macOS minutes — re-add a macos-13 matrix
+# entry if x86 macOS install paths need real coverage again.)
+#
+# WSL: no separate job. Inside WSL2 the install path is identical to Linux
+# (doctor detects WSL and runs the Linux commands), so the Linux job IS the WSL
+# install coverage; WSL *detection* is unit-tested. GitHub-hosted runners don't
+# provide WSL2 anyway.
+#
+# Runners have passwordless sudo, so the sudo paths (SSM plugin, macOS aws .pkg)
+# also get exercised. Slow + macOS minutes cost money, so this is manual/weekly
+# and on PRs only when doctor itself changes — not every PR.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  pull_request:
+    paths:
+      - "climorc/doctor.py"
+      - "pyproject.toml"
+      - ".github/workflows/doctor.yml"
+
+# Auto-cancel superseded runs on the same ref (saves macOS minutes on rapid pushes).
+concurrency:
+  group: doctor-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x86_64
+            expect_os: linux
+            expect_arch: x86_64
+          - os: macos-14 # Apple Silicon
+            label: macos-arm64
+            expect_os: macos
+            expect_arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: uv sync
+        run: uv sync
+
+      - name: doctor detects the right platform + arch
+        run: |
+          uv run climorc doctor --json > before.json || true
+          cat before.json
+          jq -e '.platform.os == "${{ matrix.expect_os }}"' before.json
+          jq -e '.platform.arch == "${{ matrix.expect_arch }}"' before.json
+
+      - name: Remove preinstalled terraform/packer so --fix exercises the downloaders
+        run: |
+          for t in terraform packer; do
+            p="$(command -v "$t" || true)"
+            [ -n "$p" ] && sudo rm -f "$p" || true
+          done
+
+      - name: doctor --fix (install missing tooling)
+        # auth/config checks fail without cloud creds — expected; we assert on tooling below.
+        run: uv run climorc doctor --fix --yes || true
+
+      - name: Verify the arch-specific installers actually landed
+        run: |
+          uv run climorc doctor --json > after.json || true
+          cat after.json
+          fail=0
+          for tool in terraform packer gcluster session-manager-plugin; do
+            if ! jq -e --arg t "$tool" \
+              '.checks.Tooling | map(select(.name==$t))[0].status == "ok"' after.json >/dev/null; then
+              echo "::error::$tool is NOT ok after --fix on ${{ matrix.label }}"
+              fail=1
+            fi
+          done
+          exit "$fail"

@@ -1,0 +1,149 @@
+# climorc cluster registry — the clusters you actually run (issue #152).
+#
+# This is your topology, not the tool's. Copy to `clusters.yaml` (gitignored)
+# and edit it for your clusters — or set CLIMORC_CLUSTERS_FILE to point elsewhere.
+# If neither exists, climorc falls back to this file, so a fresh checkout works.
+# The bucket-sync topology lives in a sibling `bucket-sync.yaml` (see .example).
+#
+# You do not have to write any of this by hand. Ask a zone what it can give you,
+# and let climorc compose the entry:
+#
+#     climorc clusters add euw4 --zone europe-west4-b            # print it
+#     climorc clusters add euw4 --zone europe-west4-b --write    # add it here
+#     climorc clusters show euw4                                 # see the expansion
+#     climorc clusters render euw4                               # write the files out
+#
+# An entry names its zone and anything that does NOT follow a convention;
+# everything else is derived — cluster name, data bucket, Terraform backend
+# prefixes, the gcluster blueprint, the Ansible inventory. `clusters show`
+# prints all of it. A key climorc does not read is rejected by name rather than
+# ignored, so a typo stops you instead of silently deriving something else
+# (the data bucket is `bucket:`, not `gcs_bucket:` — #240).
+#
+# `{prefix}` in a bucket value is replaced by CLIMORC_PREFIX (default `myorg`);
+# set CLIMORC_PREFIX=<org> in your `.env` so buckets resolve to your real names.
+#
+# Each cloud's `default_cluster` names the cluster commands use when no
+# --cluster/-c is given. The CLIMORC_{AWS,GCP}_DEFAULT_CLUSTER env vars override it.
+
+# CESM mods — what `apply-cesm-mods` defaults to on every cluster, both clouds
+# (docs/cesm-mods.md). Commented out because there is no sensible placeholder: an org
+# without a mods repo should leave the cluster with no default. Uncomment and set it
+# to your repos. Every key is optional. Each `secret` names a deploy-key secret in
+# AWS Secrets Manager / GCP Secret Manager that the cluster can read (AWS: add it
+# to the cluster's `tfvars.secret_names`). Values may not contain whitespace, commas
+# or quotes, and secrets may not contain '#'.
+#
+# cesm_mods:
+#   gh_org: git@github.com:myorg                 # default repo = <gh_org>/cesm-mods.git
+#   repo: git@github.com:myorg/my-cesm-mods.git  # or name the default repo outright
+#   secret: myorg-cesm-mods-deploy-key           # deploy key for the default repo
+#   ref: main                                    # default branch/tag/SHA (-b wins)
+#   aliases:                                     # apply-cesm-mods -r <name>
+#     extra: {url: git@github.com:myorg/extra-mods.git, secret: extra-mods-deploy-key}
+#     main: {url: git@github.com:myorg/my-cesm-mods.git}   # secret optional
+#
+# A cluster entry may carry its own `cesm_mods:`, merged over this block — scalar
+# keys replace, `aliases` merge by name (the cluster's entry wins). E.g. to try a
+# branch on dev first:   usc1-dev: {..., cesm_mods: {ref: my-feature-branch}}
+# Push changes to a cluster with `climorc {aws,gcp} cluster configure <alias>`.
+# (Replaces the deprecated CLIMORC_CESM_MODS_* .env vars.)
+
+gcp:
+  # The cluster commands act on unless --cluster/-c says otherwise.
+  default_cluster: euw4
+  # Custom image family: what `climorc gcp image build` publishes to, what
+  # `image list` queries, and what every cluster's controller and compute nodes
+  # boot from. A cluster entry may set its own `image_family:` to override it.
+  # (CLIMORC_GCP_IMAGE_FAMILY overrides this.)
+  image_family: cesm-slurm-rocky9
+  clusters:
+    # A cluster names the partitions it wants; climorc derives the machine type,
+    # core count, disk and ISA for each from its capability table:
+    #
+    #     partitions: {h4d: {default: true}, h3: {}, c2d: {}}
+    #     partitions: {h4d: {default: true, max_nodes: 20}}
+    #
+    # Ask a zone what it can actually give you before writing this down —
+    # availability differs by zone and changes:
+    #     climorc gcp partitions list -z us-central1-b
+    #
+    # `shape:` (`multi` = h4d+h3+c2d, `h4d` = h4d alone) remains as shorthand for
+    # the two curated combinations. The two forms render identically.
+    euw4:
+      zone: europe-west4-b
+      network: cesm-vpc-euw4
+      partitions: {h4d: {default: true}, h3: {}, c2d: {}}
+      # One-time state migration (root -> module.cluster). Omitting it makes
+      # Terraform plan destroy+create instead of a rename; drop it only once the
+      # migration is confirmed applied against this cluster's real state.
+      extra_files: [moved.tf]
+    euw4-dev:
+      zone: europe-west4-b
+      network: cesm-vpc-dev
+      partitions: {h4d: {default: true}, h3: {}, c2d: {}}
+    # h4d only: h3 is genuinely not offered in us-central1-b. Confirmed against the
+    # live API, not assumed — `climorc gcp partitions list -z us-central1-b`.
+    usc1:
+      zone: us-central1-b
+      network: cesm-vpc-us
+      partitions: {h4d: {default: true}}
+      controller: n2-standard-8
+      # Vendored fix for slurmctld restarting on every node power-up (#208).
+      patches: [slurm-gcp-topology-no-restart.patch]
+    usc1-dev:
+      zone: us-central1-b
+      network: cesm-vpc-us-dev
+      partitions: {h4d: {default: true}}
+      controller: n2-standard-8
+      # Overrides the derived name (cesm-lustre-dev), e.g. to adopt an existing filesystem.
+      lustre_name: cesm-lustre-us-dev
+      patches: [slurm-gcp-topology-no-restart.patch]
+
+aws:
+  default_cluster: eun1
+  clusters:
+    eun1:
+      zone: eu-north-1b
+      # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
+      bucket: "{prefix}-cesm-data"
+      # See euw4: the root -> module.cluster state migration.
+      extra_files: [moved.tf]
+      # Genuinely account-specific — these cannot be derived and must be yours.
+      tfvars:
+        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-...
+        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
+        compute_root_volume_size: 100
+        enable_guardduty: true
+        manage_fsx_externally: true
+        deploy_pcluster_ui: false
+        secret_names:
+          - cesm-github-deploy-key
+          - clickhouse-credentials
+        create_accounting_db: true
+        enable_slurm_accounting: true
+    eun1-dev:
+      zone: eu-north-1b
+      # Dev stages SSM transfers through prod's bucket (one per account).
+      ssm_bucket: "{prefix}-cesm-data"
+      tfvars:
+        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-...
+        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
+        compute_root_volume_size: 100
+        # Dev reads CESM input from the shared master; its own bucket starts empty.
+        s3_input_bucket: "{prefix}-cesm-data"
+        manage_fsx_externally: true
+        fsx_storage_capacity: 1200
+        head_node_instance_type: t3.xlarge
+        create_vpc: true
+        # Shared with prod: key pair, SSM document, and the SSM KMS key / log group.
+        create_key_pair: false
+        create_ssm_document: false
+        analysis_workstation_role_name: ParallelClusterS3Access-dev
+        shared_ssm_kms_key_alias: alias/cesm-hpc-ssm-session
+        shared_ssm_log_group_name: /aws/ssm/cesm-hpc
+        secret_names:
+          - cesm-github-deploy-key
+          - clickhouse-credentials
+        enable_guardduty: false
+        deploy_pcluster_ui: false

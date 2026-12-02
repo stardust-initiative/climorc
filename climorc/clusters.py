@@ -1,0 +1,304 @@
+"""``climorc clusters`` — see, inspect, materialise and discover the registry.
+
+Most of this exists so the registry can stay small without becoming opaque: when the
+tool derives a dozen values from two lines of YAML, an operator needs a way to ask
+what it derived (``show``) and to look at the files it will hand Terraform
+(``render``).
+
+``discover`` closes the other end. A scientist has no reason to own a registry at
+all: the clusters already exist and both clouds can be asked what is running, so one
+command writes a usable registry to the user config directory and the CLI works with
+no repo, no ``.env`` and no Terraform anywhere near it.
+"""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import typer
+import yaml
+
+from climorc import config, discovery, machines
+from climorc.config import settings
+from climorc.exceptions import ClimorcError
+from climorc.utils.console import console
+from climorc.utils.paths import own_tool, project_root, user_config_dir
+from climorc.workspace import render_deployment, render_inventory
+
+app = typer.Typer(help="Inspect the cluster registry (list, show, render, discover)")
+
+
+def _all_clusters() -> list[tuple[str, str, dict]]:
+    return [
+        (cloud, alias, cfg)
+        for cloud, section in (("aws", settings.aws), ("gcp", settings.gcp))
+        for alias, cfg in section.cluster_configs.items()
+    ]
+
+
+@app.command("retired")
+def list_retired_clusters(
+    alias: str | None = typer.Argument(None, help="Historical alias; omit to list all"),
+    cloud: str | None = typer.Option(None, "--cloud", help="aws or gcp"),
+) -> None:
+    """Inspect retired inventory. These records cannot be rendered or deployed."""
+    clouds = (cloud,) if cloud else ("aws", "gcp")
+    records = {
+        f"{provider}/{name}": record
+        for provider in clouds
+        for name, record in config.retired_clusters(provider).items()
+        if alias is None or name == alias
+    }
+    if not records:
+        console.print("No matching retired clusters recorded.")
+        if alias:
+            raise typer.Exit(1)
+        return
+    console.print(yaml.safe_dump(records, sort_keys=False, width=10_000).rstrip())
+
+
+@app.command("list")
+def list_clusters() -> None:
+    """List the clusters the registry defines."""
+    rows = _all_clusters()
+    if not rows:
+        console.print(
+            "[yellow]No clusters configured.[/yellow] Write a clusters.yaml, or run "
+            "`climorc clusters discover --save` to build one from what is running."
+        )
+        raise typer.Exit(1)
+    width = max(len(a) for _, a, _ in rows)
+    for cloud, alias, cfg in rows:
+        default = alias == (settings.aws if cloud == "aws" else settings.gcp).default_cluster
+        where = cfg.get("zone") or cfg.get("compute_az") or cfg.get("region", "")
+        bucket = cfg.get("gcs_bucket") or cfg.get("s3_bucket", "")
+        source = "explicit" if "deployment_dir" in cfg else "derived"
+        marker = "*" if default else " "
+        console.print(
+            f"{marker} [bold]{alias.ljust(width)}[/bold]  {cloud}  "
+            f"{cfg.get('cluster_name', '?')}  {where}  {bucket}  [dim]{source}[/dim]"
+        )
+    console.print("\n[dim]* = the cloud's default cluster. 'derived' = rendered from the registry entry.[/dim]")
+
+
+@app.command("show")
+def show_cluster(
+    alias: str = typer.Argument(..., help="Cluster alias"),
+    cloud: str | None = typer.Option(None, "--cloud", help="aws or gcp (default: search both)"),
+) -> None:
+    """Show everything climorc derives for one cluster."""
+    for candidate_cloud, candidate_alias, cfg in _all_clusters():
+        if candidate_alias == alias and cloud in (None, candidate_cloud):
+            console.print(yaml.safe_dump(cfg, sort_keys=False, width=10_000).rstrip())
+            return
+    console.print(f"[red]Unknown cluster '{alias}'.[/red] Try `climorc clusters list`.")
+    raise typer.Exit(1)
+
+
+@app.command("render")
+def render_cluster(
+    alias: str = typer.Argument(..., help="Cluster alias"),
+    cloud: str | None = typer.Option(None, "--cloud", help="aws or gcp (default: search both)"),
+) -> None:
+    """Materialise a cluster's Terraform root and inventory, and print where they went.
+
+    The same rendering ``cluster deploy`` does, stopped one step short of running
+    anything — for reviewing a change to the registry before it reaches the cloud.
+    """
+    for candidate_cloud, candidate_alias, cfg in _all_clusters():
+        if candidate_alias == alias and cloud in (None, candidate_cloud):
+            if "deployment_dir" in cfg:
+                console.print(f"[yellow]'{alias}' points at a maintained deployment dir; nothing to render.[/yellow]")
+                raise typer.Exit(1)
+            dep = render_deployment(cfg, prefix=settings.aws.prefix)
+            inv = render_inventory(cfg)
+            console.print(f"[green]deployment[/green] {dep}\n[green]inventory [/green] {inv}")
+            return
+    console.print(f"[red]Unknown cluster '{alias}'.[/red]")
+    raise typer.Exit(1)
+
+
+def _discover_aws(region: str) -> dict:
+    """Registry entries for the ParallelCluster clusters running in a region."""
+    result = subprocess.run(
+        [own_tool("pcluster"), "list-clusters", "--region", region],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return {}
+    entries = {}
+    for cluster in json.loads(result.stdout or "{}").get("clusters", []):
+        name = cluster["clusterName"]
+        # cesm-eun1b-prod / cesm-eun1b-dev -> alias eun1 / eun1-dev, zone eu-north-1b
+        body = name.removeprefix("cesm-")
+        ident, _, tier = body.rpartition("-")
+        code, zone_letter = ident[:-1], ident[-1]
+        alias = f"{code}-dev" if tier == "dev" else code
+        entries[alias] = {"zone": f"{cluster['region']}{zone_letter}"}
+    return entries
+
+
+def _discover_gcp(project: str) -> dict:
+    """Registry entries for the slurm-gcp controllers running in a project."""
+    result = subprocess.run(
+        [
+            "gcloud",
+            "compute",
+            "instances",
+            "list",
+            "--project",
+            project,
+            "--filter=labels.slurm_instance_role=controller AND status=RUNNING",
+            "--format=value(name,zone)",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return {}
+    entries = {}
+    for line in result.stdout.splitlines():
+        instance, _, zone = line.partition("\t")
+        # cesm-euw4b-dev-controller -> cluster cesm-euw4b-dev -> alias euw4-dev
+        body = instance.removesuffix("-controller").removeprefix("cesm-")
+        dev = body.endswith("-dev")
+        ident = body.removesuffix("-dev")
+        alias = f"{ident[:-1]}-dev" if dev else ident[:-1]
+        entries[alias] = {"zone": zone.strip(), **({"dev": True} if dev else {})}
+    return entries
+
+
+def registry_path() -> Path:
+    """The registry file `clusters add --write` edits.
+
+    The one climorc is actually reading: an explicit CLIMORC_CLUSTERS_FILE, else
+    clusters.yaml at the config root. Never the .example -- that is the tracked
+    fallback a fresh checkout reads, and writing a real cluster into it would put
+    someone's topology in version control by surprise.
+    """
+    override = os.environ.get("CLIMORC_CLUSTERS_FILE")
+    return Path(override) if override else project_root() / "clusters.yaml"
+
+
+@app.command("add")
+def add(
+    alias: str = typer.Argument(..., help="Alias for the new cluster, e.g. usc1a"),
+    zone: str = typer.Option(..., "--zone", "-z", help="Zone (GCP) or availability zone (AWS)"),
+    cloud: str = typer.Option("gcp", "--cloud", help="gcp or aws"),
+    network: str | None = typer.Option(None, "--network", help="GCP VPC name (default: derived)"),
+    write: bool = typer.Option(False, "--write", help="Write the entry into the registry"),
+) -> None:
+    """Compose a cluster entry from what a zone actually offers.
+
+    Asks the cloud which compute it can give you, keeps the families climorc knows how
+    to wire, and prints (or writes) the entry. Resolution happens once, here -- what
+    gets written down is what gets rendered, so a blueprint cannot change shape later
+    because a cloud added a machine family.
+
+    \b
+      climorc clusters add usc1a -z us-central1-a
+      climorc clusters add usc1a -z us-central1-a --write
+      climorc clusters add eun1c -z eu-north-1c --cloud aws --write
+    """
+    if cloud == "gcp":
+        from climorc.gcp.auth import check_gcp_authentication, get_gcp_project_id
+        from climorc.gcp.invoke_gcp_cli import gcp_list_machine_types
+
+        check_gcp_authentication()
+        offered = gcp_list_machine_types(zone, get_gcp_project_id())
+        available = discovery.gcp_partitions_for_zone(offered)
+        parts, dropped = discovery.gcp_buildable_partitions(available)
+        if not parts:
+            raise ClimorcError(
+                f"no partition set climorc can build is offered in {zone} "
+                f"(offered here: {', '.join(available) or 'nothing climorc knows'}). "
+                "Every template needs h4d."
+            )
+        entry = discovery.gcp_entry(zone, parts, network=network)
+        for name in machines.GCP_FAMILIES:
+            if name in parts:
+                mark = "[green]offered[/green]"
+            elif name in dropped:
+                mark = "[yellow]offered, but not buildable here[/yellow]"
+            else:
+                mark = "[dim]not offered[/dim]"
+            console.print(f"  {name:<5} {machines.GCP_FAMILIES[name]['machine_type']:<20} {mark}")
+        if dropped:
+            console.print(
+                f"\n[yellow]Note:[/yellow] {', '.join(dropped)} offered in {zone}, but no blueprint "
+                f"template covers {'+'.join(sorted(set(parts) | set(dropped)))}."
+            )
+            console.print("[dim]Composing the largest set that builds. Widening the templates is #224.[/dim]")
+    elif cloud == "aws":
+        from climorc.aws.invoke_aws_cli import aws_list_instance_type_offerings
+        from climorc.utils.run import climorc_env
+
+        region = zone[:-1]
+        offered = aws_list_instance_type_offerings(zone, region, climorc_env())
+        types = discovery.aws_compute_for_az(offered)
+        entry = discovery.aws_entry(zone, types)
+        for name in machines.AWS_FAMILIES:
+            mark = "[green]offered[/green]" if name in types else "[dim]not offered[/dim]"
+            console.print(f"  {name:<18} {machines.AWS_FAMILIES[name]['cores']:>3} cores  {mark}")
+    else:
+        raise ClimorcError(f"unknown cloud '{cloud}' (want: gcp, aws)")
+
+    console.print()
+    console.print(yaml.safe_dump({cloud: {"clusters": {alias: entry}}}, sort_keys=False).rstrip())
+
+    if not write:
+        console.print("\n[dim]Re-run with --write to add this to your registry.[/dim]")
+        return
+    target = registry_path()
+    discovery.add_to_registry(target, cloud, alias, entry)
+    console.print(f"\n[green]Added '{alias}' to {target}[/green]")
+    console.print(f"[dim]Review it, then: climorc {cloud} cluster deploy {alias}[/dim]")
+
+
+@app.command("discover")
+def discover(
+    save: bool = typer.Option(False, "--save", help="Write to the user config directory"),
+    region: list[str] = typer.Option([], "--region", help="Extra AWS region to search"),
+) -> None:
+    """Build a registry from the clusters that are actually running.
+
+    Enough to *use* a cluster — the scientist's case. Bucket names are derived from
+    the naming convention, so an org that renamed a bucket by hand should check the
+    output before saving it.
+    """
+    aws_regions = {settings.aws.default_region, *region}
+    aws_entries: dict = {}
+    for aws_region in sorted(aws_regions):
+        aws_entries.update(_discover_aws(aws_region))
+    project = settings.gcp.project
+    gcp_entries = _discover_gcp(project) if project else {}
+
+    if not aws_entries and not gcp_entries:
+        console.print("[red]No clusters found.[/red] Check your credentials (`climorc doctor`).")
+        raise typer.Exit(1)
+
+    found: dict = {"prefix": settings.aws.prefix}
+    if aws_entries:
+        found["aws"] = {"default_cluster": sorted(aws_entries)[0], "clusters": dict(sorted(aws_entries.items()))}
+    if gcp_entries:
+        found["gcp"] = {
+            "project": project,
+            "default_cluster": sorted(gcp_entries)[0],
+            "clusters": dict(sorted(gcp_entries.items())),
+        }
+    body = yaml.safe_dump(found, sort_keys=False, width=10_000)
+
+    if not save:
+        console.print(body.rstrip())
+        console.print("\n[dim]Review, then re-run with --save to write it to the user config directory.[/dim]")
+        return
+    target = user_config_dir() / "clusters.yaml"
+    if target.exists():
+        typer.confirm(f"{target} exists. Overwrite?", abort=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"# Discovered by `climorc clusters discover`. Buckets follow the naming convention.\n{body}")
+    console.print(f"[green]Wrote {target}[/green] — climorc now works from any directory.")

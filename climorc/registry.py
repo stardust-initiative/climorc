@@ -1,0 +1,534 @@
+"""The cluster registry: what an operator writes, and what climorc derives from it.
+
+A cluster entry is meant to be a handful of lines. Everything that follows from a
+convention — names, buckets, backend keys, Slurm labels, task counts, the Terraform
+root and Ansible inventory themselves — is derived here rather than written out by
+hand, because hand-written copies of derivable values drift apart (identical
+clusters end up with different Lustre names).
+
+Two shapes are accepted:
+
+*minimal* (preferred)
+    ``{zone: europe-west4-b, network: cesm-vpc-euw4}`` — climorc derives the rest and
+    renders the deployment root on demand (see :mod:`climorc.workspace`).
+
+*explicit* (the original schema)
+    An entry carrying ``deployment_dir``/``ansible_inventory`` points at directories
+    the operator maintains. Those win outright: an org that has customised a root
+    beyond what the registry can express keeps driving it, and nothing about the
+    upgrade path forces a rewrite.
+
+Both normalise to the same dict, so everything downstream of :mod:`climorc.config`
+is indifferent to which was written.
+"""
+
+import difflib
+import re
+
+from climorc import machines
+from climorc.exceptions import ClimorcError
+
+#: Keys whose presence marks an entry as explicit (operator-maintained directories).
+EXPLICIT_KEYS = ("deployment_dir", "ansible_inventory")
+
+#: Physical cores per node by GCP partition — what CESM wants for NTASKS, one MPI rank
+#: each. Derived from the capability table so the core count, the machine type it comes
+#: from, and the CIME machine definition can no longer disagree (#223, #224).
+TASKS_PER_NODE = {p: f["cores"] for p, f in machines.GCP_FAMILIES.items()}
+
+#: The GCP machine type each partition is built from, same source.
+MACHINE_TYPES = {p: f["machine_type"] for p, f in machines.GCP_FAMILIES.items()}
+
+#: Physical cores per AWS compute instance type. An unlisted type falls back to the
+#: hpc7a.96xlarge figure and should be given an explicit ``tasks_per_node``.
+AWS_TASKS_PER_NODE = {t: f["cores"] for t, f in machines.AWS_FAMILIES.items()}
+
+#: The AWS counterpart of h4d-standard-192: 192 physical cores with EFA.
+DEFAULT_AWS_COMPUTE_INSTANCE_TYPE = "hpc7a.96xlarge"
+
+#: Compute-node ceilings by environment, mirroring DEFAULT_MAX_NODES on GCP.
+DEFAULT_AWS_MAX_NODES = {"prod": 50, "dev": 5}
+
+#: Compute shapes a GCP cluster can take, as blueprint template + partition list.
+#: The partition named first is the Slurm default.
+GCP_SHAPES = {
+    "multi": ("multi.yaml", ("h4d", "h3", "c2d")),
+    "h4d": ("h4d.yaml", ("h4d",)),
+    "multi-c4d": ("multi.yaml", ("h4d", "h3", "c2d", "c4d")),
+}
+
+#: Per-partition node ceilings, by environment. Dev clusters exist to be cheap.
+DEFAULT_MAX_NODES = {
+    "prod": {"h4d": 50, "h3": 20, "c2d": 20, "c4d": 3},
+    "dev": {"h4d": 5, "h3": 5, "c2d": 5, "c4d": 1},
+}
+
+DEFAULT_CONTROLLER_MACHINE_TYPE = "c3-standard-8"
+
+#: The Packer bakery's output family (gcp/bakery/cesm-hpc). Rocky 9 / slurm-gcp 6.12
+#: images live here; the Rocky 8 `cesm-slurm` family is retired (issue #91).
+DEFAULT_GCP_IMAGE_FAMILY = "cesm-slurm-rocky9"
+
+
+def region_code(region: str) -> str:
+    """Short form of a cloud region: ``europe-west4`` → ``euw4``, ``us-central1`` → ``usc1``.
+
+    This is the abbreviation already threaded through bucket names, backend keys and
+    cluster names, so deriving it is what lets a registry entry name only its zone.
+    A region that does not follow the ``<area>-<direction><n>`` form is returned as
+    given rather than mangled — a name climorc does not recognise is not one it should
+    be inventing bucket names from.
+    """
+    if "-" not in region:
+        return region
+    head, tail = region.split("-", 1)
+    return f"{head[:2]}{tail[0]}{re.sub(r'[^0-9]', '', tail)}"
+
+
+#: Keys a derivable GCP cluster entry may set. Anything else is a typo, and a typo that
+#: silently does nothing is worse than one that stops you: `gcs_bucket:` (the *normalized*
+#: field name, and an easy thing to reach for) was accepted, ignored, and the bucket
+#: derived instead -- so a cluster quietly wrote its output somewhere the operator never
+#: named (#240).
+#:
+#: This list is asserted against what normalize_gcp actually reads, so the two cannot
+#: drift; see tests/test_registry.py.
+GCP_ENTRY_KEYS = frozenset(
+    {
+        "dedicated_identity",
+        "image",
+        "ansible_vars",
+        "backend_prefix",
+        "blueprint_vars",
+        "bucket",
+        "cesm_mods",
+        "cluster_name",
+        "config_batch",
+        "config_machines",
+        "controller",
+        "default_partition",
+        "dev",
+        "extra_files",
+        "gcluster_backend_prefix",
+        "image_family",
+        "lustre_name",
+        "network",
+        "nodes",
+        "partitions",
+        "patches",
+        "project",
+        "region",
+        "shape",
+        "slurm_label",
+        "subnetwork",
+        "tasks_per_node",
+        "tfvars",
+        "zone",
+    }
+)
+
+#: Same, for AWS.
+AWS_ENTRY_KEYS = frozenset(
+    {
+        "backend_key",
+        "bucket",
+        "cesm_mods",
+        "cluster_name",
+        "compute",
+        "config_batch",
+        "dev",
+        "extra_files",
+        "key_name",
+        "nodes",
+        "profile",
+        "project_name",
+        "region",
+        "scripts_checksums_secret_name",
+        "ssm_bucket",
+        "tasks_per_node",
+        "tfvars",
+        "zone",
+    }
+)
+
+
+# --- CESM mods (apply-cesm-mods defaults) ----------------------------------- #
+#
+# Declared once at the top of clusters.yaml for the whole org, optionally overridden
+# per cluster. Reaches the cluster through Ansible (cesm-common writes
+# /etc/profile.d/cesm-mods.sh); see docs/cesm-mods.md.
+
+#: Keys a ``cesm_mods`` block may set.
+CESM_MODS_KEYS = frozenset({"gh_org", "repo", "secret", "ref", "aliases"})
+
+#: Keys one ``cesm_mods.aliases`` entry may set.
+CESM_MODS_ALIAS_KEYS = frozenset({"url", "secret"})
+
+_CESM_MODS_ALIAS_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+
+#: Characters a cesm_mods value may not carry. Whitespace and commas separate
+#: CESM_MODS_ALIASES entries; quotes, ``$``, backticks and backslashes would break
+#: out of the ``export X="..."`` line Ansible writes into /etc/profile.d.
+_CESM_MODS_FORBIDDEN = re.compile(r"""[\s,"'`$\\]""")
+
+
+def _mods_error(where: str, msg: str) -> ClimorcError:
+    return ClimorcError(f"cesm_mods ({where}): {msg}")
+
+
+def _check_mods_keys(where: str, block: dict, allowed: frozenset[str]) -> None:
+    unknown = sorted(set(block) - allowed)
+    if not unknown:
+        return
+    hints = []
+    for key in unknown:
+        near = difflib.get_close_matches(key, sorted(allowed), n=1, cutoff=0.6)
+        hints.append(f"'{key}'" + (f" (did you mean '{near[0]}'?)" if near else ""))
+    known = ", ".join(sorted(allowed))
+    raise _mods_error(where, f"sets {', '.join(hints)}, which climorc does not read. Known keys: {known}.")
+
+
+def _check_mods_value(where: str, key: str, value) -> str:
+    if not isinstance(value, str) or not value:
+        raise _mods_error(where, f"'{key}' must be a non-empty string, got {value!r}")
+    bad = _CESM_MODS_FORBIDDEN.search(value)
+    if bad:
+        raise _mods_error(
+            where,
+            f"'{key}' value {value!r} contains {bad.group()!r}; cesm_mods values may not contain "
+            "whitespace, commas, quotes, '$', '`' or '\\' (they are written into a shell profile).",
+        )
+    return value
+
+
+def _validate_cesm_mods(where: str, block) -> dict:
+    """Check one ``cesm_mods`` block and return it in canonical form.
+
+    Canonical: only the keys that are set, ``aliases`` as ``{name: {url[, secret]}}``.
+    """
+    if not isinstance(block, dict):
+        raise _mods_error(where, f"must be a mapping, got {type(block).__name__}")
+    _check_mods_keys(where, block, CESM_MODS_KEYS)
+    out: dict = {}
+    for key in ("gh_org", "repo", "secret", "ref"):
+        if block.get(key) is not None:
+            out[key] = _check_mods_value(where, key, block[key])
+    if "secret" in out and "#" in out["secret"]:
+        raise _mods_error(where, f"'secret' {out['secret']!r} may not contain '#'")
+    aliases = block.get("aliases")
+    if aliases is None:
+        return out
+    if not isinstance(aliases, dict):
+        kind = type(aliases).__name__
+        raise _mods_error(where, f"'aliases' must be a mapping of name -> {{url, secret}}, got {kind}")
+    out["aliases"] = {}
+    for name, spec in aliases.items():
+        name = str(name)
+        if not _CESM_MODS_ALIAS_NAME.match(name):
+            raise _mods_error(where, f"alias name {name!r} must match {_CESM_MODS_ALIAS_NAME.pattern}")
+        here = f"{where}, alias '{name}'"
+        if not isinstance(spec, dict):
+            raise _mods_error(here, f"must be a mapping with 'url' (and optionally 'secret'), got {spec!r}")
+        _check_mods_keys(here, spec, CESM_MODS_ALIAS_KEYS)
+        if spec.get("url") is None:
+            raise _mods_error(here, "'url' is required")
+        alias = {"url": _check_mods_value(here, "url", spec["url"])}
+        if "#" in alias["url"]:
+            raise _mods_error(here, f"'url' {alias['url']!r} may not contain '#' (it separates the secret)")
+        if spec.get("secret") is not None:
+            alias["secret"] = _check_mods_value(here, "secret", spec["secret"])
+            if "#" in alias["secret"]:
+                raise _mods_error(here, f"'secret' {alias['secret']!r} may not contain '#'")
+        out["aliases"][name] = alias
+    return out
+
+
+def resolve_cesm_mods(alias: str, default, override) -> dict | None:
+    """The cesm_mods a cluster gets: its own block merged over the top-level one.
+
+    Scalar keys replace; ``aliases`` merge by name, the cluster's entry winning.
+    ``None`` means clusters.yaml declares no cesm_mods for this cluster at all --
+    the caller then falls back to the deprecated ``CLIMORC_CESM_MODS_*`` settings.
+    An explicit empty block (``cesm_mods: {}``) *is* a declaration: no mods repo.
+    """
+    if default is None and override is None:
+        return None
+    base = _validate_cesm_mods("top level", default) if default is not None else {}
+    mine = _validate_cesm_mods(f"cluster '{alias}'", override) if override is not None else {}
+    merged = {**base, **{k: v for k, v in mine.items() if k != "aliases"}}
+    if "aliases" in base or "aliases" in mine:
+        merged["aliases"] = {**base.get("aliases", {}), **mine.get("aliases", {})}
+    return merged
+
+
+def cesm_mods_aliases_str(aliases: dict) -> str:
+    """Serialize resolved aliases into apply-cesm-mods' ``name=url[#secret]`` list."""
+    return " ".join(f"{n}={a['url']}" + (f"#{a['secret']}" if a.get("secret") else "") for n, a in aliases.items())
+
+
+def _with_cesm_mods(cfg: dict, alias: str, default, override) -> dict:
+    """Attach the resolved cesm_mods to a normalized config (omitted when undeclared)."""
+    mods = resolve_cesm_mods(alias, default, override)
+    cfg.pop("cesm_mods", None)
+    if mods is not None:
+        cfg["cesm_mods"] = mods
+    return cfg
+
+
+def _reject_unknown_keys(alias: str, entry: dict, allowed: frozenset[str], cloud: str) -> None:
+    """Fail on a key climorc does not read, suggesting the one that was meant.
+
+    Only derivable entries are checked: an entry that opts out of derivation
+    (``deployment_dir``/``ansible_inventory``) is the operator's own, and passing it
+    through untouched is the documented contract.
+    """
+    unknown = sorted(set(entry) - allowed)
+    if not unknown:
+        return
+    hints = []
+    for key in unknown:
+        near = difflib.get_close_matches(key, sorted(allowed), n=1, cutoff=0.6)
+        hints.append(f"'{key}'" + (f" (did you mean '{near[0]}'?)" if near else ""))
+    raise ClimorcError(
+        f"{cloud} cluster '{alias}' sets {', '.join(hints)}, which climorc does not read. "
+        f"Known keys: {', '.join(sorted(allowed))}."
+    )
+
+
+def is_derivable(entry: dict) -> bool:
+    """Whether climorc should expand an entry rather than take it as written.
+
+    Two things disqualify an entry: naming a ``deployment_dir``/``ansible_inventory``
+    (the operator maintains those directories), or omitting ``zone`` — the seed every
+    derivation starts from. Anything else is passed through untouched, so a registry
+    written against the older schema keeps working exactly as it did.
+    """
+    return "zone" in entry and not any(k in entry for k in EXPLICIT_KEYS)
+
+
+def _dev(entry: dict, alias: str) -> bool:
+    """Whether an entry is a dev cluster.
+
+    Taken from ``dev: true`` when given, else from the alias suffix — the convention
+    :func:`climorc.common.lifecycle.is_prod` already gates prod teardown on.
+    """
+    return bool(entry.get("dev", alias.endswith("-dev")))
+
+
+def _resolve_partitions(alias: str, entry: dict) -> tuple[str, list[str], str, dict]:
+    """The partitions a cluster has, from either ``partitions:`` or ``shape:``.
+
+    ``partitions:`` is the direct form -- name the compute you want and climorc derives
+    the rest from the capability table::
+
+        usc1: {zone: us-central1-b, partitions: {h4d: {default: true}, c2d: {}}}
+
+    ``shape:`` stays as a shorthand for the two curated combinations, so no existing
+    registry has to be rewritten. It is *sugar over the same list*, not a separate code
+    path: both end up as a partition list plus the template that can wire it.
+
+    The template is still chosen from the shape, because the module wiring for an RDMA
+    vNIC is not something a list can express yet -- a partition set that no template
+    covers is rejected by name rather than silently rendered wrong (#224).
+    """
+    declared = entry.get("partitions")
+    if declared is None:
+        shape = entry.get("shape", "multi")
+        if shape not in GCP_SHAPES:
+            raise ClimorcError(f"unknown shape '{shape}' for cluster '{alias}' (have: {', '.join(GCP_SHAPES)})")
+        blueprint, parts = GCP_SHAPES[shape]
+        return shape, list(parts), blueprint, {}
+
+    if entry.get("shape"):
+        raise ClimorcError(f"cluster '{alias}' sets both 'partitions' and 'shape'; keep one")
+    # dict form ({h4d: {...}}) or plain list ([h4d, c2d]); the dict carries per-partition
+    # options, the list is the same thing with no options.
+    if isinstance(declared, dict):
+        names, opts = list(declared), {k: (v or {}) for k, v in declared.items()}
+    else:
+        names, opts = list(declared), {}
+    if not names:
+        raise ClimorcError(f"cluster '{alias}' declares an empty 'partitions'")
+    for name in names:
+        machines.gcp_family(name)  # rejects an unknown family by name, with the list
+
+    # Find the shape whose partition set matches, so the right template is used. An
+    # unmatched set is an error rather than a guess: picking a template that lacks a
+    # partition's module wiring would render a cluster missing that compute entirely.
+    want = set(names)
+    for shape, (blueprint, parts) in GCP_SHAPES.items():
+        if set(parts) == want:
+            return shape, list(parts), blueprint, opts
+    have = "; ".join(f"{s}={'+'.join(p)}" for s, (_, p) in GCP_SHAPES.items())
+    raise ClimorcError(
+        f"cluster '{alias}' declares partitions {'+'.join(sorted(want))}, which no blueprint "
+        f"template covers (have: {have}). Adding one is a template change, not config."
+    )
+
+
+def normalize_gcp(
+    alias: str,
+    entry: dict,
+    *,
+    prefix: str,
+    project: str,
+    image_family: str = DEFAULT_GCP_IMAGE_FAMILY,
+    cesm_mods: dict | None = None,
+) -> dict:
+    """Expand a GCP registry entry into the full config the CLI consumes.
+
+    ``image_family`` is the cloud-wide family (``gcp.image_family``); a cluster's own
+    ``image_family`` wins over it. ``cesm_mods`` is the registry's top-level block,
+    which the entry's own ``cesm_mods`` is merged over.
+    """
+    if not is_derivable(entry):
+        return _with_cesm_mods({"alias": alias, "cloud": "gcp", **entry}, alias, cesm_mods, entry.get("cesm_mods"))
+    _reject_unknown_keys(alias, entry, GCP_ENTRY_KEYS, "GCP")
+    if entry.get("dedicated_identity") is not None and not isinstance(entry["dedicated_identity"], bool):
+        raise ClimorcError("dedicated_identity must be a YAML boolean")
+    if (entry.get("tfvars") or {}).get("isolated_readiness") and not entry.get("dedicated_identity"):
+        raise ClimorcError("isolated_readiness requires dedicated_identity: true")
+    if entry.get("ansible_vars") is not None and not isinstance(entry["ansible_vars"], dict):
+        raise ClimorcError("ansible_vars must be a mapping")
+
+    zone = entry["zone"]
+    region = entry.get("region") or zone.rsplit("-", 1)[0]
+    code = region_code(region)
+    zone_letter = zone[-1]
+    dev = _dev(entry, alias)
+    suffix = "-dev" if dev else ""
+    ident = f"{code}{zone_letter}{suffix}"
+    cluster_name = entry.get("cluster_name") or f"cesm-{ident}"
+    shape, partitions, blueprint, part_opts = _resolve_partitions(alias, entry)
+    default_partition = entry.get("default_partition") or next(
+        (p for p in partitions if part_opts.get(p, {}).get("default")), partitions[0]
+    )
+    tier = "dev" if dev else "prod"
+    max_nodes = {p: DEFAULT_MAX_NODES[tier].get(p, DEFAULT_MAX_NODES[tier]["h4d"]) for p in partitions}
+    max_nodes.update({p: o["max_nodes"] for p, o in part_opts.items() if o.get("max_nodes")})
+    max_nodes.update(entry.get("nodes") or {})
+
+    partition_conf = {}
+    for name, options in part_opts.items():
+        conf = options.get("partition_conf", {})
+        if not isinstance(conf, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in conf.items()):
+            raise ClimorcError(f"partition '{name}' partition_conf must be a string-to-string mapping")
+        if conf:
+            partition_conf[name] = dict(conf)
+
+    cfg = {
+        "alias": alias,
+        "cloud": "gcp",
+        "ident": ident,
+        "zone": zone,
+        "region": region,
+        "region_code": code,
+        "dev": dev,
+        "environment": tier,
+        "cluster_name": cluster_name,
+        "project": entry.get("project") or project,
+        "gcs_bucket": entry.get("bucket") or f"{prefix}-model-data-{code}{suffix}",
+        "tasks_per_node": entry.get("tasks_per_node") or TASKS_PER_NODE[default_partition],
+        "default_partition": default_partition,
+        "shape": shape,
+        "blueprint": blueprint,
+        "partitions": list(partitions),
+        "partition_conf": partition_conf,
+        "max_nodes": max_nodes,
+        "controller_machine_type": entry.get("controller") or DEFAULT_CONTROLLER_MACHINE_TYPE,
+        # The custom image family every controller and compute node boots from (#238).
+        "image_family": entry.get("image_family") or image_family or DEFAULT_GCP_IMAGE_FAMILY,
+        # The VPC may predate the naming convention on an existing cluster, so it can
+        # be named rather than derived; the subnet does follow the deployment name.
+        "network_name": entry.get("network") or f"cesm-vpc-{code}{suffix}",
+        "subnetwork_name": entry.get("subnetwork") or f"{cluster_name}-controller-subnet",
+        "lustre_name": entry.get("lustre_name") or f"cesm-lustre{suffix}",
+        # Slurm labels the toolkit sets on instances: the cluster name, alphanumeric.
+        "slurm_label": entry.get("slurm_label") or f"cesm{code}{zone_letter}{'d' if dev else ''}",
+        "backend_prefix": entry.get("backend_prefix") or f"gcp/cesm-hpc/{ident}",
+        "gcluster_backend_prefix": entry.get("gcluster_backend_prefix") or f"gcp/cesm-hpc-gcluster/{ident}",
+        "config_batch": entry.get("config_batch") or f"config_batch_{code}.xml",
+        "config_machines": entry.get("config_machines") or "config_machines_h4d.xml",
+        "tfvars": entry.get("tfvars") or {},
+        # Escape hatch to the cluster layer, mirroring `tfvars` for the base-infra
+        # layer. Anything in the shape template's `vars:` block can be overridden for
+        # one cluster -- lustre_size_gib, the machine types, rdma_net_range -- without
+        # editing a template that every cluster of that shape shares. Applied last, so
+        # it also wins over the derived values above when an operator means it to.
+        "dedicated_identity": entry.get("dedicated_identity"),
+        "image": entry.get("image"),
+        "ansible_vars": entry.get("ansible_vars"),
+        "blueprint_vars": entry.get("blueprint_vars") or {},
+        # Vendored slurm-gcp patches this cluster opts into, by filename in
+        # gcp/terraform/cesm-hpc/patches/. Opt-in per cluster so a fix can ride dev
+        # before prod. See "Vendored slurm-gcp Patches" in AGENTS.md.
+        "patches": list(entry.get("patches") or []),
+        # Extra Terraform files to place in the rendered root, by filename in
+        # <cloud>/terraform/cesm-hpc/extras/ -- `moved.tf` being the one that matters:
+        # omitting a live `moved` block makes Terraform plan destroy+create instead of
+        # a rename. Named per cluster because state migrations are per cluster.
+        "extra_files": list(entry.get("extra_files") or []),
+    }
+    # apply-cesm-mods defaults for this cluster (see resolve_cesm_mods).
+    return _with_cesm_mods(cfg, alias, cesm_mods, entry.get("cesm_mods"))
+
+
+def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mods: dict | None = None) -> dict:
+    """Expand an AWS registry entry into the full config the CLI consumes."""
+    if not is_derivable(entry):
+        return _with_cesm_mods({"alias": alias, "cloud": "aws", **entry}, alias, cesm_mods, entry.get("cesm_mods"))
+    _reject_unknown_keys(alias, entry, AWS_ENTRY_KEYS, "AWS")
+
+    zone = entry["zone"]
+    region = entry.get("region") or zone[:-1]
+    code = region_code(region)
+    zone_letter = zone[-1]
+    dev = _dev(entry, alias)
+    ident = f"{code}{zone_letter}{'-dev' if dev else ''}"
+    cluster_name = entry.get("cluster_name") or f"cesm-{code}{zone_letter}{'-dev' if dev else '-prod'}"
+    compute_type = entry.get("compute") or DEFAULT_AWS_COMPUTE_INSTANCE_TYPE
+
+    cfg = {
+        "alias": alias,
+        "cloud": "aws",
+        "ident": ident,
+        "region": region,
+        "region_code": code,
+        "compute_az": zone,
+        "dev": dev,
+        "environment": "dev" if dev else "prod",
+        "cluster_name": cluster_name,
+        "profile": entry.get("profile") or profile,
+        "s3_bucket": entry.get("bucket") or f"{prefix}-model-data-{code}{'-dev' if dev else ''}",
+        # SSM file transfers stage through a bucket the head node can write. It
+        # defaults to the cluster's own, but a dev cluster may share prod's.
+        "ssm_bucket": entry.get("ssm_bucket")
+        or entry.get("bucket")
+        or f"{prefix}-model-data-{code}{'-dev' if dev else ''}",
+        "compute_instance_type": compute_type,
+        "tasks_per_node": entry.get("tasks_per_node") or AWS_TASKS_PER_NODE.get(compute_type, 192),
+        "compute_max_count": entry.get("nodes") or DEFAULT_AWS_MAX_NODES["dev" if dev else "prod"],
+        # Conventions, so a new cluster does not have to restate them. AGENTS.md
+        # documents the secret name as {deployment_name}-scripts-checksums; the key
+        # pair and project name follow the same shape. All three stay overridable
+        # because a cluster that predates a convention keeps its old name.
+        "project_name": entry.get("project_name") or ("cesm-hpc-dev" if dev else "cesm-hpc"),
+        "scripts_checksums_secret_name": entry.get("scripts_checksums_secret_name")
+        or f"{cluster_name}-scripts-checksums",
+        "key_name": entry.get("key_name") or f"{prefix}-cesm-parallelcluster",
+        # ParallelCluster state lives under the suffix-free key for prod; changing the
+        # derivation would orphan existing clusters' state.
+        "backend_key": entry.get("backend_key") or f"aws/cesm-hpc/{ident}/terraform.tfstate",
+        "config_batch": entry.get("config_batch") or "config_batch.xml",
+        "tfvars": entry.get("tfvars") or {},
+        # See the GCP normalizer: extra Terraform files from
+        # aws/terraform/cesm-hpc/extras/, `moved.tf` above all.
+        "extra_files": list(entry.get("extra_files") or []),
+    }
+    # apply-cesm-mods defaults for this cluster (see resolve_cesm_mods).
+    return _with_cesm_mods(cfg, alias, cesm_mods, entry.get("cesm_mods"))
+
+
+def normalize(cloud: str, alias: str, entry: dict, **kwargs) -> dict:
+    """Expand a registry entry for either cloud."""
+    return normalize_gcp(alias, entry, **kwargs) if cloud == "gcp" else normalize_aws(alias, entry, **kwargs)

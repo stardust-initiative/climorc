@@ -1,0 +1,7 @@
+aws_region              = "eu-north-1"
+aws_profile             = "your-aws-profile"
+cluster                 = "cesm-eun1b-prod"
+cluster_node_role       = "ParallelClusterS3Access"
+epilog_write_policy_arn = "arn:aws:iam::<account>:policy/cost-monitoring-epilog-write"
+budget_amount_usd       = 5000
+# subscriber_emails     = ["you@example.com"]

@@ -1,0 +1,121 @@
+version: 2
+
+# Update policy — what counts as "important" enough to open a PR:
+#
+#   * SECURITY updates  — always. CVE fixes bypass the `ignore` rules below
+#                         (they are raised even for an ignored patch release),
+#                         provided Dependabot security updates are enabled in
+#                         Settings -> Code security. These are the PRs we never
+#                         want to miss.
+#   * MAJOR version bumps — a breaking / consciously-adopted change (e.g. a
+#                         Terraform provider 5.x -> 7.x, an Action v4 -> v7).
+#                         Worth a human decision, so we let a PR through.
+#
+# Everything else (routine minor/patch drift) is ignored on purpose:
+#   * Terraform `~> X.0` constraints already float to the newest X.y at
+#     `terraform init -upgrade`, so a minor/patch *constraint* bump is redundant.
+#   * Actions are pinned to a major tag (@vN), which already floats within N.
+# Bumping those constraints just to chase minor/patch adds noise without adding
+# safety. The few remaining PRs are grouped per ecosystem into one PR each.
+updates:
+  # Python (uv / pip) — the climorc package + dev tooling.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+    groups:
+      python-majors:
+        applies-to: version-updates
+        patterns:
+          - "*"
+
+  # GitHub Actions used by the CI workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "github-actions"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+    groups:
+      actions-majors:
+        applies-to: version-updates
+        patterns:
+          - "*"
+
+  # Terraform providers/modules — CESM HPC infra + bucket-sync + cost-monitoring.
+  # Glob (**) so nested roots (modules/*, deployments/*) where required_providers
+  # actually live are scanned, not just the top of each tree.
+  - package-ecosystem: "terraform"
+    directories:
+      - "/gcp/terraform/**"
+      - "/bucket-sync"
+      - "/aws/cost-monitoring/**"
+      - "/gcp/cost-monitoring/**"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "terraform"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+    groups:
+      terraform-majors:
+        applies-to: version-updates
+        patterns:
+          - "*"
+
+  # AWS CESM HPC — split out from the terraform config above because the aws
+  # provider major is pinned by an upstream dependency, not by us. The
+  # `aws-tf/parallelcluster/aws` module (v1.1.0, the latest release) requires
+  # `hashicorp/aws ~> 5` in its submodules, so bumping our root constraint to
+  # 6.x makes `terraform init` unresolvable ("no available releases match the
+  # given constraints >= 5.0.0, ~> 5.0, ~> 6.60"). Upstream `main` has already
+  # relaxed this to `>= 5, < 7`, but that is unreleased — v1.1.0 predates it.
+  # See #210; drop the aws pin below once a pcluster release ships the fix.
+  #
+  # The pin is expressed as a `versions` range rather than `update-types:
+  # version-update:semver-major`, which is what sat here before and did not
+  # hold: #206 was raised five days after that rule landed. Dependabot rewrites
+  # a Terraform *constraint* here (`~> 5.0` -> `~> 6.60`), not a resolved
+  # version, and the resulting update is not classified as a semver major for
+  # the ignore to match. A version range needs no such classification.
+  # (Minor/patch ignored as everywhere else; other providers still get majors.)
+  - package-ecosystem: "terraform"
+    directories:
+      - "/aws/terraform/**"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "terraform"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "hashicorp/aws"
+        versions:
+          - ">= 6"
+    groups:
+      terraform-majors-aws:
+        applies-to: version-updates
+        patterns:
+          - "*"

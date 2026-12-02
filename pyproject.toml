@@ -1,0 +1,167 @@
+[project]
+name = "climorc"
+version = "0.1.0"
+description = "CLI tool for managing CESM workloads on cloud HPC infrastructure (AWS ParallelCluster & GCP Cluster Toolkit)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["cesm", "hpc", "aws", "parallelcluster", "gcp", "cluster-toolkit", "slurm", "climate"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Topic :: System :: Clustering",
+]
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.0.0",
+    "aws-parallelcluster>=3.14.1",
+    "pydantic-settings>=2.14.2",
+    "pyyaml>=6.0",
+    # ansible-playbook is how `cluster configure` applies the config layer, so it is a
+    # runtime dependency, not a development one — an installed climorc that cannot
+    # configure a cluster is not an installed climorc.
+    "ansible-core>=2.18,<2.22",
+]
+
+[project.urls]
+Homepage = "https://github.com/stardust-initiative/climorc"
+Repository = "https://github.com/stardust-initiative/climorc"
+Issues = "https://github.com/stardust-initiative/climorc/issues"
+
+[project.scripts]
+climorc = "climorc.app:run"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["climorc"]
+
+# The CLI shells out to Terraform roots, Ansible playbooks, Packer bakeries and the
+# shared node scripts, so a wheel without them is a CLI that cannot deploy anything.
+# They land under climorc/_assets/, which `climorc.utils.paths.tool_root()` prefers
+# when present; pyproject.toml goes with them because `doctor` reads the tool-version
+# floors from it.
+[tool.hatch.build.targets.wheel.force-include]
+# Named directory by directory rather than whole clouds: `aws/` and `gcp/` also hold
+# multi-gigabyte .terraform provider caches and per-deployment state, none of which is
+# an asset — and deployment roots are rendered now, so they are not shipped at all.
+"aws/terraform/cesm-hpc/deployment-main.tf" = "climorc/_assets/aws/terraform/cesm-hpc/deployment-main.tf"
+"aws/terraform/cesm-hpc/modules" = "climorc/_assets/aws/terraform/cesm-hpc/modules"
+"aws/terraform/cesm-hpc/templates" = "climorc/_assets/aws/terraform/cesm-hpc/templates"
+"aws/terraform/cesm-hpc/configs" = "climorc/_assets/aws/terraform/cesm-hpc/configs"
+"aws/terraform/cesm-hpc/scripts" = "climorc/_assets/aws/terraform/cesm-hpc/scripts"
+# `extra_files:` in a registry entry names a file in here, and a named-but-missing one
+# is a hard error (see workspace._render_extra_files) — so shipping the directory is
+# what lets an installed climorc render the clusters that use it.
+"aws/terraform/cesm-hpc/extras" = "climorc/_assets/aws/terraform/cesm-hpc/extras"
+"aws/terraform/cesm-hpc/dev_persistent_storage.sh" = "climorc/_assets/aws/terraform/cesm-hpc/dev_persistent_storage.sh"
+"aws/ansible/ansible.cfg" = "climorc/_assets/aws/ansible/ansible.cfg"
+"aws/ansible/playbooks" = "climorc/_assets/aws/ansible/playbooks"
+"aws/ansible/roles" = "climorc/_assets/aws/ansible/roles"
+# The cloud's own CIME templates. config_machines.xml is the one CIME file that
+# genuinely differs per cloud, so it lives here rather than in the shared role --
+# and an installed climorc renders nothing without it.
+"aws/ansible/templates" = "climorc/_assets/aws/ansible/templates"
+"aws/bakery" = "climorc/_assets/aws/bakery"
+"gcp/terraform/cesm-hpc/deployment-main.tf" = "climorc/_assets/gcp/terraform/cesm-hpc/deployment-main.tf"
+"gcp/terraform/cesm-hpc/modules" = "climorc/_assets/gcp/terraform/cesm-hpc/modules"
+"gcp/terraform/cesm-hpc/configs" = "climorc/_assets/gcp/terraform/cesm-hpc/configs"
+"gcp/terraform/cesm-hpc/blueprints" = "climorc/_assets/gcp/terraform/cesm-hpc/blueprints"
+"gcp/terraform/cesm-hpc/deploy.sh" = "climorc/_assets/gcp/terraform/cesm-hpc/deploy.sh"
+# Same rule as the AWS extras above; `patches:` resolves into the patches directory and
+# a missing patch is deliberately loud rather than a silent stock deployment.
+"gcp/terraform/cesm-hpc/extras" = "climorc/_assets/gcp/terraform/cesm-hpc/extras"
+"gcp/terraform/cesm-hpc/patches" = "climorc/_assets/gcp/terraform/cesm-hpc/patches"
+"gcp/ansible/ansible.cfg" = "climorc/_assets/gcp/ansible/ansible.cfg"
+"gcp/ansible/playbooks" = "climorc/_assets/gcp/ansible/playbooks"
+"gcp/ansible/roles" = "climorc/_assets/gcp/ansible/roles"
+# The cloud's own CIME templates. config_machines.xml is the one CIME file that
+# genuinely differs per cloud, so it lives here rather than in the shared role --
+# and an installed climorc renders nothing without it.
+"gcp/ansible/templates" = "climorc/_assets/gcp/ansible/templates"
+"gcp/bakery" = "climorc/_assets/gcp/bakery"
+"shared/scripts" = "climorc/_assets/shared/scripts"
+"shared/bakery" = "climorc/_assets/shared/bakery"
+"shared/observability" = "climorc/_assets/shared/observability"
+"shared/cost-monitoring" = "climorc/_assets/shared/cost-monitoring"
+"shared/ansible/ansible.cfg" = "climorc/_assets/shared/ansible/ansible.cfg"
+"shared/ansible/roles" = "climorc/_assets/shared/ansible/roles"
+"shared/ansible/group_vars" = "climorc/_assets/shared/ansible/group_vars"
+"bucket-sync/main.tf" = "climorc/_assets/bucket-sync/main.tf"
+"bucket-sync/variables.tf" = "climorc/_assets/bucket-sync/variables.tf"
+"bucket-sync/outputs.tf" = "climorc/_assets/bucket-sync/outputs.tf"
+"bucket-sync/providers.tf" = "climorc/_assets/bucket-sync/providers.tf"
+"bucket-sync/backend.tf" = "climorc/_assets/bucket-sync/backend.tf"
+# `doctor` reads the external-tool version floors from here.
+"pyproject.toml" = "climorc/_assets/pyproject.toml"
+
+[tool.uv]
+package = true
+
+# Single source of truth for external-tool version floors — read by `climorc
+# doctor` (via tomllib) AND by gcp/terraform/cesm-hpc/deploy.sh (the gcluster
+# floor). terraform/packer are the gcluster *runtime* floors; node is required by
+# aws-parallelcluster (CDK/CloudFormation synth). Python / aws-parallelcluster /
+# ansible-core floors live in requires-python / dependencies / the dev group.
+[tool.climorc.min_tool_versions]
+terraform = "1.12.2"
+packer = "1.15.3"
+gcluster = "1.94.0"
+node = "18.0.0"
+
+# The version a tool is *tested against* upstream, where that differs from our
+# floor. gcluster accepts Terraform ">= 1.12.2" but prints "We recommend using
+# version X for compatibility with all features" for anything else — alarming
+# during a deploy, and not something the floor alone explains. `climorc doctor`
+# reports the difference as a note so it is expected rather than a surprise. A
+# newer Terraform is fine: a full cluster bring-up has run on 1.15.8.
+[tool.climorc.tested_tool_versions]
+terraform = "1.12.2"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-mock>=3.12",
+    "ruff>=0.8",
+    "pre-commit>=4.0",
+    "ansible-lint>=24.0",
+    "molecule>=24.0",
+    "molecule-plugins[docker]>=23.5",
+    "google-auth>=2.30",
+    "requests>=2.33.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["tests/bats", "tests/bats_helpers"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["B904"]
+
+[tool.ruff.lint.flake8-bugbear]
+# typer.Argument/Option in a default is Typer's declarative parameter API, not a
+# shared mutable default — the object is consumed at decoration time. Ruff already
+# exempts them for scalar annotations; this extends that to list-valued ones
+# (variadic arguments, e.g. `climorc {aws,gcp} cesm ssh <command>...`).
+extend-immutable-calls = ["typer.Argument", "typer.Option"]
+
+[tool.ruff.lint.per-file-ignores]
+# doctor.py holds a reviewable table of per-OS install commands — some are
+# unavoidably long shell/URL strings (apt-repo lines, signed download URLs).
+# The module's logic lines are within the limit; this exempts only the table.
+"climorc/doctor.py" = ["E501"]

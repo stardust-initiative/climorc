@@ -1,0 +1,38 @@
+---
+# Dynamic inventory for the AWS eu-north-1b dev cluster head node.
+#
+# Filename must end in `aws_ec2.yml` (or `.yaml`) for the
+# amazon.aws.aws_ec2 plugin to auto-detect when ansible-playbook is
+# invoked with `-i inventories/eun1-dev/`.
+#
+# No instance IDs are committed — the plugin queries EC2 at runtime and
+# matches by tag, so cluster recreates do not require inventory edits.
+
+plugin: amazon.aws.aws_ec2
+
+# Account/org-specific values come from the environment (mirrors group_vars):
+# CLIMORC_AWS_DEFAULT_PROFILE (empty = default credential chain) and CLIMORC_PREFIX
+# (drives the {prefix}-cesm-data SSM transfer bucket).
+aws_profile: "{{ lookup('env', 'CLIMORC_AWS_DEFAULT_PROFILE') | default('', true) }}"
+regions:
+  - eu-north-1
+
+filters:
+  tag:parallelcluster:cluster-name: cesm-eun1b-dev
+  tag:parallelcluster:node-type: HeadNode
+  instance-state-name: running
+
+hostnames:
+  - instance-id
+
+compose:
+  ansible_aws_ssm_instance_id: instance_id
+  ansible_connection: "'community.aws.aws_ssm'"
+  ansible_aws_ssm_region: "'eu-north-1'"
+  ansible_python_interpreter: "'/usr/bin/python3'"
+  # NOTE: the SSM transfer bucket + profile are set in group_vars/all.yml, not
+  # here — inventory `compose` does not evaluate lookup('env', …) (it silently
+  # drops the var under strict:false, leaving the connection with no bucket).
+
+groups:
+  head_node: tags['parallelcluster:node-type'] == 'HeadNode'

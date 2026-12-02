@@ -1,0 +1,121 @@
+"""Tests for climorc.utils.run — admin subprocess runner + env injection."""
+
+import pytest
+
+from climorc.exceptions import ClimorcError
+
+
+class TestClimorcEnv:
+    """climorc_env composes the process env for admin subprocesses."""
+
+    def test_injects_prefix(self):
+        from climorc.config import settings
+        from climorc.utils.run import climorc_env
+
+        assert climorc_env()["CLIMORC_PREFIX"] == settings.aws.prefix
+
+    def test_bridges_the_prefix_to_terraform(self):
+        """Terraform reads TF_VAR_* only, so the prefix must cross over — otherwise
+        every terraform.tfvars has to restate the org name."""
+        from climorc.config import settings
+        from climorc.utils.run import climorc_env
+
+        env = climorc_env()
+        assert env["TF_VAR_prefix"] == settings.aws.prefix
+        assert env["TF_VAR_prefix"] == env["CLIMORC_PREFIX"]
+
+    def test_mods_are_not_exported_globally(self, mocker):
+        """The mods defaults are per cluster now (clusters.yaml `cesm_mods`), so the
+        generic admin env must not carry them: `cluster configure` adds the cluster's
+        own via cesm_mods_env(cfg). A global export is how one cluster's override
+        would leak into another's profile.d."""
+        import climorc.config
+        from climorc.utils.run import climorc_env
+
+        mocker.patch.object(climorc.config.settings.cesm, "mods_gh_org", "git@github.com:acme")
+        env = climorc_env()
+        assert "CLIMORC_CESM_MODS_GH_ORG" not in env
+
+    def test_inherits_os_environ(self, monkeypatch):
+        monkeypatch.setenv("SOME_UNRELATED_VAR", "keepme")
+        from climorc.utils.run import climorc_env
+
+        assert climorc_env()["SOME_UNRELATED_VAR"] == "keepme"
+
+    def test_extra_vars_merged(self):
+        from climorc.utils.run import climorc_env
+
+        env = climorc_env({"PROJECT_ID": "p", "FORCE": "true"})
+        assert env["PROJECT_ID"] == "p"
+        assert env["FORCE"] == "true"
+
+    def test_none_extras_dropped(self):
+        from climorc.utils.run import climorc_env
+
+        assert "MAYBE" not in climorc_env({"MAYBE": None})
+
+    def test_profile_injected_when_set(self, monkeypatch):
+        from climorc.config import settings
+        from climorc.utils import run as run_mod
+
+        monkeypatch.setattr(settings.aws, "default_profile", "acme-profile")
+        assert run_mod.climorc_env()["CLIMORC_AWS_DEFAULT_PROFILE"] == "acme-profile"
+
+    def test_profile_not_forced_when_empty(self, monkeypatch):
+        from climorc.config import settings
+        from climorc.utils import run as run_mod
+
+        monkeypatch.setattr(settings.aws, "default_profile", "")
+        monkeypatch.delenv("CLIMORC_AWS_DEFAULT_PROFILE", raising=False)
+        assert "CLIMORC_AWS_DEFAULT_PROFILE" not in run_mod.climorc_env()
+
+    def test_gcp_project_injected_when_set(self, monkeypatch):
+        # Bridges settings.gcp.project → CLIMORC_GCP_PROJECT so the Ansible GCP
+        # dynamic inventory (gcp_compute.yml `projects` + IAP ProxyCommand) resolves.
+        from climorc.config import settings
+        from climorc.utils import run as run_mod
+
+        monkeypatch.setattr(settings.gcp, "project", "acme-project")
+        assert run_mod.climorc_env()["CLIMORC_GCP_PROJECT"] == "acme-project"
+
+    def test_gcp_project_not_forced_when_empty(self, monkeypatch):
+        from climorc.config import settings
+        from climorc.utils import run as run_mod
+
+        monkeypatch.setattr(settings.gcp, "project", "")
+        monkeypatch.delenv("CLIMORC_GCP_PROJECT", raising=False)
+        assert "CLIMORC_GCP_PROJECT" not in run_mod.climorc_env()
+
+
+class TestRun:
+    """run streams a command and enforces exit status."""
+
+    def test_success_returns_completed(self):
+        from climorc.utils.run import run
+
+        assert run(["true"]).returncode == 0
+
+    def test_failure_raises(self):
+        from climorc.utils.run import run
+
+        with pytest.raises(ClimorcError, match="exit 1"):
+            run(["false"])
+
+    def test_check_false_does_not_raise(self):
+        from climorc.utils.run import run
+
+        assert run(["false"], check=False).returncode != 0
+
+    def test_cwd_is_used(self, tmp_path):
+        from climorc.utils.run import run
+
+        (tmp_path / "hello.txt").write_text("hi")
+        # `test -f hello.txt` succeeds only if cwd is tmp_path; raises otherwise.
+        run(["test", "-f", "hello.txt"], cwd=tmp_path)
+
+    def test_env_reaches_subprocess(self, tmp_path):
+        from climorc.utils.run import climorc_env, run
+
+        env = climorc_env({"MYVAR": "xyz"})
+        run(["sh", "-c", "echo $MYVAR > out.txt"], cwd=tmp_path, env=env)
+        assert (tmp_path / "out.txt").read_text().strip() == "xyz"
