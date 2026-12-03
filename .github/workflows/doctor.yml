@@ -49,7 +49,7 @@ jobs:
             label: linux-x86_64
             expect_os: linux
             expect_arch: x86_64
-          - os: macos-14 # Apple Silicon
+          - os: macos-latest # Apple Silicon (macos-14 images are retired)
             label: macos-arm64
             expect_os: macos
             expect_arch: arm64
