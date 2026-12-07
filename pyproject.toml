@@ -115,7 +115,6 @@ packages = ["climorc"]
 "aws/cost-monitoring/deployments/eun1b-prod/main.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/main.tf"
 "aws/cost-monitoring/deployments/eun1b-prod/providers.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/providers.tf"
 "aws/cost-monitoring/deployments/eun1b-prod/variables.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/variables.tf"
-"aws/terraform/bootstrap-account-access.tf" = "climorc/_assets/aws/terraform/bootstrap-account-access.tf"
 "gcp/cost-monitoring/deployments/euw4b-prod/backend.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/backend.tf"
 "gcp/cost-monitoring/deployments/euw4b-prod/main.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/main.tf"
 "gcp/cost-monitoring/deployments/euw4b-prod/providers.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/providers.tf"

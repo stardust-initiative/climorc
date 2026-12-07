@@ -45,12 +45,13 @@ rather than relying on an exhaustive map here.
 cluster's Terraform root, blueprint and Ansible inventory from its `clusters.yaml`
 entry into `$CLIMORC_WORKSPACE` (default `~/.cache/climorc/workspace`) whenever a
 lifecycle command needs one, so a config repo is a single YAML file.
-The roots that are not clusters (bucket-sync, cost, workstations, AWS account) are
-rendered the same way by `climorc/roots.py` into `<workspace>/roots/`, with inputs from
-`terraform/<root>/` in the config root, and applied with `climorc tf`. A root with no
-remote backend keeps its state in `$CLIMORC_STATE_DIR` (`~/.local/state/climorc`),
-never in the workspace. A new root that ships with climorc needs its `.tf` files in
-pyproject's `force-include`; `test_packaged_assets.py` fails otherwise.
+The roots that are not clusters (bucket-sync, cost, workstations) are rendered the
+same way by `climorc/roots.py` into `<workspace>/roots/`, with inputs from
+`terraform/<root>/` in the config root, and applied with `climorc tf`. A root must
+have a remote backend (the workspace is a cache), and its `.tf` files must be in
+pyproject's `force-include`; tests fail otherwise. The AWS account bootstrap
+(`aws/terraform/bootstrap-account-access.tf`) is deliberately not one of them: it
+grants account-wide admin and is run once by hand (docs/aws-account-bootstrap.md).
 `tests/test_render_matches_repo.py` renders the example registry
 `tests/data/clusters-minimal.yaml` and pins the output against the deployment
 directories checked in under `terraform/cesm-hpc/deployments/` and

@@ -10,11 +10,11 @@ import typer
 from rich.table import Table
 
 from climorc.common.lifecycle import terraform_init_cmd
-from climorc.roots import find_inputs, get_root, inputs_dir, render_root, roots, state_file
+from climorc.roots import find_inputs, get_root, inputs_dir, render_root, roots
 from climorc.utils.console import console
 from climorc.utils.run import run
 
-app = typer.Typer(help="Terraform roots that are not clusters: bucket-sync, cost export, account setup")
+app = typer.Typer(help="Terraform roots that are not clusters: bucket-sync, cost export, workstations")
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
 
@@ -33,9 +33,7 @@ def list_roots() -> None:
             inputs = str(where)
         else:
             inputs = f"[yellow]{where} (older location)[/yellow]"
-        backend = root.backend()
-        state = f"{backend} bucket" if backend else f"[yellow]local: {state_file(root)}[/yellow]"
-        table.add_row(root.name, root.summary, inputs, state)
+        table.add_row(root.name, root.summary, inputs, f"{root.backend()} bucket")
     console.print(table)
 
 

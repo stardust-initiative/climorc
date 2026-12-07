@@ -231,12 +231,12 @@ needs them. Both state layers are remote, so the workspace is disposable.
 | Cluster Terraform roots, blueprints, Ansible inventories | `~/.cache/climorc/workspace/<cloud>/` | `CLIMORC_WORKSPACE` |
 | Non-cluster roots (`climorc tf`) | `~/.cache/climorc/workspace/roots/` | `CLIMORC_WORKSPACE` |
 | Terraform providers, downloaded once for every root | `~/.cache/climorc/workspace/.terraform-plugins/` | `TF_PLUGIN_CACHE_DIR` |
-| Local state of a root with no remote backend (`aws-account`) | `~/.local/state/climorc/terraform/<root>/` | `CLIMORC_STATE_DIR` (`XDG_STATE_HOME` is honoured) |
 | SSH host entries (`ws ssh`, `ws code`, `--controller`) | `~/.ssh/climorc_config`, included from `~/.ssh/config` | — |
 | A registry from `clusters discover --save` | the config root, else `~/.config/climorc` | `CLIMORC_HOME`, `CLIMORC_CONFIG_DIR` |
 
-Everything under the workspace can be deleted at any time. The state directory and
-`~/.ssh/climorc_config` cannot.
+Everything under the workspace can be deleted at any time; every root it holds keeps
+its state in the `{prefix}-tfstate` bucket. `~/.ssh/climorc_config` is regenerated
+host by host, the next time you connect to each one.
 
 **Escape hatches, in increasing order of commitment.** The registry is meant to make
 the common case short, not to become the only way to express a cluster:
@@ -394,7 +394,7 @@ in `.env` and everything above follows it.
 
 ### Roots that are not clusters
 
-`bucket-sync`, the cost roots, `gcp-workstations` and `aws-account` go through
+`bucket-sync`, the cost roots and `gcp-workstations` go through
 `climorc tf {plan,apply} <root>`, which passes the same backend settings. Their inputs
 live in `terraform/<root>/` in your config root ([config-repo.md](config-repo.md#terraform-you-apply-by-hand)).
 

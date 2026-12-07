@@ -10,8 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `climorc tf list|render|init|plan|apply|destroy <root>` for the Terraform roots that
-  are not clusters (`bucket-sync`, the `*-cost-*` roots, `gcp-workstations`,
-  `aws-account`). Each is rendered into the workspace like a cluster root, with inputs
+  are not clusters (`bucket-sync`, the `*-cost-*` roots, `gcp-workstations`). Each is rendered into the workspace like a cluster root, with inputs
   read from `terraform/<root>/` in the config root, so applying one no longer writes
   `terraform.tfvars` or `.terraform/` into climorc's own tree (or `site-packages`).
   These roots now ship in the wheel.
@@ -27,9 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrote yourself are never touched.
 - `~/.ssh/climorc_config` keeps one block per host. GCP used to rewrite it with only
   the latest host, so connecting to one workstation dropped the entry for another.
-- `aws-account` (`aws/terraform`) has no remote backend; its state is kept in
-  `~/.local/state/climorc/terraform/aws-account/` (`CLIMORC_STATE_DIR`). A local state
-  file in an older location is copied there once, never moved or overwritten.
+
+- [docs/aws-account-bootstrap.md](docs/aws-account-bootstrap.md) documents the one-time
+  AWS account setup (`aws/terraform/bootstrap-account-access.tf`): what it grants, how
+  to scope the CI role, and how to keep its local state.
+
+### Fixed
+
+- The `github_actions_sub` example for the AWS account bootstrap was `my-org:/my-repo:*`,
+  which no GitHub token matches (the subject is `repo:<org>/<repo>:<context>`).
 
 ### Deprecated
 

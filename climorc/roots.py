@@ -17,20 +17,16 @@ Now each one is rendered on demand into ``<workspace>/roots/<path>``:
 * Values climorc already knows are written to ``climorc.auto.tfvars`` (bucket-sync's
   registry path, for one).
 
-A root with a remote backend (all but one) has nothing authoritative in the workspace,
-so deleting it costs a re-render, as for clusters. A root with **no** backend keeps its
-state on local disk; that state must outlive the cache, so it is pointed at
-``$XDG_STATE_HOME/climorc/terraform/<name>/`` instead (see :func:`state_dir`).
+Every root here has a remote backend, so nothing authoritative lives in the workspace
+and deleting it costs a re-render, as for clusters. A root without one would keep its
+state in the disposable workspace, so :func:`render_root` refuses it.
 
 Backward compatibility: inputs are still found where they used to be -- beside the
 ``.tf`` files in a config repo that vendored them, or in climorc's own tree -- with a
-warning naming the new location. A local state file left in one of those places is
-copied (never moved, never overwritten) to the state directory on first render.
+warning naming the new location.
 """
 
-import os
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,7 +34,7 @@ from climorc.config import bucket_sync_file
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
 from climorc.utils.paths import located_root, tool_root
-from climorc.workspace import hcl, tfvars_body, workspace_root
+from climorc.workspace import tfvars_body, workspace_root
 
 #: The directory in a config root that holds each root's inputs, one subdirectory per root.
 INPUTS_DIR = "terraform"
@@ -47,7 +43,7 @@ INPUTS_DIR = "terraform"
 _INPUT_PATTERNS = ("terraform.tfvars", "terraform.tfvars.json", "*.auto.tfvars", "*.auto.tfvars.json", "backend.hcl")
 
 #: Written by climorc into the rendered root; never an operator's.
-_GENERATED = ("climorc.auto.tfvars", "backend.tf")
+_GENERATED = ("climorc.auto.tfvars",)
 
 _SOURCE_RE = re.compile(r'^\s*source\s*=\s*"(\.{1,2}/[^"]+)"', re.MULTILINE)
 _BACKEND_RE = re.compile(r'^\s*backend\s+"(\w+)"', re.MULTILINE)
@@ -85,7 +81,6 @@ class Root:
 _FIXED = (
     Root("bucket-sync", "bucket-sync", "cross-cloud Storage Transfer jobs (from bucket-sync.yaml)"),
     Root("gcp-workstations", "gcp/terraform/workstations", "GCP analysis-workstation scaffolding"),
-    Root("aws-account", "aws/terraform", "one-time AWS account bootstrap (local state)"),
 )
 
 
@@ -111,24 +106,6 @@ def get_root(name: str) -> Root:
     if name not in known:
         raise ClimorcError(f"no Terraform root named '{name}'. Known: {', '.join(known)}")
     return known[name]
-
-
-def state_dir() -> Path:
-    """Where roots without a remote backend keep their state.
-
-    ``$CLIMORC_STATE_DIR``, else ``$XDG_STATE_HOME/climorc`` (``~/.local/state/climorc``).
-    XDG defines this directory for exactly this: data that must persist across runs but
-    is not worth putting in a config repo. It is deliberately *not* the cache.
-    """
-    override = os.environ.get("CLIMORC_STATE_DIR")
-    if override:
-        return Path(override).expanduser().resolve()
-    base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
-    return Path(base).expanduser().resolve() / "climorc"
-
-
-def state_file(root: Root) -> Path:
-    return state_dir() / "terraform" / root.name / "terraform.tfstate"
 
 
 def inputs_dir(root: Root) -> Path | None:
@@ -197,32 +174,15 @@ def _link_sources(root: Root, dest: Path, roots_dir: Path) -> None:
                 mirrored.symlink_to(target)
 
 
-def _adopt_legacy_state(root: Root, target: Path) -> None:
-    """Copy a local state file from where older layouts kept it, once."""
-    candidates = [d / "terraform.tfstate" for d in ([inputs_dir(root)] if inputs_dir(root) else [])]
-    candidates += [d / "terraform.tfstate" for d in _legacy_dirs(root)]
-    found = [p for p in dict.fromkeys(candidates) if p.is_file() and p.stat().st_size > 0]
-    if not found:
-        return
-    if target.exists():
-        if any(p.read_bytes() != target.read_bytes() for p in found):
-            console.print(
-                f"[yellow]'{root.name}' has state at {target} and a different one at "
-                f"{', '.join(map(str, found))}. Using {target}; reconcile them by hand.[/yellow]"
-            )
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(found[0], target)
-    console.print(
-        f"[yellow]Copied '{root.name}' state from {found[0]} to {target} (the original is untouched).[/yellow]"
-    )
-
-
 def render_root(name: str) -> Path:
     """Write a hand-applied root into the workspace and return its directory."""
     root = get_root(name)
     if not root.source.is_dir():
         raise ClimorcError(f"climorc ships no '{root.path}' (looked in {root.source})")
+    if root.backend() is None:
+        # Its state would land in the workspace, which is a cache: deleting it would
+        # orphan every resource the root created.
+        raise ClimorcError(f"'{root.name}' declares no remote backend; climorc tf will not keep its state in a cache")
 
     roots_dir = workspace_root() / "roots"
     dest = roots_dir / root.path
@@ -254,15 +214,4 @@ def render_root(name: str) -> Path:
             "# Written by climorc from your configuration. Edits are overwritten.\n" + tfvars_body(auto)
         )
 
-    if root.backend() is None:
-        target = state_file(root)
-        _adopt_legacy_state(root, target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        (dest / "backend.tf").write_text(
-            "# Written by climorc: this root has no remote backend, so its state is kept\n"
-            "# outside the (disposable) workspace. Edits are overwritten.\n"
-            'terraform {\n  backend "local" {\n'
-            f"    path = {hcl(str(target))}\n"
-            "  }\n}\n"
-        )
     return dest

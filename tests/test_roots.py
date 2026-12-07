@@ -23,7 +23,9 @@ def config_root(tmp_path, monkeypatch):
 
 def test_every_shipped_root_is_known():
     known = roots.roots()
-    assert {"bucket-sync", "gcp-workstations", "aws-account"} <= set(known)
+    assert {"bucket-sync", "gcp-workstations"} <= set(known)
+    # The AWS account bootstrap is a documented one-off, not something to apply in one command.
+    assert not any(r.path == "aws/terraform" for r in known.values())
     # Cost deployments are discovered from the tree, one per directory.
     for cloud in ("aws", "gcp"):
         for dep in (tool_root() / cloud / "cost-monitoring" / "deployments").iterdir():
@@ -134,42 +136,17 @@ def test_the_new_location_wins_over_an_older_copy(config_root):
     assert (dep / "terraform.tfvars").read_text() == 'project_id = "new"\n'
 
 
-# --- roots without a remote backend keep state outside the cache --------------------
+# --- every root keeps its state remotely ----------------------------------------
 
 
-def test_local_state_lives_in_the_state_dir_not_the_workspace(config_root, monkeypatch, tmp_path):
-    monkeypatch.setenv("CLIMORC_STATE_DIR", str(tmp_path / "state"))
-    assert roots.get_root("aws-account").backend() is None
-
-    dep = roots.render_root("aws-account")
-
-    backend = (dep / "backend.tf").read_text()
-    expected = tmp_path / "state" / "terraform" / "aws-account" / "terraform.tfstate"
-    assert 'backend "local"' in backend and f'path = "{expected}"' in backend
-    assert expected.parent.is_dir()
-    # A local backend takes no bucket; passing one would make `terraform init` fail.
-    assert not any(a.startswith("-backend-config") for a in terraform_init_cmd(dep))
+def test_a_root_without_a_remote_backend_is_refused(config_root, monkeypatch):
+    """Its state would land in the workspace, which is a cache."""
+    monkeypatch.setattr(roots.Root, "backend", lambda self: None)
+    with pytest.raises(Exception, match="no remote backend"):
+        roots.render_root("bucket-sync")
 
 
-def test_legacy_local_state_is_copied_once_and_never_overwritten(config_root, monkeypatch, tmp_path):
-    monkeypatch.setenv("CLIMORC_STATE_DIR", str(tmp_path / "state"))
-    old = config_root / "aws" / "terraform"
-    old.mkdir(parents=True)
-    (old / "terraform.tfstate").write_text('{"serial": 1}')
-    target = tmp_path / "state" / "terraform" / "aws-account" / "terraform.tfstate"
-
-    roots.render_root("aws-account")
-    assert target.read_text() == '{"serial": 1}'
-    assert (old / "terraform.tfstate").read_text() == '{"serial": 1}'  # copied, not moved
-
-    target.write_text('{"serial": 2}')  # Terraform moved on
-    with patch("climorc.roots.console") as console:
-        roots.render_root("aws-account")
-    assert target.read_text() == '{"serial": 2}'
-    assert "reconcile" in " ".join(str(c.args[0]) for c in console.print.call_args_list)
-
-
-def test_remote_backend_roots_write_no_local_backend(config_root):
+def test_roots_use_climorcs_backend_and_the_derived_bucket(config_root):
     dep = roots.render_root("bucket-sync")
     assert (dep / "backend.tf").is_symlink()  # climorc's own, the gcs one
     assert any(a.startswith("-backend-config=bucket=") for a in terraform_init_cmd(dep))

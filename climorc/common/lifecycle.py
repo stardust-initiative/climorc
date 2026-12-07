@@ -52,10 +52,6 @@ def terraform_init_cmd(dep: Path) -> list[str]:
     """
     cmd = ["terraform", f"-chdir={dep}", "init", "-input=false", "-upgrade"]
 
-    if backend_type(dep) == "local":
-        # Nothing to point at a bucket: a hand-applied root without a remote backend
-        # keeps local state (climorc.roots), and `-backend-config=bucket=` is rejected.
-        return cmd
     override = dep / "backend.hcl"
     if override.is_file():
         return cmd + [f"-backend-config={override}"]

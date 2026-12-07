@@ -1,9 +1,10 @@
 # Inputs for bootstrap-account-access.tf (run-once account access setup).
 # Copy to terraform.tfvars (gitignored) and edit, or pass with -var at apply.
 
-# GitHub Actions OIDC subject the terraform-runner role trusts. Format is
-# "<org>:/<repo>:*" (or your workflow's actual sub claim).
-github_actions_sub = "my-org:/my-repo:*"
+# GitHub Actions OIDC subject the terraform-runner role trusts: repo:<org>/<repo>:<context>.
+# This role gets AdministratorAccess, so scope it to an environment or a branch rather
+# than the whole repo. See docs/aws-account-bootstrap.md.
+github_actions_sub = "repo:my-org/my-repo:environment:production"
 
 # IAM Identity Center admin user (an invite is sent to this email).
 admin_email     = "you@example.com"

@@ -101,7 +101,6 @@ their inputs are yours:
 | `bucket-sync` | cross-cloud transfer jobs ([bucket-sync/README.md](../bucket-sync/README.md)) |
 | `aws-cost-*`, `gcp-cost-*` | cost export ([native-cost-guide.md](native-cost-guide.md)) |
 | `gcp-workstations` | analysis workstations |
-| `aws-account` | one-time AWS account access |
 
 Put each root's `terraform.tfvars` (and a `backend.hcl`, only if it must diverge from
 `{prefix}-tfstate`) in `terraform/<root>/` in your config root, then:
@@ -119,15 +118,13 @@ uses. Anything after the root's name goes to Terraform (`-target=...`). For plai
 There is nothing to vendor and nothing to keep in step on upgrade: the `.tf` files
 always come from the climorc you have pinned.
 
-`aws-account` has no remote backend. Its state lives in
-`~/.local/state/climorc/terraform/aws-account/` (`$CLIMORC_STATE_DIR` moves it),
-never in the disposable workspace.
+Setting up a brand-new AWS account (a CI role and an admin login) is a separate,
+one-time step you run yourself: [aws-account-bootstrap.md](aws-account-bootstrap.md).
 
 **Coming from vendored copies.** If your repo has the older layout (the `.tf` files
 copied in, with `terraform.tfvars` beside them), climorc still reads those inputs and
 prints where to move them. Move them to `terraform/<root>/`, then delete the copied
-`.tf` files and any drift check that compared them. A local `terraform.tfstate` found
-in an old location is copied (never moved) to the state directory the first time.
+`.tf` files and any drift check that compared them.
 
 ### Your own CESM templates
 

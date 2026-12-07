@@ -1,4 +1,5 @@
-# main.tf
+# One-time access setup for a new AWS account. Applied by hand, not by climorc:
+# see docs/aws-account-bootstrap.md.
 
 provider "aws" {
   region = "us-east-1"
@@ -11,7 +12,7 @@ variable "admin_email" {
 }
 
 variable "github_actions_sub" {
-  description = "GitHub Actions OIDC subject the terraform-runner role trusts, e.g. \"my-org/my-repo:*\". Set at apply to your GitHub org/repo."
+  description = "GitHub Actions OIDC subject the terraform-runner role trusts, e.g. \"repo:my-org/my-repo:environment:production\". See docs/aws-account-bootstrap.md."
   type        = string
   default     = ""
 }

@@ -103,7 +103,9 @@ gsutil mb -p acme-cesm -l europe-west4 gs://acme-tfstate   # Terraform state buc
 gsutil versioning set on gs://acme-tfstate
 ```
 
-**AWS** ([aws/README.md](aws/README.md) → Prerequisites):
+**AWS** ([aws/README.md](aws/README.md) → Prerequisites). A brand-new account with no
+SSO or CI role yet: set those up first with
+[docs/aws-account-bootstrap.md](docs/aws-account-bootstrap.md).
 
 ```bash
 aws configure --profile acme                   # keys + region eu-north-1
