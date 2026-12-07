@@ -212,9 +212,8 @@ Terraform / `gcluster` + Ansible.
 > variables, so each root's tracked `backend.tf` holds only the state key/prefix
 > and the bucket is passed at init time. `climorc … cluster deploy` derives it
 > from `CLIMORC_PREFIX` (`acme-tfstate`) and passes
-> `-backend-config=bucket=…` automatically. Roots you apply by hand
-> (`bucket-sync/`, `*/cost-monitoring/*`) take it as a flag:
-> `terraform -chdir=bucket-sync init -backend-config=bucket=acme-tfstate`. See
+> `-backend-config=bucket=…` automatically, and so does `climorc tf` for the
+> roots that are not clusters (`bucket-sync`, the cost roots). See
 > [docs/CONFIGURATION.md](docs/CONFIGURATION.md#terraform-backends).
 
 ### 6a. GCP prod (`cesm-euw4b`)
@@ -283,19 +282,21 @@ Status any time from your laptop: `climorc {aws,gcp} cesm status`.
 ## 7. Configure bucket-sync
 
 bucket-sync creates Google Storage Transfer jobs that pull each cluster's
-`output/runs/` into the central GCS EU bucket (`acme-model-data-euw4`). It's a
-plain `terraform apply` in `bucket-sync/` (no CLI verb); `climorc bucket-sync`
-only triggers/monitors the jobs it creates. Run it **after** the clusters exist,
+`output/runs/` into the central GCS EU bucket (`acme-model-data-euw4`). It's
+created by `climorc tf apply bucket-sync`; `climorc bucket-sync` only
+triggers/monitors the jobs it creates. Run it **after** the clusters exist,
 since it reads their source buckets. Full doc: [bucket-sync/README.md](bucket-sync/README.md).
 
 ```bash
 # bucket-sync.yaml (repo root) is already copied from step 4 — confirm project + jobs.
-cd bucket-sync
-cp terraform.tfvars.example terraform.tfvars
-# edit: prefix=acme, project_id=acme-cesm, aws_profile=acme
-terraform init -backend-config=backend.hcl
-terraform plan
-terraform apply                       # needs BOTH clouds' creds (GCP ADC + AWS profile)
+mkdir -p terraform/bucket-sync        # in your config root
+cat > terraform/bucket-sync/terraform.tfvars <<'TFVARS'
+prefix      = "acme"
+project_id  = "acme-cesm"
+aws_profile = "acme"
+TFVARS
+climorc tf plan bucket-sync
+climorc tf apply bucket-sync          # needs BOTH clouds' creds (GCP ADC + AWS profile)
 ```
 
 This provisions one transfer job per entry in `bucket-sync.yaml` (the shipped set

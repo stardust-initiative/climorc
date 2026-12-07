@@ -92,30 +92,42 @@ order is in [CONFIGURATION.md](CONFIGURATION.md#where-the-config-root-is).
 ### Terraform you apply by hand
 
 Most of climorc's Terraform is rendered from `clusters.yaml` into a workspace when a
-command needs it, so it does not belong in your repo. A few roots are applied
-directly with `terraform`, and their inputs are yours:
+command needs it, so it does not belong in your repo. A few roots are not clusters
+and are applied on their own with `climorc tf`. Their `.tf` files ship with climorc;
+their inputs are yours:
 
-| Root in climorc | What it creates |
+| Root (`climorc tf list`) | What it creates |
 |---|---|
-| `bucket-sync/` | cross-cloud transfer jobs ([bucket-sync/README.md](../bucket-sync/README.md)) |
-| `aws/cost-monitoring/`, `gcp/cost-monitoring/` | cost export ([native-cost-guide.md](native-cost-guide.md)) |
-| `gcp/terraform/workstations/` | analysis workstations |
-| `aws/terraform/bootstrap-account-access.tf` | one-time AWS account access |
+| `bucket-sync` | cross-cloud transfer jobs ([bucket-sync/README.md](../bucket-sync/README.md)) |
+| `aws-cost-*`, `gcp-cost-*` | cost export ([native-cost-guide.md](native-cost-guide.md)) |
+| `gcp-workstations` | analysis workstations |
+| `aws-account` | one-time AWS account access |
 
-To manage one from your repo, copy its `.tf` files from a climorc checkout **at
-your pinned tag**. Keep them at the same path, and add your own
-`terraform.tfvars` and `backend.hcl` beside them. Treat the copied `.tf` as
-vendored: take changes by copying again on upgrade, never by editing them in
-place. A `diff -ru` against a checkout at the pinned tag, run in CI, catches
-drift:
+Put each root's `terraform.tfvars` (and a `backend.hcl`, only if it must diverge from
+`{prefix}-tfstate`) in `terraform/<root>/` in your config root, then:
 
 ```bash
-git clone -q --depth 1 --branch "$TAG" https://github.com/stardust-initiative/climorc.git /tmp/climorc
-for d in bucket-sync gcp/cost-monitoring; do
-  diff -ru --exclude=.terraform --exclude=terraform.tfvars --exclude=backend.hcl \
-       --exclude=.terraform.lock.hcl "/tmp/climorc/$d" "$d"
-done
+climorc tf plan bucket-sync
+climorc tf apply bucket-sync      # Terraform shows the plan and asks first
 ```
+
+climorc renders the root into the workspace, links your inputs and its own `.tf`
+files in, and runs `terraform init` with the same backend settings a cluster deploy
+uses. Anything after the root's name goes to Terraform (`-target=...`). For plain
+`terraform`, `climorc tf render <root>` prints the directory.
+
+There is nothing to vendor and nothing to keep in step on upgrade: the `.tf` files
+always come from the climorc you have pinned.
+
+`aws-account` has no remote backend. Its state lives in
+`~/.local/state/climorc/terraform/aws-account/` (`$CLIMORC_STATE_DIR` moves it),
+never in the disposable workspace.
+
+**Coming from vendored copies.** If your repo has the older layout (the `.tf` files
+copied in, with `terraform.tfvars` beside them), climorc still reads those inputs and
+prints where to move them. Move them to `terraform/<root>/`, then delete the copied
+`.tf` files and any drift check that compared them. A local `terraform.tfstate` found
+in an old location is copied (never moved) to the state directory the first time.
 
 ### Your own CESM templates
 

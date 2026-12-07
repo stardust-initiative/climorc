@@ -18,6 +18,7 @@ from climorc.exceptions import ClimorcError
 from climorc.registry import cesm_mods_aliases_str
 from climorc.utils.console import console
 from climorc.utils.paths import tool_root
+from climorc.workspace import plugin_cache_dir
 
 
 def climorc_env(extra: dict[str, str | None] | None = None) -> dict[str, str]:
@@ -43,6 +44,13 @@ def climorc_env(extra: dict[str, str | None] | None = None) -> dict[str, str]:
     # does not sit at a fixed depth below them (an in-repo one does), so the location is
     # handed over explicitly; roots that do not declare the variable ignore it.
     env["TF_VAR_repo_shared_scripts_dir"] = str(tool_root() / "shared" / "scripts")
+    # One provider download per machine instead of one per root. Every rendered root
+    # (and every gcluster group under it) otherwise pulls its own copy of the same
+    # providers into its .terraform/ -- hundreds of MB each, most of a workspace's
+    # size. It sits inside the workspace so $CLIMORC_WORKSPACE moves it too and
+    # deleting the workspace still resets everything. An operator's own setting wins.
+    if not env.get("TF_PLUGIN_CACHE_DIR"):
+        env["TF_PLUGIN_CACHE_DIR"] = str(plugin_cache_dir())
     if settings.aws.default_profile:
         env["CLIMORC_AWS_DEFAULT_PROFILE"] = settings.aws.default_profile
     # GCP project for the Ansible dynamic inventory (gcp_compute.yml `projects`)

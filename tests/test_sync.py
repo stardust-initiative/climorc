@@ -82,9 +82,9 @@ def test_run_failure_names_the_missing_job(mock_auth, mock_trigger, mock_live):
     assert "red herring" in result.output
     # The jobs that do exist are listed, so the real name is discoverable.
     assert "transferJobs/myorg-gcp-usc1b-prod" in result.output
-    # And the remedy, not just the diagnosis. The root is named absolutely, so the
-    # command works from wherever the user is standing (the registry may not be there).
-    assert "terraform -chdir=" in result.output and "apply" in result.output
+    # And the remedy, not just the diagnosis: one command that works from wherever the
+    # user is standing (the root is rendered with the registry path filled in).
+    assert "climorc tf apply bucket-sync" in result.output
 
 
 @patch("climorc.sync._live_job_names", return_value=None)

@@ -48,6 +48,16 @@ def workspace_root() -> Path:
     return Path(cache).expanduser().resolve() / "climorc" / "workspace"
 
 
+def plugin_cache_dir() -> Path:
+    """Terraform's shared provider cache (``TF_PLUGIN_CACHE_DIR``), created on demand.
+
+    Terraform refuses a cache directory that does not exist, so this makes it.
+    """
+    path = workspace_root() / ".terraform-plugins"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _link(link: Path, target: Path) -> None:
     """Point ``link`` at ``target``, replacing whatever was there."""
     if link.is_symlink() or link.exists():

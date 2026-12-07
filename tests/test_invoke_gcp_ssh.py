@@ -306,18 +306,35 @@ def test_gcp_ensure_iap_ssh_config_uses_internal_ip(tmp_path, mocker):
     assert "start-iap-tunnel test-vm %p" in content
 
 
-def test_gcp_ensure_iap_ssh_config_overwrites_on_each_call(tmp_path, mocker):
+def test_gcp_ensure_iap_ssh_config_keeps_other_hosts(tmp_path, mocker):
+    """Writing one host used to drop every other; now each alias has its own block."""
     from pathlib import Path
 
     from climorc.gcp.invoke_ssh import CLIMORC_SSH_CONFIG_NAME, gcp_ensure_iap_ssh_config
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-old", "old-vm", "test-project", "europe-west4-b")
-    gcp_ensure_iap_ssh_config("gcp-ws-new", "new-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-a", "a-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-b", "b-vm", "test-project", "europe-west4-b")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
-    assert "Host gcp-ws-new" in content
+    assert "Host gcp-ws-a" in content and "a-vm" in content
+    assert "Host gcp-ws-b" in content and "b-vm" in content
+
+
+def test_gcp_ensure_iap_ssh_config_replaces_same_alias(tmp_path, mocker):
+    from pathlib import Path
+
+    from climorc.gcp.invoke_ssh import CLIMORC_SSH_CONFIG_NAME, gcp_ensure_iap_ssh_config
+
+    mocker.patch.object(Path, "home", return_value=tmp_path)
+    mocker.patch("climorc.utils.is_wsl", return_value=False)
+    gcp_ensure_iap_ssh_config("gcp-ws", "old-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws", "new-vm", "test-project", "europe-west4-b")
+
+    content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
+    assert content.count("Host gcp-ws") == 1
+    assert "new-vm" in content
     assert "old-vm" not in content
 
 

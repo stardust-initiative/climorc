@@ -4,10 +4,9 @@ import subprocess
 
 import typer
 
-from climorc.config import bucket_sync_file, settings
+from climorc.config import settings
 from climorc.gcp.auth import check_gcp_authentication
 from climorc.utils.console import console
-from climorc.utils.paths import tool_root
 
 app = typer.Typer(help="Cross-cloud bucket sync commands")
 
@@ -108,17 +107,12 @@ def _explain_failure(job_name: str, project: str) -> None:
 
 
 def _apply_command() -> str:
-    """The terraform invocation that creates the transfer jobs.
+    """The command that creates the transfer jobs.
 
-    The root ships with climorc while the registry belongs to the user, so the two are
-    only in the same directory in a single-checkout install; the file is passed
-    explicitly for every other case.
+    ``climorc tf`` renders the root into the workspace with the registry path filled in
+    (``climorc.auto.tfvars``), so this is the same wherever climorc and the registry live.
     """
-    root = tool_root() / "bucket-sync"
-    registry_file = bucket_sync_file()
-    if registry_file and registry_file.parent != tool_root():
-        return f"terraform -chdir={root} apply -var bucket_sync_file={registry_file}"
-    return f"terraform -chdir={root} apply"
+    return "climorc tf apply bucket-sync"
 
 
 def _trigger_sync(job_name: str, project: str) -> None:

@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `climorc tf list|render|init|plan|apply|destroy <root>` for the Terraform roots that
+  are not clusters (`bucket-sync`, the `*-cost-*` roots, `gcp-workstations`,
+  `aws-account`). Each is rendered into the workspace like a cluster root, with inputs
+  read from `terraform/<root>/` in the config root, so applying one no longer writes
+  `terraform.tfvars` or `.terraform/` into climorc's own tree (or `site-packages`).
+  These roots now ship in the wheel.
+- Terraform runs share one provider cache (`TF_PLUGIN_CACHE_DIR`, default
+  `<workspace>/.terraform-plugins`) instead of downloading providers into every root.
+  An existing `TF_PLUGIN_CACHE_DIR` wins.
+
+### Changed
+
+- AWS SSH host entries go to `~/.ssh/climorc_config`, as GCP's already did, instead of
+  into `~/.ssh/config`. Entries an older climorc wrote into `~/.ssh/config` are moved
+  there on the next write, so every existing `ssh <alias>` keeps working; entries you
+  wrote yourself are never touched.
+- `~/.ssh/climorc_config` keeps one block per host. GCP used to rewrite it with only
+  the latest host, so connecting to one workstation dropped the entry for another.
+- `aws-account` (`aws/terraform`) has no remote backend; its state is kept in
+  `~/.local/state/climorc/terraform/aws-account/` (`CLIMORC_STATE_DIR`). A local state
+  file in an older location is copied there once, never moved or overwritten.
+
+### Deprecated
+
+- Inputs for those roots beside their `.tf` files (in climorc's tree, or in a config
+  repo that vendored them). They are still read, with a warning naming
+  `terraform/<root>/`.
+
 ## [0.1.1] - 2026-12-03
 
 ### Added

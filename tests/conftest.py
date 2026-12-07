@@ -40,6 +40,9 @@ def hermetic_settings(monkeypatch, tmp_path_factory):
     # Same for the per-user config root: an operator's real ~/.config/climorc is part of
     # the search path, and would answer for every test that expects none.
     monkeypatch.setenv("CLIMORC_CONFIG_DIR", str(tmp_path_factory.mktemp("user-config")))
+    # And for local Terraform state (climorc.roots.state_dir): a render must never copy
+    # test state into, or read it from, the operator's ~/.local/state/climorc.
+    monkeypatch.setenv("CLIMORC_STATE_DIR", str(tmp_path_factory.mktemp("state")))
 
     # Pin the registry to the tracked example, so the suite does not depend on whether
     # a real `clusters.yaml` happens to exist beside it. Discovery is

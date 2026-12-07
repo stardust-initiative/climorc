@@ -101,6 +101,33 @@ packages = ["climorc"]
 "bucket-sync/outputs.tf" = "climorc/_assets/bucket-sync/outputs.tf"
 "bucket-sync/providers.tf" = "climorc/_assets/bucket-sync/providers.tf"
 "bucket-sync/backend.tf" = "climorc/_assets/bucket-sync/backend.tf"
+# Hand-applied roots `climorc tf` renders (climorc/roots.py). Their .tf files are listed
+# one by one, like bucket-sync above: the directories are where an operator who applied
+# them in place left a terraform.tfvars, a backend.hcl and a .terraform/, none of which
+# may ship. Module directories hold only .tf, so they ship whole.
+"aws/cost-monitoring/modules" = "climorc/_assets/aws/cost-monitoring/modules"
+"gcp/cost-monitoring/modules" = "climorc/_assets/gcp/cost-monitoring/modules"
+"aws/cost-monitoring/deployments/account/backend.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/backend.tf"
+"aws/cost-monitoring/deployments/account/main.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/main.tf"
+"aws/cost-monitoring/deployments/account/providers.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/providers.tf"
+"aws/cost-monitoring/deployments/account/variables.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/variables.tf"
+"aws/cost-monitoring/deployments/eun1b-prod/backend.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/backend.tf"
+"aws/cost-monitoring/deployments/eun1b-prod/main.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/main.tf"
+"aws/cost-monitoring/deployments/eun1b-prod/providers.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/providers.tf"
+"aws/cost-monitoring/deployments/eun1b-prod/variables.tf" = "climorc/_assets/aws/cost-monitoring/deployments/eun1b-prod/variables.tf"
+"aws/terraform/bootstrap-account-access.tf" = "climorc/_assets/aws/terraform/bootstrap-account-access.tf"
+"gcp/cost-monitoring/deployments/euw4b-prod/backend.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/backend.tf"
+"gcp/cost-monitoring/deployments/euw4b-prod/main.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/main.tf"
+"gcp/cost-monitoring/deployments/euw4b-prod/providers.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/providers.tf"
+"gcp/cost-monitoring/deployments/euw4b-prod/variables.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/euw4b-prod/variables.tf"
+"gcp/cost-monitoring/deployments/project/backend.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/backend.tf"
+"gcp/cost-monitoring/deployments/project/main.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/main.tf"
+"gcp/cost-monitoring/deployments/project/providers.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/providers.tf"
+"gcp/cost-monitoring/deployments/project/variables.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/variables.tf"
+"gcp/terraform/workstations/backend.tf" = "climorc/_assets/gcp/terraform/workstations/backend.tf"
+"gcp/terraform/workstations/main.tf" = "climorc/_assets/gcp/terraform/workstations/main.tf"
+"gcp/terraform/workstations/providers.tf" = "climorc/_assets/gcp/terraform/workstations/providers.tf"
+"gcp/terraform/workstations/variables.tf" = "climorc/_assets/gcp/terraform/workstations/variables.tf"
 # `climorc init` writes it into a new config root.
 ".env.example" = "climorc/_assets/.env.example"
 # `doctor` reads the external-tool version floors from here.

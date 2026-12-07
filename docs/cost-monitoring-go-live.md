@@ -15,12 +15,12 @@ accounts — substitute your values.
 
 ```bash
 # GCP: BigQuery per-job dataset/tables/view
-terraform -chdir=gcp/cost-monitoring/deployments/project apply
+climorc tf apply gcp-cost-project
 bq load --source_format=CSV --skip_leading_rows=1 --replace \
   <project>:cost_monitoring.instance_prices shared/cost-monitoring/instance_prices.csv
 
 # AWS: self-contained S3 + Athena/Glue per-job store
-terraform -chdir=aws/cost-monitoring/deployments/account apply
+climorc tf apply aws-cost-account
 aws s3 cp shared/cost-monitoring/instance_prices.csv s3://<bucket>/instance_prices/
 #   run the shipped v_job_costs named query once (Athena console or start-query-execution)
 ```
@@ -33,9 +33,9 @@ tag, group Billing Reports by the GCP `cluster` label.
 
 ```bash
 # GCP: budget + grant the controller SA BigQuery write
-terraform -chdir=gcp/cost-monitoring/deployments/<cluster> apply
+climorc tf apply gcp-cost-<cluster>    # one per gcp/cost-monitoring/deployments/<cluster>
 # AWS: budget + attach the epilog-write policy to the cluster node role
-terraform -chdir=aws/cost-monitoring/deployments/<cluster> apply
+climorc tf apply aws-cost-<cluster>    # one per aws/cost-monitoring/deployments/<cluster>
 ```
 
 Then install the **Slurm adapter** emitter on the controller:

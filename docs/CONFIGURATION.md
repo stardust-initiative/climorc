@@ -224,6 +224,20 @@ resulting Terraform root and inventory into the workspace for inspection.
 written to `$CLIMORC_WORKSPACE` (default `~/.cache/climorc/workspace`) when a command
 needs them. Both state layers are remote, so the workspace is disposable.
 
+#### Files climorc writes
+
+| What | Where | Override |
+| --- | --- | --- |
+| Cluster Terraform roots, blueprints, Ansible inventories | `~/.cache/climorc/workspace/<cloud>/` | `CLIMORC_WORKSPACE` |
+| Non-cluster roots (`climorc tf`) | `~/.cache/climorc/workspace/roots/` | `CLIMORC_WORKSPACE` |
+| Terraform providers, downloaded once for every root | `~/.cache/climorc/workspace/.terraform-plugins/` | `TF_PLUGIN_CACHE_DIR` |
+| Local state of a root with no remote backend (`aws-account`) | `~/.local/state/climorc/terraform/<root>/` | `CLIMORC_STATE_DIR` (`XDG_STATE_HOME` is honoured) |
+| SSH host entries (`ws ssh`, `ws code`, `--controller`) | `~/.ssh/climorc_config`, included from `~/.ssh/config` | — |
+| A registry from `clusters discover --save` | the config root, else `~/.config/climorc` | `CLIMORC_HOME`, `CLIMORC_CONFIG_DIR` |
+
+Everything under the workspace can be deleted at any time. The state directory and
+`~/.ssh/climorc_config` cannot.
+
 **Escape hatches, in increasing order of commitment.** The registry is meant to make
 the common case short, not to become the only way to express a cluster:
 
@@ -378,14 +392,11 @@ come from one setting.
 If your state bucket does not follow the convention, set `CLIMORC_TF_STATE_BUCKET`
 in `.env` and everything above follows it.
 
-### Roots you init by hand
+### Roots that are not clusters
 
-`bucket-sync/`, `*/cost-monitoring/deployments/*`, and `gcp/terraform/workstations`
-are applied directly rather than through the CLI, so pass the bucket yourself:
-
-```bash
-terraform -chdir=bucket-sync init -backend-config=bucket=<your-tfstate-bucket>
-```
+`bucket-sync`, the cost roots, `gcp-workstations` and `aws-account` go through
+`climorc tf {plan,apply} <root>`, which passes the same backend settings. Their inputs
+live in `terraform/<root>/` in your config root ([config-repo.md](config-repo.md#terraform-you-apply-by-hand)).
 
 ### Overriding a single root
 

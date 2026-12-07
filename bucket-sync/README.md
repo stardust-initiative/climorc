@@ -87,25 +87,19 @@ Because it spans both clouds, `terraform apply` needs **both** sets of credentia
 - GCP: `gcloud auth application-default login` (your sync `project`)
 - AWS: the CLI profile named by `aws_profile`, region `eu-north-1`
 
-State is stored in GCS: `backend.tf` holds the state prefix, and the bucket is
-passed at init time (this root is applied by hand, not through the CLI):
-
-```bash
-terraform -chdir=bucket-sync init -backend-config=bucket=<your-tfstate-bucket>
-```
+State is stored in GCS: `backend.tf` holds the state prefix, and `climorc tf`
+passes the bucket (`{prefix}-tfstate`) at init, as cluster deploys do.
 
 ## Deploy
 
-Set the inputs in a gitignored `terraform.tfvars` (copy the shipped example) —
-`prefix`, `project_id`, and `aws_profile`. `project_id` should match the
-`project` in your `bucket-sync.yaml`, and `prefix` the one your buckets use.
+Set the inputs in `terraform/bucket-sync/terraform.tfvars` in your config root (the
+shipped `terraform.tfvars.example` lists them): `prefix`, `project_id`, and
+`aws_profile`. `project_id` should match the `project` in your `bucket-sync.yaml`, and
+`prefix` the one your buckets use. climorc fills in the path to `bucket-sync.yaml`.
 
 ```bash
-cd bucket-sync
-cp terraform.tfvars.example terraform.tfvars   # then edit: prefix, project_id, aws_profile
-terraform init -backend-config=backend.hcl
-terraform plan
-terraform apply
+climorc tf plan bucket-sync
+climorc tf apply bucket-sync
 ```
 
 ## Triggering & monitoring (climorc CLI)

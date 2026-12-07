@@ -119,3 +119,24 @@ class TestRun:
         env = climorc_env({"MYVAR": "xyz"})
         run(["sh", "-c", "echo $MYVAR > out.txt"], cwd=tmp_path, env=env)
         assert (tmp_path / "out.txt").read_text().strip() == "xyz"
+
+
+def test_climorc_env_sets_a_shared_terraform_plugin_cache(monkeypatch, tmp_path):
+    """Every root shares one provider cache inside the workspace, created on demand."""
+    from climorc.utils.run import climorc_env
+
+    monkeypatch.delenv("TF_PLUGIN_CACHE_DIR", raising=False)
+    monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path / "ws"))
+
+    cache = climorc_env()["TF_PLUGIN_CACHE_DIR"]
+
+    assert cache == str((tmp_path / "ws" / ".terraform-plugins").resolve())
+    assert (tmp_path / "ws" / ".terraform-plugins").is_dir()
+
+
+def test_climorc_env_keeps_the_operators_plugin_cache(monkeypatch, tmp_path):
+    from climorc.utils.run import climorc_env
+
+    monkeypatch.setenv("TF_PLUGIN_CACHE_DIR", str(tmp_path / "mine"))
+
+    assert climorc_env()["TF_PLUGIN_CACHE_DIR"] == str(tmp_path / "mine")

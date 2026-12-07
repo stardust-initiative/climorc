@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from climorc import registry, workspace
+from climorc import registry, roots, workspace
 from climorc.utils.paths import tool_root
 
 REPO = tool_root()
@@ -123,3 +123,26 @@ def test_each_cloud_cime_template_dir_ships_in_the_wheel():
         src = f"{cloud}/ansible/templates"
         assert src in included, f"{src} missing from force-include -- it will not ship"
         assert (root / src / "cime" / "config_machines.xml.j2").is_file()
+
+
+@pytest.mark.parametrize("name", sorted(roots.roots()))
+def test_every_hand_applied_root_renders_from_the_packaged_assets(wheel_assets, tmp_path, monkeypatch, name):
+    """`climorc tf` renders from the tool tree too, so each root must ship whole.
+
+    Checks the root's own .tf files and every directory a relative ``source`` reaches,
+    resolved from the rendered root exactly as Terraform will resolve it.
+    """
+    path = roots.get_root(name).path
+    expected = {p.name for p in (REPO / path).glob("*.tf")}
+    monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setattr(roots, "tool_root", lambda: wheel_assets)
+
+    dep = roots.render_root(name)
+
+    assert expected <= {p.name for p in dep.glob("*.tf")}, f"{name}: .tf files missing from the wheel"
+    for tf in dep.glob("*.tf"):
+        for rel in roots._SOURCE_RE.findall(tf.read_text()):
+            assert (dep / rel / "main.tf").is_file(), f"{name}: module {rel} is not in the wheel"
+    # Nothing an operator left in a checkout may ship with the tool.
+    shipped = wheel_assets / path
+    assert not list(shipped.glob("*.tfvars")) and not (shipped / ".terraform").exists()

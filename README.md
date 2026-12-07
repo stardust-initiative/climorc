@@ -219,6 +219,10 @@ climorc
 ├── bucket-sync                           # Cross-cloud/region data sync
 │   ├── list                           # List configured sync jobs
 │   └── run JOB                        # Trigger a sync job
+├── tf                                    # admin: Terraform roots that are not clusters
+│   ├── list                           # Roots, where their inputs and state live
+│   ├── render ROOT                    # Render into the workspace, print the dir
+│   └── init / plan / apply / destroy ROOT [TF ARGS]  # e.g. `tf apply bucket-sync`
 └── cost                                  # Cost backfill & inspection
     ├── list                           # Clusters + partition→instance maps
     └── backfill                       # Backfill per-job cost from sacct
