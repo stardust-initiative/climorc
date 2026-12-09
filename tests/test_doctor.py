@@ -178,6 +178,9 @@ def linux_env(mocker):
     # suite's result depends on whether the developer's ADC happens to be fresh.
     mocker.patch("climorc.gcp.auth.adc_is_valid", return_value=True)
     mocker.patch("climorc.doctor._check_config", return_value=[Result("CLIMORC_PREFIX", "ok", "acme")])
+    # Likewise the Ansible collections: whether the machine running the suite has them
+    # installed must not decide the result (CI runners do not).
+    mocker.patch("climorc.doctor._check_collections", return_value=Result("Ansible collections", "ok", "7 installed"))
     return mocker
 
 
