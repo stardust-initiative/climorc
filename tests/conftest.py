@@ -3,6 +3,7 @@
 import os
 import pathlib
 import subprocess
+from pathlib import Path
 
 import pytest
 import yaml
@@ -27,6 +28,8 @@ def no_collection_installs(monkeypatch):
     """
     monkeypatch.setattr("climorc.gcp.cluster.ensure_collections", lambda: None)
     monkeypatch.setattr("climorc.aws.cluster.ensure_collections", lambda: None)
+    # Likewise registering the operator's SSH key with OS Login (test_oslogin.py).
+    monkeypatch.setattr("climorc.gcp.cluster.ensure_os_login_key", lambda project: Path("/keys/google_compute_engine"))
 
 
 @pytest.fixture(autouse=True)

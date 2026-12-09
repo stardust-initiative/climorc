@@ -101,9 +101,9 @@ def test_configure_installs_collections_then_limits_to_the_playbook_group(cloud,
         patch.object(module, "ensure_collections", side_effect=lambda: order.append("collections")),
         patch.object(module, "run", side_effect=lambda argv, **_: order.append(argv)),
     ):
-        module._run_configure({"cluster_name": "c"})
+        module._run_configure({"cluster_name": "c", "project": "p"})
     assert order[0] == "collections"
-    assert order[1][-2:] == ["--limit", group]
+    assert order[1][order[1].index("--limit") + 1] == group
     # The group named is the one the playbook actually targets.
     assert f"hosts: {group}" in (tool_root() / cloud / "ansible" / "playbooks" / "site.yml").read_text()
 

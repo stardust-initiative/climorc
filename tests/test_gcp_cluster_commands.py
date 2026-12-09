@@ -37,7 +37,10 @@ def test_configure_runs_ansible(gcp_env):
     assert len(cmds) == 1
     assert Path(cmds[0][0]).name == "ansible-playbook" and cmds[0][1] == "-i"
     assert "playbooks/site.yml" in cmds[0]
-    assert cmds[0][-2:] == ["--limit", "controller"]
+    i = cmds[0].index("--limit")
+    assert cmds[0][i + 1] == "controller"
+    # The OS Login key, which plain ssh would never offer on its own.
+    assert cmds[0][cmds[0].index("--private-key") + 1] == "/keys/google_compute_engine"
     call = gcp_env.call_args_list[0]
     assert str(call.kwargs["cwd"]).endswith("gcp/ansible")
     # Inventory points at the euw4-prod inventory.

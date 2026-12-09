@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     no host exits 0. climorc now sets `ANSIBLE_INVENTORY_UNPARSED_FAILED` and limits
     the playbook to the group it targets (`controller` on GCP, `head_node` on AWS), so
     either case fails the command.
+  - On GCP, Ansible's plain `ssh` never offered `~/.ssh/google_compute_engine`, the
+    key OS Login knows. `configure` worked only while an SSH agent held that key, and
+    for an account that had never run `gcloud compute ssh` it hung for its 30-minute
+    connection timeout. `configure` now creates the key if needed, registers it with
+    OS Login (`gcloud compute os-login ssh-keys add`), and passes it as
+    `--private-key`. A key file set in an inventory still takes precedence.
 - `climorc doctor` checks the Ansible collections, and `--fix` installs them. The
   `ansible` check is now required on both clouds; it was optional and GCP-only, left
   over from when Ansible was a development dependency.
