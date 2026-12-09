@@ -19,6 +19,17 @@ _SETTINGS = config.settings
 
 
 @pytest.fixture(autouse=True)
+def no_collection_installs(monkeypatch):
+    """`cluster configure` installs missing Ansible collections from Galaxy first.
+
+    Tests that drive configure must not reach the network for that; test_galaxy.py
+    exercises the real function.
+    """
+    monkeypatch.setattr("climorc.gcp.cluster.ensure_collections", lambda: None)
+    monkeypatch.setattr("climorc.aws.cluster.ensure_collections", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def hermetic_settings(monkeypatch, tmp_path_factory):
     """Isolate every test from the developer's real ``.env`` / ``CLIMORC_*`` env.
 

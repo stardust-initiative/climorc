@@ -1632,13 +1632,15 @@ wheels = [
 
 [[package]]
 name = "climorc"
-version = "0.1.2"
+version = "0.1.3"
 source = { editable = "." }
 dependencies = [
     { name = "ansible-core" },
     { name = "aws-parallelcluster" },
+    { name = "google-auth" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
+    { name = "requests" },
     { name = "rich" },
     { name = "typer" },
 ]
@@ -1646,13 +1648,11 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "ansible-lint" },
-    { name = "google-auth" },
     { name = "molecule" },
     { name = "molecule-plugins", extra = ["docker"] },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-mock" },
-    { name = "requests" },
     { name = "ruff" },
 ]
 
@@ -1660,8 +1660,10 @@ dev = [
 requires-dist = [
     { name = "ansible-core", specifier = ">=2.18,<2.22" },
     { name = "aws-parallelcluster", specifier = ">=3.14.1" },
+    { name = "google-auth", specifier = ">=2.30" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "requests", specifier = ">=2.33.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "typer", specifier = ">=0.12.0" },
 ]
@@ -1669,13 +1671,11 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "ansible-lint", specifier = ">=24.0" },
-    { name = "google-auth", specifier = ">=2.30" },
     { name = "molecule", specifier = ">=24.0" },
     { name = "molecule-plugins", extras = ["docker"], specifier = ">=23.5" },
     { name = "pre-commit", specifier = ">=4.0" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-mock", specifier = ">=3.12" },
-    { name = "requests", specifier = ">=2.33.0" },
     { name = "ruff", specifier = ">=0.8" },
 ]
 

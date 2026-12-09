@@ -1,6 +1,6 @@
 [project]
 name = "climorc"
-version = "0.1.2"
+version = "0.1.3"
 description = "CLI tool for managing CESM workloads on cloud HPC infrastructure (AWS ParallelCluster & GCP Cluster Toolkit)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -28,6 +28,10 @@ dependencies = [
     # runtime dependency, not a development one — an installed climorc that cannot
     # configure a cluster is not an installed climorc.
     "ansible-core>=2.18,<2.22",
+    # The google.cloud.gcp_compute inventory plugin imports these; without them a GCP
+    # `cluster configure` finds no controller (ansible-core does not bring them).
+    "google-auth>=2.30",
+    "requests>=2.33.0",
 ]
 
 [project.urls]
@@ -94,6 +98,7 @@ packages = ["climorc"]
 "shared/observability" = "climorc/_assets/shared/observability"
 "shared/cost-monitoring" = "climorc/_assets/shared/cost-monitoring"
 "shared/ansible/ansible.cfg" = "climorc/_assets/shared/ansible/ansible.cfg"
+"shared/ansible/collections/requirements.yml" = "climorc/_assets/shared/ansible/collections/requirements.yml"
 "shared/ansible/roles" = "climorc/_assets/shared/ansible/roles"
 "shared/ansible/group_vars" = "climorc/_assets/shared/ansible/group_vars"
 "bucket-sync/main.tf" = "climorc/_assets/bucket-sync/main.tf"
@@ -164,8 +169,6 @@ dev = [
     "ansible-lint>=24.0",
     "molecule>=24.0",
     "molecule-plugins[docker]>=23.5",
-    "google-auth>=2.30",
-    "requests>=2.33.0",
 ]
 
 [tool.pytest.ini_options]

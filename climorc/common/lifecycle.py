@@ -109,14 +109,21 @@ def ansible_inventory(cfg: dict) -> Path:
     return render_inventory(cfg)
 
 
-def ansible_playbook_cmd(inventory: Path) -> list[str]:
+def ansible_playbook_cmd(inventory: Path, hosts: str | None = None) -> list[str]:
     """The ``ansible-playbook`` argv for a cluster's site playbook.
 
     Run with ``cwd=ansible_dir(cloud)`` so ``playbooks/site.yml`` and the ansible
     config resolve; the inventory is passed absolute so its adjacent group_vars
     are found regardless of cwd.
+
+    ``hosts`` is the group the playbook targets. Passing it as ``--limit`` makes an
+    inventory that yields no such host an error: without it Ansible prints "skipping:
+    no hosts matched" and exits 0, so a deploy whose inventory plugin could not load
+    reported success having configured nothing.
     """
     argv = [own_tool("ansible-playbook"), "-i", str(inventory), "playbooks/site.yml"]
+    if hosts:
+        argv += ["--limit", hosts]
     # An org's CIME templates, when it ships any, reach the role as an extra-var rather
     # than a committed group_var: the path is absolute and machine-specific, so writing
     # it into a rendered inventory would make that inventory unportable and break the

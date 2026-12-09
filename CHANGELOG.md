@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-09
+
+### Fixed
+
+- An installed climorc can configure a cluster. `cluster deploy` and `cluster configure`
+  reported success while the Ansible layer had configured nothing, for three reasons:
+  - The Ansible collections the playbooks need (`google.cloud` for the GCP inventory,
+    `amazon.aws` for AWS, and others) were never installed outside CI. `configure` now
+    installs any that are missing into `~/.ansible/collections`. Their
+    `requirements.yml` now ships in the wheel.
+  - `google-auth` and `requests`, which the GCP inventory plugin imports, were
+    development-only dependencies. They are now runtime dependencies.
+  - Ansible treats an inventory it cannot parse as a warning, and a play that matches
+    no host exits 0. climorc now sets `ANSIBLE_INVENTORY_UNPARSED_FAILED` and limits
+    the playbook to the group it targets (`controller` on GCP, `head_node` on AWS), so
+    either case fails the command.
+- `climorc doctor` checks the Ansible collections, and `--fix` installs them. The
+  `ansible` check is now required on both clouds; it was optional and GCP-only, left
+  over from when Ansible was a development dependency.
+
 ## [0.1.2] - 2026-12-09
 
 ### Added

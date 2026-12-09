@@ -25,6 +25,7 @@ from climorc.common.lifecycle import (
 from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
+from climorc.utils.galaxy import ensure_collections
 from climorc.utils.paths import tool_root
 from climorc.utils.run import cesm_mods_env, climorc_env, run
 
@@ -49,7 +50,8 @@ def _run_configure(cfg: dict) -> None:
     inv = ansible_inventory(cfg)
     console.print(f"[blue]Configuring '{cfg['cluster_name']}' via Ansible...[/blue]")
     # cesm-common reads the apply-cesm-mods defaults from the env -- THIS cluster's.
-    run(ansible_playbook_cmd(inv), cwd=ansible_dir("aws"), env=climorc_env(cesm_mods_env(cfg)))
+    ensure_collections()
+    run(ansible_playbook_cmd(inv, hosts="head_node"), cwd=ansible_dir("aws"), env=climorc_env(cesm_mods_env(cfg)))
 
 
 @app.command("configure")

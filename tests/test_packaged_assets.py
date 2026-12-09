@@ -146,3 +146,11 @@ def test_every_hand_applied_root_renders_from_the_packaged_assets(wheel_assets, 
     # Nothing an operator left in a checkout may ship with the tool.
     shipped = wheel_assets / path
     assert not list(shipped.glob("*.tfvars")) and not (shipped / ".terraform").exists()
+
+
+def test_wheel_ships_the_ansible_collection_requirements(wheel_assets):
+    """`cluster configure` installs the collections from this file; without it an
+    installed climorc cannot configure any cluster."""
+    from climorc.utils.galaxy import REQUIREMENTS
+
+    assert (wheel_assets / REQUIREMENTS).is_file()

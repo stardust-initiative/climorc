@@ -20,6 +20,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -210,7 +211,8 @@ def install_cmds(tool: str, os_name: str, arch: str) -> list[str]:
         },
         # Python deps — installed by uv into the project venv (no sudo).
         "pcluster": {"*": ["uv sync"]},
-        "ansible": {"*": ["uv sync --group dev"]},
+        # ansible-core is a climorc dependency; missing means a broken climorc install.
+        "ansible": {"*": ["uv sync"]},
     }
     per_tool = table.get(tool, {})
     return per_tool.get(os_name) or per_tool.get("*") or []
@@ -248,15 +250,8 @@ CHECKS: list[ToolCheck] = [
     ToolCheck("node", "aws", "cmd", version_cmd=["node", "--version"], floor_key="node"),
     ToolCheck("gcloud", "gcp", "cmd", version_cmd=["gcloud", "--version"]),
     ToolCheck("gcluster", "gcp", "cmd", version_cmd=["gcluster", "--version"], floor_key="gcluster"),
-    ToolCheck(
-        "ansible",
-        "gcp",
-        "pkg",
-        dist="ansible-core",
-        floor_key="_ansible",
-        severity="optional",
-        exe="ansible-playbook",
-    ),
+    # Both clouds configure their clusters with Ansible.
+    ToolCheck("ansible", "shared", "pkg", dist="ansible-core", floor_key="_ansible", exe="ansible-playbook"),
 ]
 
 # Floors that don't live in the min_tool_versions table (they live in pyproject
@@ -296,7 +291,7 @@ def _check_tool(c: ToolCheck, floors: dict[str, str], os_name: str, arch: str, w
         sev = "warn" if c.severity == "optional" else "fail"
         detail = "not found"
         if c.detect == "pkg":
-            detail = "not found (run `uv sync`" + ("`--group dev`" if c.name == "ansible" else "") + ")"
+            detail = "not found (reinstall climorc, or `uv sync` in a checkout)"
         return Result(c.name, sev, detail, hint, install)
 
     # A "pkg" check proves the distribution is installed; climorc runs these as
@@ -339,6 +334,26 @@ def _quiet():
     """Swallow a reused helper's own console output so doctor owns the report."""
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         yield
+
+
+def _check_collections() -> Result:
+    """The Ansible collections the playbooks import (``ansible-core`` ships none)."""
+    from climorc.utils import galaxy
+
+    try:
+        absent = galaxy.missing()
+        install = [shlex.join(galaxy.install_cmd())]
+    except ClimorcError as e:  # ansible-galaxy itself missing: the ansible check says why
+        return Result("Ansible collections", "fail", str(e))
+    if not absent:
+        return Result("Ansible collections", "ok", f"{len(galaxy.required())} installed")
+    return Result(
+        "Ansible collections",
+        "fail",
+        f"missing {', '.join(absent)} (`cluster configure` installs them, or run the fix)",
+        install[0],
+        install,
+    )
 
 
 def _check_aws_auth() -> Result:
@@ -436,6 +451,7 @@ def run_checks(want_aws: bool, want_gcp: bool, os_name: str, arch: str) -> dict[
         if c.group == "gcp" and not want_gcp:
             continue
         tooling.append(_check_tool(c, floors, os_name, arch, want_gcp))
+    tooling.append(_check_collections())
     auth: list[Result] = []
     if want_aws:
         auth.append(_check_aws_auth())

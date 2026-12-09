@@ -21,6 +21,7 @@ from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.gcp.auth import check_gcp_authentication
 from climorc.utils.console import console
+from climorc.utils.galaxy import ensure_collections
 from climorc.utils.run import cesm_mods_env, climorc_env, run
 
 app = typer.Typer(help="GCP cluster lifecycle (deploy, destroy, configure)")
@@ -45,7 +46,8 @@ def _run_configure(cfg: dict) -> None:
     inv = ansible_inventory(cfg)
     console.print(f"[blue]Configuring '{cfg['cluster_name']}' via Ansible...[/blue]")
     # cesm-common reads the apply-cesm-mods defaults from the env -- THIS cluster's.
-    command = ansible_playbook_cmd(inv)
+    ensure_collections()
+    command = ansible_playbook_cmd(inv, hosts="controller")
     if cfg.get("ansible_vars"):
         command += ["--extra-vars", json.dumps(cfg["ansible_vars"])]
     run(command, cwd=ansible_dir("gcp"), env=climorc_env(cesm_mods_env(cfg)))

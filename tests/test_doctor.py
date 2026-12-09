@@ -90,7 +90,7 @@ class TestInstallCmdsArch:
 
     def test_venv_deps_use_uv(self):
         assert doc.install_cmds("pcluster", "linux", "x86_64") == ["uv sync"]
-        assert doc.install_cmds("ansible", "macos", "arm64") == ["uv sync --group dev"]
+        assert doc.install_cmds("ansible", "macos", "arm64") == ["uv sync"]  # a runtime dependency now
 
     def test_hashicorp_tools_sudo_free_binary(self):
         # terraform/packer install via direct binary download → ~/.local/bin,
@@ -135,9 +135,16 @@ class TestToolClassification:
 
     def test_missing_optional_is_warn(self, mocker):
         mocker.patch("climorc.doctor.pkg_version", return_value=None)
-        c = next(c for c in doc.CHECKS if c.name == "ansible")
+        c = doc.ToolCheck("opt", "shared", "pkg", dist="opt", severity="optional")
         r = doc._check_tool(c, self._floors(), "linux", "x86_64")
         assert r.status == "warn"
+
+    def test_missing_ansible_is_fail(self, mocker):
+        """Both clouds configure clusters with it: an install without it cannot deploy."""
+        mocker.patch("climorc.doctor.pkg_version", return_value=None)
+        c = next(c for c in doc.CHECKS if c.name == "ansible")
+        assert c.group == "shared"
+        assert doc._check_tool(c, self._floors(), "linux", "x86_64").status == "fail"
 
     def test_too_old_required_is_fail(self, mocker):
         mocker.patch("climorc.doctor.tool_version", return_value="1.10.0")

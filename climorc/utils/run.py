@@ -51,6 +51,9 @@ def climorc_env(extra: dict[str, str | None] | None = None) -> dict[str, str]:
     # deleting the workspace still resets everything. An operator's own setting wins.
     if not env.get("TF_PLUGIN_CACHE_DIR"):
         env["TF_PLUGIN_CACHE_DIR"] = str(plugin_cache_dir())
+    # An inventory source Ansible cannot parse (a missing plugin or library) is only a
+    # warning by default, and the play then runs against no hosts. Make it fatal.
+    env.setdefault("ANSIBLE_INVENTORY_UNPARSED_FAILED", "True")
     if settings.aws.default_profile:
         env["CLIMORC_AWS_DEFAULT_PROFILE"] = settings.aws.default_profile
     # GCP project for the Ansible dynamic inventory (gcp_compute.yml `projects`)
