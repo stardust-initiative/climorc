@@ -55,7 +55,7 @@ mkdir -p ~/acme-aws-bootstrap && cd ~/acme-aws-bootstrap
 cp <climorc checkout>/aws/terraform/bootstrap-account-access.tf .
 cat > terraform.tfvars <<'EOF'
 github_actions_sub = "repo:acme/infra:environment:production"
-admin_email        = "admin@acme.example"
+admin_email        = "admin@example.com"
 admin_user_name    = "AdminOps"
 EOF
 

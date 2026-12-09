@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-09
+
 ### Added
 
 - `climorc tf list|render|init|plan|apply|destroy <root>` for the Terraform roots that
