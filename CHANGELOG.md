@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gcloud login check runs in climorc's configured GCP project. It used to probe
   gcloud's active project, so it passed when that project was an unrelated one, and it
   required a gcloud default project even when climorc had one configured.
+- Ansible no longer hangs on a dead connection. Its SSH now sends keepalives
+  (`ServerAliveInterval=30`, `ServerAliveCountMax=6`), so a silently dropped connection
+  or IAP tunnel fails the host as UNREACHABLE within about 3 minutes. The two GCP
+  `dnf install <url>` tasks have a network timeout and a 15-minute cap.
 - Every GCP child process (gcloud, Terraform, gcluster, Ansible, google-auth) now targets
   the cluster's own project through `CLOUDSDK_CORE_PROJECT`, `GOOGLE_CLOUD_PROJECT`,
   `GOOGLE_CLOUD_QUOTA_PROJECT` and `CLIMORC_GCP_PROJECT`, instead of falling back to

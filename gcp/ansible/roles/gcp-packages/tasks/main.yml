@@ -27,7 +27,10 @@
 
 - name: Install otelcol-contrib
   ansible.builtin.command:
-    cmd: "dnf install -y --nogpgcheck --setopt=*.skip_if_unavailable=1 {{ otelcol_rpm_url }}"
+    cmd: "dnf install -y --nogpgcheck --setopt=*.skip_if_unavailable=1 --setopt=timeout=60 --setopt=retries=3 {{ otelcol_rpm_url }}"
+  # A download that stalls must fail the play, not hang it: dnf's own network timeout
+  # above, and a hard cap on the whole task.
+  timeout: 900
   when: _otelcol_installed.stdout != otelcol_version
   changed_when: true
 
@@ -40,7 +43,10 @@
 
 - name: Install prometheus-slurm-exporter
   ansible.builtin.command:
-    cmd: "dnf install -y --nogpgcheck --setopt=*.skip_if_unavailable=1 {{ slurm_exporter_rpm_url }}"
+    cmd: "dnf install -y --nogpgcheck --setopt=*.skip_if_unavailable=1 --setopt=timeout=60 --setopt=retries=3 {{ slurm_exporter_rpm_url }}"
+  # A download that stalls must fail the play, not hang it: dnf's own network timeout
+  # above, and a hard cap on the whole task.
+  timeout: 900
   when: _slurm_exporter_installed.stdout != slurm_exporter_version
   changed_when: true
 

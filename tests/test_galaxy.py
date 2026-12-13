@@ -145,3 +145,18 @@ def test_doctor_is_green_when_collections_are_installed(collections_dir):
     for name in galaxy.required():
         _install(collections_dir, name)
     assert doctor._check_collections().status == "ok"
+
+
+def test_ansible_ssh_has_keepalives():
+    """A silently dead connection must fail within minutes, not hang a configure."""
+    import configparser
+
+    from climorc.utils.paths import tool_root
+
+    for cfg in ("gcp/ansible/ansible.cfg", "aws/ansible/ansible.cfg"):
+        p = configparser.ConfigParser()
+        p.read(tool_root() / cfg)
+        args = p["ssh_connection"]["ssh_args"]
+        assert "ServerAliveInterval=30" in args and "ServerAliveCountMax=6" in args, cfg
+        # Overriding ssh_args drops Ansible's defaults unless they are restated.
+        assert "ControlPersist" in args, cfg
