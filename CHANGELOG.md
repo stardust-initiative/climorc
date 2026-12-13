@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Per-cluster cost roots come from clusters.yaml. climorc used to ship one directory per
+  cluster for two specific clusters (`aws-cost-eun1b-prod`, `gcp-cost-euw4b-prod`), with
+  state prefixes fixed in their `backend.tf`. Now `{aws,gcp}/cost-monitoring/deployments/cluster`
+  is a template, and `climorc tf list` shows one `<cloud>-cost-<alias>` root per cluster.
+  Each renders into its own directory with its own state prefix
+  (`<cloud>/cost-monitoring/<alias>`), and climorc fills in the cluster's name and project
+  or region. The old root names are gone: rename `terraform/<old name>/` input
+  directories to `terraform/<cloud>-cost-<alias>/`. State at the old prefixes is not
+  migrated, so move it first if you ever applied one.
+
 ### Fixed
 
 - `climorc doctor` checks that Application Default Credentials can read the Terraform

@@ -2,7 +2,8 @@
 #
 # Attaches cost monitoring to one already-deployed cluster: a native budget for it,
 # and (Slurm adapter) write access for its controller SA to the per-job dataset so
-# the epilog can insert rows. Generic — swap the vars for any cluster.
+# the epilog can insert rows. Rendered once per cluster in clusters.yaml (`climorc tf list`); climorc fills
+# the cluster's identity, the rest comes from terraform/<root>/terraform.tfvars.
 
 module "budget" {
   source                           = "../../modules/budget"

@@ -20,7 +20,7 @@ Per-job cost               → Slurm epilog → job_costs → v_job_costs → Gr
 | `{aws,gcp}/cost-monitoring/modules/slurm-jobs` | Per-job store (AWS: S3+Athena/Glue · GCP: BigQuery) + `v_job_costs` pricing view |
 | `{aws,gcp}/cost-monitoring/modules/budget` | Native budget/alerts, filtered by the attribution tag/label |
 | `{aws,gcp}/cost-monitoring/deployments/{account,project}` | Deploy the per-job store once |
-| `{aws,gcp}/cost-monitoring/deployments/<cluster>` | Per cluster: budget + epilog write-access |
+| `{aws,gcp}/cost-monitoring/deployments/cluster` | Per cluster: budget + epilog write-access. A template: `climorc tf list` shows one `<cloud>-cost-<alias>` root per cluster in clusters.yaml |
 | `shared/cost-monitoring/adapters/` | Base-vs-adapter model + the Slurm emitter (`slurm/cost_epilog.sh`) |
 | `shared/cost-monitoring/instance_prices.csv` | Instance-price reference (loaded into BigQuery / Athena) |
 | `observability/grafana/dashboards/cost-gcp.json` | Per-job dashboard, parameterized by `cluster` + `job` |

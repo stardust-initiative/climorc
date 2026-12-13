@@ -26,10 +26,14 @@ def test_every_shipped_root_is_known():
     assert {"bucket-sync", "gcp-workstations"} <= set(known)
     # The AWS account bootstrap is a documented one-off, not something to apply in one command.
     assert not any(r.path == "aws/terraform" for r in known.values())
-    # Cost deployments are discovered from the tree, one per directory.
+    # Cost deployments are discovered from the tree, one per directory -- except the
+    # per-cluster template, which is never a root of its own.
     for cloud in ("aws", "gcp"):
         for dep in (tool_root() / cloud / "cost-monitoring" / "deployments").iterdir():
-            assert f"{cloud}-cost-{dep.name}" in known
+            if dep.name == roots.CLUSTER_TEMPLATE:
+                assert f"{cloud}-cost-{dep.name}" not in known
+            else:
+                assert f"{cloud}-cost-{dep.name}" in known
     for root in known.values():
         assert root.tf_files(), f"{root.name} has no .tf files at {root.source}"
 
@@ -193,4 +197,65 @@ def test_tf_render_prints_the_path_unwrapped(config_root):
     assert result.exit_code == 0, result.output
     assert result.output.strip().splitlines()[-1] == str(
         roots.workspace_root() / "roots" / roots.get_root("aws-cost-account").path
+    )
+
+
+# --- per-cluster cost roots ---------------------------------------------------------
+
+
+def _cluster_roots(cloud):
+    return {n: r for n, r in roots.roots().items() if r.instance and n.startswith(f"{cloud}-cost-")}
+
+
+@pytest.mark.parametrize("cloud", ["aws", "gcp"])
+def test_one_cost_root_per_cluster_in_the_registry(cloud):
+    """Not per-cluster directories in climorc's tree, named after one org's clusters."""
+    import climorc.config
+
+    aliases = set(getattr(climorc.config.settings, cloud).cluster_configs)
+    assert aliases, "the example registry should define clusters for both clouds"
+    assert {r.instance for r in _cluster_roots(cloud).values()} == aliases
+
+
+def test_cluster_cost_root_renders_with_its_own_dir_state_and_identity(config_root):
+    import climorc.config
+
+    alias, cfg = next(iter(climorc.config.settings.gcp.cluster_configs.items()))
+    dep = roots.render_root(f"gcp-cost-{alias}")
+    # Its own directory, at the template's depth, so ../../modules resolves.
+    assert dep == roots.workspace_root() / "roots" / "gcp" / "cost-monitoring" / "deployments" / alias
+    assert (dep / "../../modules/budget/main.tf").resolve().is_file()
+    # Its own state prefix, picked up by init.
+    assert f'prefix = "gcp/cost-monitoring/{alias}"' in (dep / "climorc.backend.hcl").read_text()
+    assert f"-backend-config={dep / 'climorc.backend.hcl'}" in terraform_init_cmd(dep)
+    # The cluster's identity comes from clusters.yaml, not from tfvars.
+    auto = (dep / "climorc.auto.tfvars").read_text()
+    assert f'cluster = "{cfg["cluster_name"]}"' in auto.replace("  ", " ")
+
+
+def test_two_clusters_never_share_a_render_or_state(config_root):
+    rendered = [roots.get_root(n) for n in _cluster_roots("aws")]
+    assert len(rendered) >= 2
+    assert len({r.render_path for r in rendered}) == len(rendered)
+    assert len({r.state_prefix for r in rendered}) == len(rendered)
+
+
+def test_cluster_inputs_come_only_from_their_own_dir(config_root):
+    """The template dir is shared by every cluster; a tfvars there must not apply to all."""
+    name = next(iter(_cluster_roots("gcp")))
+    root = roots.get_root(name)
+    assert roots._legacy_dirs(root) == []
+    inputs = config_root / "terraform" / name
+    inputs.mkdir(parents=True)
+    (inputs / "terraform.tfvars").write_text('billing_account = "X"\n')
+    dep = roots.render_root(name)
+    assert (dep / "terraform.tfvars").resolve() == (inputs / "terraform.tfvars").resolve()
+
+
+def test_operator_backend_hcl_still_wins_over_the_generated_prefix(tmp_path):
+    (tmp_path / "climorc.backend.hcl").write_text('prefix = "a"\n')
+    (tmp_path / "backend.hcl").write_text('prefix = "b"\n')
+    cmd = terraform_init_cmd(tmp_path)
+    assert cmd.index(f"-backend-config={tmp_path / 'climorc.backend.hcl'}") < cmd.index(
+        f"-backend-config={tmp_path / 'backend.hcl'}"
     )

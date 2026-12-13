@@ -33,10 +33,16 @@ tag, group Billing Reports by the GCP `cluster` label.
 
 ```bash
 # GCP: budget + grant the controller SA BigQuery write
-climorc tf apply gcp-cost-<cluster>    # one per gcp/cost-monitoring/deployments/<cluster>
+climorc tf apply gcp-cost-<alias>      # one per GCP cluster in clusters.yaml
 # AWS: budget + attach the epilog-write policy to the cluster node role
-climorc tf apply aws-cost-<cluster>    # one per aws/cost-monitoring/deployments/<cluster>
+climorc tf apply aws-cost-<alias>      # one per AWS cluster in clusters.yaml
 ```
+
+Each is rendered from the `{aws,gcp}/cost-monitoring/deployments/cluster` template with its
+own state prefix (`<cloud>/cost-monitoring/<alias>`). climorc fills the cluster's name and
+project (GCP) or region and profile (AWS). The rest goes in
+`<config root>/terraform/<cloud>-cost-<alias>/terraform.tfvars`; see the template's
+`terraform.tfvars.example`.
 
 Then install the **Slurm adapter** emitter on the controller:
 ```bash

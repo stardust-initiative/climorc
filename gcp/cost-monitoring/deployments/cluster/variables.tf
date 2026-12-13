@@ -9,7 +9,7 @@ variable "billing_account" {
 }
 
 variable "cluster" {
-  description = "Cluster name — the attribution value + budget label (e.g. cesm-euw4b)."
+  description = "Cluster name — the attribution value + budget label (filled by climorc from clusters.yaml)."
   type        = string
 }
 

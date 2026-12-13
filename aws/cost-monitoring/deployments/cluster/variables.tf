@@ -10,7 +10,7 @@ variable "aws_profile" {
 }
 
 variable "cluster" {
-  description = "Cluster name — attribution value + budget tag value (e.g. cesm-eun1b-prod)."
+  description = "Cluster name — attribution value + budget tag value (filled by climorc from clusters.yaml)."
   type        = string
 }
 

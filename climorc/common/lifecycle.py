@@ -52,6 +52,12 @@ def terraform_init_cmd(dep: Path) -> list[str]:
     """
     cmd = ["terraform", f"-chdir={dep}", "init", "-input=false", "-upgrade"]
 
+    # A root rendered from a per-cluster template names its own state prefix here
+    # (climorc.roots). It goes first, so an operator's backend.hcl can still override it.
+    generated = dep / "climorc.backend.hcl"
+    if generated.is_file():
+        cmd.append(f"-backend-config={generated}")
+
     override = dep / "backend.hcl"
     if override.is_file():
         return cmd + [f"-backend-config={override}"]

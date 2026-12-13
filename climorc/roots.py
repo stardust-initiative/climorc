@@ -15,7 +15,12 @@ Now each one is rendered on demand into ``<workspace>/roots/<path>``:
   resolve exactly as they do in a checkout.
 * The operator's inputs are linked in from ``<config root>/terraform/<name>/``.
 * Values climorc already knows are written to ``climorc.auto.tfvars`` (bucket-sync's
-  registry path, for one).
+  registry path, a cluster's name and project).
+
+A few roots are templates applied once per cluster: the per-cluster cost root
+``<cloud>/cost-monitoring/deployments/cluster`` becomes ``<cloud>-cost-<alias>`` for every
+cluster in clusters.yaml, each rendered into its own directory with its own state
+prefix (written to ``climorc.backend.hcl``).
 
 Every root here has a remote backend, so nothing authoritative lives in the workspace
 and deleting it costs a re-render, as for clusters. A root without one would keep its
@@ -43,7 +48,10 @@ INPUTS_DIR = "terraform"
 _INPUT_PATTERNS = ("terraform.tfvars", "terraform.tfvars.json", "*.auto.tfvars", "*.auto.tfvars.json", "backend.hcl")
 
 #: Written by climorc into the rendered root; never an operator's.
-_GENERATED = ("climorc.auto.tfvars",)
+_GENERATED = ("climorc.auto.tfvars", "climorc.backend.hcl")
+
+#: Cost deployment directory that is a per-cluster template, not a root of its own.
+CLUSTER_TEMPLATE = "cluster"
 
 _SOURCE_RE = re.compile(r'^\s*source\s*=\s*"(\.{1,2}/[^"]+)"', re.MULTILINE)
 _BACKEND_RE = re.compile(r'^\s*backend\s+"(\w+)"', re.MULTILINE)
@@ -51,15 +59,31 @@ _BACKEND_RE = re.compile(r'^\s*backend\s+"(\w+)"', re.MULTILINE)
 
 @dataclass(frozen=True)
 class Root:
-    """A hand-applied Terraform root: its name and where it lives in climorc's tree."""
+    """A hand-applied Terraform root: its name and where it lives in climorc's tree.
+
+    A root made from a per-cluster template also carries ``instance`` (the cluster alias:
+    its render directory and state prefix) and ``auto`` (values climorc fills from the
+    cluster's config, written only for variables the root declares).
+    """
 
     name: str
     path: str
     summary: str
+    instance: str | None = None
+    state_prefix: str | None = None
+    auto: tuple[tuple[str, str], ...] = ()
 
     @property
     def source(self) -> Path:
         return tool_root() / self.path
+
+    @property
+    def render_path(self) -> str:
+        """Where under ``<workspace>/roots`` it renders. A template's instances sit beside
+        the template, at the same depth, so ``../..`` module sources still resolve."""
+        if self.instance is None:
+            return self.path
+        return str(Path(self.path).parent / self.instance)
 
     def tf_files(self) -> list[Path]:
         """The root's own ``.tf`` files (not those of directories below it)."""
@@ -84,20 +108,60 @@ _FIXED = (
 )
 
 
+def _cluster_auto(cloud: str, cfg: dict) -> tuple[tuple[str, str], ...]:
+    """What a per-cluster root can take from the cluster's config instead of tfvars."""
+    pairs = {"cluster": cfg.get("cluster_name")}
+    if cloud == "gcp":
+        pairs["project_id"] = cfg.get("project")
+    else:
+        pairs["aws_region"] = cfg.get("region")
+        pairs["aws_profile"] = cfg.get("profile")
+    return tuple((k, v) for k, v in pairs.items() if v)
+
+
+def _cluster_configs(cloud: str) -> dict[str, dict]:
+    import climorc.config
+
+    try:
+        return dict(getattr(climorc.config.settings, cloud).cluster_configs)
+    except Exception:  # noqa: BLE001 -- no or broken clusters.yaml: just no per-cluster roots
+        return {}
+
+
 def roots() -> dict[str, Root]:
     """Every hand-applied root, by name.
 
     Cost deployments are discovered (``<cloud>/cost-monitoring/deployments/<dir>`` becomes
-    ``<cloud>-cost-<dir>``), so adding one to climorc needs no change here.
+    ``<cloud>-cost-<dir>``), so adding one to climorc needs no change here. The ``cluster``
+    deployment is a template: it becomes ``<cloud>-cost-<alias>`` for each of that cloud's
+    clusters in clusters.yaml, never a root of its own.
     """
     found = {r.name: r for r in _FIXED}
     for cloud in ("aws", "gcp"):
         base = tool_root() / cloud / "cost-monitoring" / "deployments"
         if not base.is_dir():
             continue
-        for dep in sorted(p for p in base.iterdir() if (p / "main.tf").is_file()):
+        dirs = sorted(p for p in base.iterdir() if (p / "main.tf").is_file())
+        for dep in dirs:
+            if dep.name == CLUSTER_TEMPLATE:
+                continue
             name = f"{cloud}-cost-{dep.name}"
             found[name] = Root(name, f"{cloud}/cost-monitoring/deployments/{dep.name}", f"{cloud.upper()} cost export")
+        if not (base / CLUSTER_TEMPLATE / "main.tf").is_file():
+            continue
+        taken = {d.name for d in dirs}
+        for alias, cfg in _cluster_configs(cloud).items():
+            name = f"{cloud}-cost-{alias}"
+            if name in found or alias in taken:
+                continue  # an alias named like a shipped deployment would share its directory
+            found[name] = Root(
+                name,
+                f"{cloud}/cost-monitoring/deployments/{CLUSTER_TEMPLATE}",
+                f"budget + per-job cost access for {cfg.get('cluster_name', alias)}",
+                instance=alias,
+                state_prefix=f"{cloud}/cost-monitoring/{alias}",
+                auto=_cluster_auto(cloud, cfg),
+            )
     return found
 
 
@@ -125,6 +189,10 @@ def _input_files(directory: Path) -> list[Path]:
 
 def _legacy_dirs(root: Root) -> list[Path]:
     """Where inputs lived before ``terraform/<name>/``, newest convention first."""
+    if root.instance is not None:
+        # Per-cluster roots are new: there is no older location, and the template's own
+        # directory is shared by every cluster, so inputs found there would apply to all.
+        return []
     candidates = []
     config = located_root()
     if config:
@@ -185,7 +253,7 @@ def render_root(name: str) -> Path:
         raise ClimorcError(f"'{root.name}' declares no remote backend; climorc tf will not keep its state in a cache")
 
     roots_dir = workspace_root() / "roots"
-    dest = roots_dir / root.path
+    dest = roots_dir / root.render_path
     dest.mkdir(parents=True, exist_ok=True)
     _clear(dest)
 
@@ -204,7 +272,7 @@ def render_root(name: str) -> Path:
             f"Move {names} to {new_home}.[/yellow]"
         )
 
-    auto: dict = {}
+    auto: dict = {k: v for k, v in root.auto if root.declares(k)}
     if root.declares("bucket_sync_file"):
         registry = bucket_sync_file()
         if registry:
@@ -212,6 +280,11 @@ def render_root(name: str) -> Path:
     if auto:
         (dest / "climorc.auto.tfvars").write_text(
             "# Written by climorc from your configuration. Edits are overwritten.\n" + tfvars_body(auto)
+        )
+    if root.state_prefix:
+        (dest / "climorc.backend.hcl").write_text(
+            "# Written by climorc: this root's own state prefix. Edits are overwritten.\n"
+            f'prefix = "{root.state_prefix}"\n'
         )
 
     return dest
