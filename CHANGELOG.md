@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gcloud login check runs in climorc's configured GCP project. It used to probe
   gcloud's active project, so it passed when that project was an unrelated one, and it
   required a gcloud default project even when climorc had one configured.
+- Long-running commands (Terraform, gcluster, Packer, Ansible) keep the machine awake
+  while they run: `systemd-inhibit` on Linux, `caffeinate` on macOS, and nothing where
+  neither is available or allowed. Closing a laptop lid still suspends it.
+  `CLIMORC_NO_INHIBIT=1` turns this off.
 - Ansible no longer hangs on a dead connection. Its SSH now sends keepalives
   (`ServerAliveInterval=30`, `ServerAliveCountMax=6`), so a silently dropped connection
   or IAP tunnel fails the host as UNREACHABLE within about 3 minutes. The two GCP

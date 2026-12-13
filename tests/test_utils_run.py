@@ -164,3 +164,62 @@ def test_climorc_env_keeps_the_operators_plugin_cache(monkeypatch, tmp_path):
     monkeypatch.setenv("TF_PLUGIN_CACHE_DIR", str(tmp_path / "mine"))
 
     assert climorc_env()["TF_PLUGIN_CACHE_DIR"] == str(tmp_path / "mine")
+
+
+class TestSleepInhibitor:
+    """Long commands run under a sleep inhibitor where the platform offers one."""
+
+    @pytest.fixture
+    def inhibitor(self, monkeypatch):
+        import importlib
+
+        import climorc.utils.run as run_mod
+
+        # conftest stubs _inhibitor for every other test; take the real one back.
+        real = importlib.reload(run_mod)._inhibitor
+        real.__globals__["_systemd_inhibit_works"].cache_clear()
+        monkeypatch.delenv("CLIMORC_NO_INHIBIT", raising=False)
+        return real, run_mod
+
+    def test_linux_wraps_in_systemd_inhibit(self, inhibitor, monkeypatch):
+        real, mod = inhibitor
+        monkeypatch.setattr(mod.sys, "platform", "linux")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(mod, "_systemd_inhibit_works", lambda: True)
+        prefix = real("climorc: terraform")
+        assert prefix[0] == "systemd-inhibit" and "--what=sleep:idle" in prefix
+        assert "--why=climorc: terraform" in prefix
+
+    def test_linux_without_permission_runs_unwrapped(self, inhibitor, monkeypatch):
+        """No polkit grant (some SSH sessions): wrapping would fail the command itself."""
+        real, mod = inhibitor
+        monkeypatch.setattr(mod.sys, "platform", "linux")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(mod, "_systemd_inhibit_works", lambda: False)
+        assert real("x") == []
+
+    def test_macos_uses_caffeinate(self, inhibitor, monkeypatch):
+        real, mod = inhibitor
+        monkeypatch.setattr(mod.sys, "platform", "darwin")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: "/usr/bin/caffeinate")
+        assert real("x")[0] == "caffeinate"
+
+    def test_opt_out(self, inhibitor, monkeypatch):
+        real, mod = inhibitor
+        monkeypatch.setenv("CLIMORC_NO_INHIBIT", "1")
+        monkeypatch.setattr(mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+        assert real("x") == []
+
+    def test_no_tool_runs_unwrapped(self, inhibitor, monkeypatch):
+        real, mod = inhibitor
+        monkeypatch.setattr(mod.shutil, "which", lambda name: None)
+        assert real("x") == []
+
+    def test_run_prefixes_the_command(self, mocker):
+        import climorc.utils.run as run_mod
+
+        mocker.patch.object(run_mod, "_inhibitor", return_value=["inhibit", "--"])
+        sp = mocker.patch.object(run_mod.subprocess, "run")
+        sp.return_value.returncode = 0
+        run_mod.run(["terraform", "apply"], env={})
+        assert sp.call_args.args[0] == ["inhibit", "--", "terraform", "apply"]

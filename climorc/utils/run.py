@@ -7,10 +7,13 @@ org identity the CLI does: Ansible's group_vars read ``lookup('env', 'CLIMORC_*'
 and this module exports ``CLIMORC_PREFIX`` / ``AWS_PROFILE`` etc. for them.
 """
 
+import functools
 import os
 import re
 import shlex
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import climorc.config
@@ -158,6 +161,49 @@ def cesm_mods_env(cfg: dict) -> dict[str, str]:
     return env
 
 
+@functools.cache
+def _systemd_inhibit_works() -> bool:
+    """Whether this session may take a sleep inhibitor lock.
+
+    No logind (containers, WSL1) or no polkit grant for this session (some SSH and
+    headless sessions) makes ``systemd-inhibit`` exit non-zero. Wrapping a command in it
+    would then fail the command itself, so probe once with a no-op first.
+    """
+    try:
+        r = subprocess.run(
+            ["systemd-inhibit", "--what=sleep:idle", "--who=climorc", "--why=probe", "--mode=block", "true"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+def _inhibitor(why: str) -> list[str]:
+    """A prefix that keeps the machine awake while the wrapped command runs.
+
+    deploy, configure, destroy and image builds run for 10-60 min. If the laptop
+    suspends meanwhile, the remote side keeps going but the local terraform,
+    gcluster or Ansible process is frozen. On wake it fails part-way, with cloud
+    resources half-created or half-destroyed (2026-12 e2e: a destroy "hung" for 100
+    min because the laptop slept 6 s after it started). Lid-close sleep is not
+    covered: logind and macOS ignore these locks for the lid by default.
+
+    ``CLIMORC_NO_INHIBIT=1`` turns it off.
+    """
+    if os.environ.get("CLIMORC_NO_INHIBIT"):
+        return []
+    if sys.platform == "darwin" and shutil.which("caffeinate"):
+        # -i: no idle sleep; -s: no system sleep on AC power. Lasts as long as the command.
+        return ["caffeinate", "-i", "-s"]
+    if sys.platform.startswith("linux") and shutil.which("systemd-inhibit") and _systemd_inhibit_works():
+        return ["systemd-inhibit", "--what=sleep:idle", "--who=climorc", f"--why={why}", "--mode=block"]
+    return []
+
+
 def run(
     cmd: list[str],
     *,
@@ -168,11 +214,12 @@ def run(
     """Run ``cmd``, streaming stdout/stderr to the terminal.
 
     Raises :class:`ClimorcError` on a non-zero exit when ``check`` is True. ``env``
-    defaults to :func:`climorc_env` so the org identity is always injected.
+    defaults to :func:`climorc_env` so the org identity is always injected. The
+    command runs under a sleep inhibitor where one is available (:func:`_inhibitor`).
     """
     console.print(f"[dim]$ {shlex.join(cmd)}[/dim]")
     result = subprocess.run(
-        cmd,
+        _inhibitor(f"climorc: {Path(cmd[0]).name}") + cmd,
         cwd=str(cwd) if cwd is not None else None,
         env=env if env is not None else climorc_env(),
     )

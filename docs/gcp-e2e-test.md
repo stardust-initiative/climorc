@@ -269,6 +269,10 @@ zgrep -h 'libfabric provider' $RUNDIR/cesm.log* $ARCH/logs/cesm.log* 2>/dev/null
 
 ## Known Issues
 
+- **Do not let the machine running climorc sleep mid-run.** climorc holds a sleep
+  inhibitor while Terraform, gcluster and Ansible run, but closing the lid still
+  suspends a laptop. A suspended deploy or destroy fails on wake with cloud resources
+  half-done. Re-run the same command, since all three steps are idempotent.
 - **h4d capacity and quota.** h4d-standard-192 is often stocked out. Check your project's
   H4D quota (`CPUS_PER_VM_FAMILY`, per region) and the zone's stock before a multi-node
   job: a job asking for more nodes than the quota allows can never start. To test whether a zone has stock

@@ -33,6 +33,13 @@ def no_collection_installs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_sleep_inhibitor(monkeypatch):
+    """run() would wrap commands in systemd-inhibit/caffeinate on a developer's machine
+    but not in CI; keep the commands tests see identical everywhere."""
+    monkeypatch.setattr("climorc.utils.run._inhibitor", lambda why: [])
+
+
+@pytest.fixture(autouse=True)
 def hermetic_settings(monkeypatch, tmp_path_factory):
     """Isolate every test from the developer's real ``.env`` / ``CLIMORC_*`` env.
 
