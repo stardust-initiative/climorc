@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gcloud login check runs in climorc's configured GCP project. It used to probe
   gcloud's active project, so it passed when that project was an unrelated one, and it
   required a gcloud default project even when climorc had one configured.
+- GCP image: the Packer cleanup step empties `/etc/hostname`, so nodes no longer boot
+  under the build VM's `packer-<uuid>` name and race the guest agent's rename. A node
+  that lost that race failed slurm-gcp setup and was `NODE_FAIL`ed after 30 minutes
+  (#4). Takes effect with the next image build.
 - Long-running commands (Terraform, gcluster, Packer, Ansible) keep the machine awake
   while they run: `systemd-inhibit` on Linux, `caffeinate` on macOS, and nothing where
   neither is available or allowed. Closing a laptop lid still suspends it.

@@ -278,6 +278,12 @@ zgrep -h 'libfabric provider' $RUNDIR/cesm.log* $ARCH/logs/cesm.log* 2>/dev/null
   job: a job asking for more nodes than the quota allows can never start. To test whether a zone has stock
   without a cluster, `gcloud compute instances bulk create --count=N --min-count=N` a few
   bare VMs and delete them.
+- **A node powers up for 30 minutes, then `NODE_FAIL` (#4).** On images built before
+  the #4 fix, a node can boot under the Packer build hostname and slurm-gcp's setup
+  aborts with `node name packer-... does not start with cluster name ...`. Slurm
+  requeues the job, which usually lands on a healthy node. To confirm, search the
+  node's Cloud Logging entries for that message. The fix is an image rebuilt from the
+  current template.
 - **h3 is not in every zone.** us-central1-b has none; in us-central1 only -a offers h3.
   `climorc gcp partitions list -z <zone>` shows what a zone offers.
 - **`SIGILL` (illegal instruction)** means the binary's `-march` does not match the node CPU:

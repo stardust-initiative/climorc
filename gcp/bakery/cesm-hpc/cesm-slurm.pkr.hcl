@@ -556,6 +556,17 @@ build {
       # oneshot services may not re-run reliably after image creation,
       # leaving sshd unable to complete key exchange on first boot.
 
+      # Ship no static hostname (#4). Otherwise /etc/hostname keeps the build VM's
+      # name (packer-<uuid>) and every node boots under it until google-guest-agent
+      # renames the host. slurm-gcp's setup.py looks the node up by hostname, so a
+      # node that loses that race aborts setup ("does not start with cluster name"),
+      # never starts slurmd, and is NODE_FAILed after ResumeTimeout (30 min).
+      # With the file empty, systemd uses the DHCP/metadata name from first network-up.
+      # (/etc/machine-id is left alone: emptying it makes systemd treat the next boot
+      # as a first boot and re-apply unit presets, which could undo the enables above.)
+      "sudo truncate -s 0 /etc/hostname",
+      "test ! -s /etc/hostname || { echo 'ERROR: /etc/hostname is not empty'; exit 1; }",
+
       # Clear bash history
       "cat /dev/null > ~/.bash_history",
       "history -c",

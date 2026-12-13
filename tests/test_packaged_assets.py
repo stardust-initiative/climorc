@@ -154,3 +154,14 @@ def test_wheel_ships_the_ansible_collection_requirements(wheel_assets):
     from climorc.utils.galaxy import REQUIREMENTS
 
     assert (wheel_assets / REQUIREMENTS).is_file()
+
+
+def test_gcp_image_ships_no_static_hostname():
+    """#4: a baked packer-<uuid> hostname makes slurm-gcp's node setup race the guest
+    agent's rename, and a node that loses aborts setup and is NODE_FAILed."""
+    from climorc.utils.paths import tool_root
+
+    hcl = (tool_root() / "gcp" / "bakery" / "cesm-hpc" / "cesm-slurm.pkr.hcl").read_text()
+    cleanup = hcl[hcl.index("Phase 8: Cleanup") :]
+    assert "truncate -s 0 /etc/hostname" in cleanup
+    assert "test ! -s /etc/hostname" in cleanup
