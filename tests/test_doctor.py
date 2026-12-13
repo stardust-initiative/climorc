@@ -411,3 +411,14 @@ def test_login_probe_falls_back_to_the_gcloud_default(mocker):
     calls = _gcloud_calls(mocker, None)
     assert calls[0] == ["gcloud", "config", "get-value", "project"]
     assert calls[1][-1] == "--project=gcloud-default"
+
+
+def test_gcp_auth_notes_an_unused_gcloud_default(mocker):
+    from climorc.doctor import _check_gcp_auth
+
+    mocker.patch("climorc.gcp.auth.check_gcp_authentication")
+    mocker.patch("climorc.gcp.auth.get_gcp_project_id", return_value="climorc-proj")
+    mocker.patch("climorc.doctor._gcloud_default_project", return_value="other-proj")
+    r = _check_gcp_auth()
+    assert r.status == "ok"
+    assert "climorc-proj" in r.detail and "other-proj" in r.detail and "not used" in r.detail

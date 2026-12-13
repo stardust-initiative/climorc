@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gcloud login check runs in climorc's configured GCP project. It used to probe
   gcloud's active project, so it passed when that project was an unrelated one, and it
   required a gcloud default project even when climorc had one configured.
+- Every GCP child process (gcloud, Terraform, gcluster, Ansible, google-auth) now targets
+  the cluster's own project through `CLOUDSDK_CORE_PROJECT`, `GOOGLE_CLOUD_PROJECT`,
+  `GOOGLE_CLOUD_QUOTA_PROJECT` and `CLIMORC_GCP_PROJECT`, instead of falling back to
+  gcloud's active project. They are set per process, so gcloud's config is never
+  changed and parallel commands for different projects stay apart. `doctor` notes
+  when gcloud's own default differs.
 - `docs/gcp-e2e-test.md`: build the QPC6 real-compset test on stock CAM (`restore-cam`),
   not with the mods applied. Mods that add physics or chemistry may not compile under
   stock QPC6.

@@ -8,6 +8,30 @@ from climorc.exceptions import ClimorcError
 class TestClimorcEnv:
     """climorc_env composes the process env for admin subprocesses."""
 
+    def test_gcp_project_reaches_every_gcp_tool(self, mocker):
+        import climorc.config
+        from climorc.utils.run import climorc_env
+
+        mocker.patch.object(climorc.config.settings.gcp, "project", "proj-a")
+        env = climorc_env()
+        for var in (
+            "CLIMORC_GCP_PROJECT",
+            "CLOUDSDK_CORE_PROJECT",
+            "GOOGLE_CLOUD_PROJECT",
+            "GOOGLE_CLOUD_QUOTA_PROJECT",
+        ):
+            assert env[var] == "proj-a"
+
+    def test_per_call_project_wins(self, mocker):
+        """Two commands for two projects, side by side: each child gets its own."""
+        import climorc.config
+        from climorc.utils.run import climorc_env, gcp_project_env
+
+        mocker.patch.object(climorc.config.settings.gcp, "project", "proj-a")
+        a, b = climorc_env(), climorc_env(gcp_project_env("proj-b"))
+        assert a["CLOUDSDK_CORE_PROJECT"] == "proj-a"
+        assert b["CLOUDSDK_CORE_PROJECT"] == b["GOOGLE_CLOUD_QUOTA_PROJECT"] == "proj-b"
+
     def test_injects_prefix(self):
         from climorc.config import settings
         from climorc.utils.run import climorc_env

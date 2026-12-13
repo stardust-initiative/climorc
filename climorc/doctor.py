@@ -368,6 +368,14 @@ def _check_aws_auth() -> Result:
         return Result("AWS auth", "fail", "not authenticated", f"aws configure --profile {profile or '<name>'}")
 
 
+def _gcloud_default_project() -> str:
+    try:
+        r = subprocess.run(["gcloud", "config", "get-value", "project"], capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 def _check_gcp_auth() -> Result:
     from climorc.gcp.auth import check_gcp_authentication, get_gcp_project_id
 
@@ -375,7 +383,13 @@ def _check_gcp_auth() -> Result:
         with _quiet():
             check_gcp_authentication()
             proj = get_gcp_project_id()
-        return Result("GCP auth", "ok", f"project {proj}")
+        detail = f"project {proj}"
+        default = _gcloud_default_project()
+        if default and default != proj:
+            # Not a problem: climorc passes its project to every child. Said so that an
+            # operator who sees gcloud's default elsewhere is not left wondering.
+            detail += f" (gcloud's own default, {default}, is not used)"
+        return Result("GCP auth", "ok", detail)
     except Exception:
         return Result("GCP auth", "fail", "not authenticated", "climorc gcp login")
 

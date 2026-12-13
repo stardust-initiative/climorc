@@ -56,18 +56,41 @@ def climorc_env(extra: dict[str, str | None] | None = None) -> dict[str, str]:
     env.setdefault("ANSIBLE_INVENTORY_UNPARSED_FAILED", "True")
     if settings.aws.default_profile:
         env["CLIMORC_AWS_DEFAULT_PROFILE"] = settings.aws.default_profile
-    # GCP project for the Ansible dynamic inventory (gcp_compute.yml `projects`)
-    # and the IAP-tunnel ProxyCommand — both read lookup('env','CLIMORC_GCP_PROJECT').
-    # No default: an unset project yields an empty inventory (fails safely) rather
-    # than targeting someone else's project.
+    # GCP project for every child: the Ansible dynamic inventory and the IAP-tunnel
+    # ProxyCommand (CLIMORC_GCP_PROJECT), plus gcloud, Terraform's google provider,
+    # gcluster and google-auth (see gcp_project_env). No default: an unset project
+    # yields an empty inventory (fails safely) rather than targeting someone else's
+    # project. A cluster command passes its own project as `extra`, which wins below.
     if settings.gcp.project:
-        env["CLIMORC_GCP_PROJECT"] = settings.gcp.project
+        env.update(gcp_project_env(settings.gcp.project))
     # The CESM mods defaults (CLIMORC_CESM_MODS_*) are per cluster, so they are not
     # set here: `cluster configure` passes cesm_mods_env(cfg) as `extra`.
     for key, value in (extra or {}).items():
         if value is not None:
             env[key] = value
     return env
+
+
+def gcp_project_env(project: str) -> dict[str, str]:
+    """Env vars that point every GCP tool a child process runs at ``project``.
+
+    gcloud reads ``CLOUDSDK_CORE_PROJECT``; Terraform's google provider and most client
+    libraries read ``GOOGLE_CLOUD_PROJECT``; google-auth bills user-credential API calls
+    to ``GOOGLE_CLOUD_QUOTA_PROJECT``; climorc's own Ansible inventory and SSH proxy read
+    ``CLIMORC_GCP_PROJECT``. Without them, children fell back to the operator's gcloud
+    defaults: an unrelated active project, and ADC with no quota project, so google-auth
+    warned on every call.
+
+    They are set per child process and never written to gcloud's config, so the
+    operator's own gcloud settings are untouched. Two climorc commands for two
+    projects can run at the same time without affecting each other.
+    """
+    return {
+        "CLIMORC_GCP_PROJECT": project,
+        "CLOUDSDK_CORE_PROJECT": project,
+        "GOOGLE_CLOUD_PROJECT": project,
+        "GOOGLE_CLOUD_QUOTA_PROJECT": project,
+    }
 
 
 #: The env vars the cesm-common role reads (lookup('env', ...)), by cesm_mods key.

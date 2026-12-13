@@ -23,7 +23,7 @@ from climorc.gcp.auth import check_gcp_authentication
 from climorc.gcp.oslogin import ensure_os_login_key
 from climorc.utils.console import console
 from climorc.utils.galaxy import ensure_collections
-from climorc.utils.run import cesm_mods_env, climorc_env, run
+from climorc.utils.run import cesm_mods_env, climorc_env, gcp_project_env, run
 
 app = typer.Typer(help="GCP cluster lifecycle (deploy, destroy, configure)")
 
@@ -33,13 +33,25 @@ app = typer.Typer(help="GCP cluster lifecycle (deploy, destroy, configure)")
 # config here: an operator whose active project differs from the deployment's
 # tfvars would otherwise split base infra and the gcluster cluster across two
 # projects (and misdirect destroy's ephemeral-bucket sweep). Only FORCE=true is
-# passed. (CLIMORC_GCP_PROJECT still drives `image build`.)
+# passed. The cluster's own project (cfg["project"], the value its tfvars are
+# rendered from) does go to every child as CLOUDSDK_CORE_PROJECT / GOOGLE_CLOUD_PROJECT
+# / GOOGLE_CLOUD_QUOTA_PROJECT (gcp_project_env), so nothing falls back to the
+# operator's gcloud default. (CLIMORC_GCP_PROJECT still drives `image build`.)
 
 
 def _resolve(alias: str | None) -> tuple[str, dict]:
     """Resolve an alias (or the default cluster) to (alias, config)."""
     resolved = alias or settings.gcp.default_cluster
     return resolved, settings.gcp.get_cluster_config(resolved)
+
+
+def _cluster_env(cfg: dict) -> dict[str, str]:
+    """The env for a command that acts on this cluster: its own GCP project, not the
+    global default, so a cluster that lives in another project is never touched
+    through the wrong one."""
+    return climorc_env(
+        {"FORCE": "true", "TFSTATE_BUCKET": settings.terraform.state_bucket, **gcp_project_env(cfg["project"])}
+    )
 
 
 def _run_configure(cfg: dict) -> None:
@@ -52,7 +64,7 @@ def _run_configure(cfg: dict) -> None:
     command = ansible_playbook_cmd(inv, hosts="controller") + ["--private-key", str(key)]
     if cfg.get("ansible_vars"):
         command += ["--extra-vars", json.dumps(cfg["ansible_vars"])]
-    run(command, cwd=ansible_dir("gcp"), env=climorc_env(cesm_mods_env(cfg)))
+    run(command, cwd=ansible_dir("gcp"), env=climorc_env({**cesm_mods_env(cfg), **gcp_project_env(cfg["project"])}))
 
 
 @app.command("configure")
@@ -82,12 +94,13 @@ def gcp_cluster_base(
     check_gcp_authentication()
     _, cfg = _resolve(alias)
     dep = deployment_dir(cfg)
+    tf_env = climorc_env(gcp_project_env(cfg["project"]))
     try:
-        run(terraform_init_cmd(dep))
+        run(terraform_init_cmd(dep), env=tf_env)
         command = ["terraform", f"-chdir={dep}", "apply" if apply else "plan"]
         if not apply:
             command.append("-input=false")
-        run(command)
+        run(command, env=tf_env)
     except ClimorcError as e:
         console.print(f"[red]Base infrastructure failed: {e}[/red]")
         raise typer.Exit(1)
@@ -101,7 +114,7 @@ def gcp_cluster_create(
     check_gcp_authentication()
     _, cfg = _resolve(alias)
     dep = deployment_dir(cfg)
-    env = climorc_env({"FORCE": "true", "TFSTATE_BUCKET": settings.terraform.state_bucket})
+    env = _cluster_env(cfg)
     try:
         run(["./deploy.sh", "create"], cwd=dep, env=env)
     except ClimorcError as e:
@@ -117,11 +130,12 @@ def gcp_cluster_deploy(
     check_gcp_authentication()
     resolved, cfg = _resolve(alias)
     dep = deployment_dir(cfg)
-    env = climorc_env({"FORCE": "true", "TFSTATE_BUCKET": settings.terraform.state_bucket})
+    env = _cluster_env(cfg)
     console.print(f"[blue]Deploying GCP cluster '{cfg['cluster_name']}' ({resolved})...[/blue]")
     try:
-        run(terraform_init_cmd(dep))
-        run(["terraform", f"-chdir={dep}", "apply", "-auto-approve", "-input=false"])
+        tf_env = climorc_env(gcp_project_env(cfg["project"]))
+        run(terraform_init_cmd(dep), env=tf_env)
+        run(["terraform", f"-chdir={dep}", "apply", "-auto-approve", "-input=false"], env=tf_env)
         run(["./deploy.sh", "create"], cwd=dep, env=env)
         run(["./deploy.sh", "deploy"], cwd=dep, env=env)
         _run_configure(cfg)
@@ -143,7 +157,7 @@ def gcp_cluster_destroy(
     if is_prod(resolved) and not yes:
         console.print(f"[red]'{resolved}' ({cfg['cluster_name']}) is a PROD cluster.[/red]")
         typer.confirm(f"This will DESTROY prod cluster '{cfg['cluster_name']}'. Continue?", abort=True)
-    env = climorc_env({"FORCE": "true", "TFSTATE_BUCKET": settings.terraform.state_bucket})
+    env = _cluster_env(cfg)
     try:
         run(["./deploy.sh", "destroy"], cwd=dep, env=env)
     except ClimorcError as e:

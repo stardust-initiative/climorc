@@ -164,3 +164,32 @@ def test_unknown_alias_errors(gcp_env):
     assert result.exit_code != 0
     assert isinstance(result.exception, ClimorcError)
     gcp_env.assert_not_called()
+
+
+# --- GCP project env (every child targets the cluster's project) ---
+
+_PROJECT_VARS = ("CLIMORC_GCP_PROJECT", "CLOUDSDK_CORE_PROJECT", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_QUOTA_PROJECT")
+
+
+def test_every_deploy_child_targets_the_cluster_project(gcp_env, mocker):
+    """Not gcloud's active project, and not the global default either: a cluster that
+    lives in another project must be reached through its own."""
+    import climorc.gcp.cluster as gc
+
+    real = gc._resolve
+    mocker.patch.object(gc, "_resolve", side_effect=lambda a: (a, {**real(a)[1], "project": "cluster-proj"}))
+    result = runner.invoke(app, ["gcp", "cluster", "deploy", "euw4-dev"])
+    assert result.exit_code == 0, result.output
+    assert len(gcp_env.call_args_list) == 5
+    for call in gcp_env.call_args_list:
+        env = call.kwargs["env"]
+        assert {v: env[v] for v in _PROJECT_VARS} == dict.fromkeys(_PROJECT_VARS, "cluster-proj"), call.args[0]
+
+
+def test_operator_shell_project_does_not_leak(gcp_env, monkeypatch):
+    monkeypatch.setenv("CLOUDSDK_CORE_PROJECT", "some-other-project")
+    result = runner.invoke(app, ["gcp", "cluster", "destroy", "euw4-dev"])
+    assert result.exit_code == 0, result.output
+    env = gcp_env.call_args_list[0].kwargs["env"]
+    assert env["CLOUDSDK_CORE_PROJECT"] != "some-other-project"
+    assert env["CLOUDSDK_CORE_PROJECT"] == env["CLIMORC_GCP_PROJECT"]
