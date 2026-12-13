@@ -244,9 +244,17 @@ $CIME/create_newcase --case /shared/cesm/cases/$CASE --compset QPC6 --res f19_f1
 cd /shared/cesm/cases/$CASE
 set +euo pipefail; source /shared/cesm/scripts/set_case_env.sh; set -uo pipefail
 ./xmlchange NTASKS=$NTASKS,STOP_OPTION=ndays,STOP_N=1,REST_OPTION=never
-apply-cesm-mods && ./case.setup && ./case.build     # full CAM6 build, roughly 10-20 min
+restore-cam && ./case.setup && ./case.build         # full CAM6 build, roughly 10-20 min
 ./case.submit
 ```
+
+Build this case on **stock** CAM: `restore-cam` puts the CAM tree back to the stock snapshot.
+Do not run `apply-cesm-mods` here. This test checks the cluster, not a mods repo, and a mods
+repo whose CAM overlays add new physics or chemistry often needs its own compset or
+`CAM_CONFIG_OPTS`, so stock QPC6 with those overlays can fail to compile (for example on a
+module variable the stock chemistry package does not define). Step 6 already checks that
+`apply-cesm-mods` fetches and applies the mods. To validate the mods themselves, build the
+compset they were written for.
 
 **Pass**: build succeeds, `case.run` `COMPLETED 0:0`, `SUCCESSFUL TERMINATION`, and no NaN
 in the atmosphere log (`zcat -f $ARCH/logs/atm.log* | grep -ci '\bnan\b'` → `0`). A

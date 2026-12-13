@@ -177,6 +177,7 @@ def linux_env(mocker):
     # Default ADC to valid. Without this the check shells out to real gcloud and the
     # suite's result depends on whether the developer's ADC happens to be fresh.
     mocker.patch("climorc.gcp.auth.adc_is_valid", return_value=True)
+    mocker.patch("climorc.gcp.auth.adc_bucket_access", return_value="ok")
     mocker.patch("climorc.doctor._check_config", return_value=[Result("CLIMORC_PREFIX", "ok", "acme")])
     # Likewise the Ansible collections: whether the machine running the suite has them
     # installed must not decide the result (CI runners do not).
@@ -323,3 +324,90 @@ def test_gcp_auth_hint_no_longer_carries_the_adc_command(mocker):
     r = _check_gcp_auth()
     assert r.status == "fail"
     assert r.hint == "climorc gcp login"
+
+
+# --- Terraform state access ------------------------------------------------ #
+
+
+def test_adc_for_the_wrong_account_fails_doctor(linux_env):
+    """Fresh ADC for an account without access to the state bucket used to pass doctor."""
+    _all_present(linux_env)
+    linux_env.patch("climorc.gcp.auth.adc_bucket_access", return_value="denied")
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 1, result.output
+    assert "Terraform state" in result.output
+    assert "wrong account" in result.output
+
+
+def test_missing_state_bucket_fails_doctor(linux_env):
+    _all_present(linux_env)
+    linux_env.patch("climorc.gcp.auth.adc_bucket_access", return_value="missing")
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 1, result.output
+    assert "does not exist" in result.output
+
+
+def test_state_check_error_is_only_a_warning(linux_env):
+    _all_present(linux_env)
+    linux_env.patch("climorc.gcp.auth.adc_bucket_access", return_value="error")
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+
+
+def test_state_check_skipped_when_adc_is_stale(linux_env):
+    _all_present(linux_env)
+    linux_env.patch("climorc.gcp.auth.adc_is_valid", return_value=False)
+    probe = linux_env.patch("climorc.gcp.auth.adc_bucket_access")
+    runner.invoke(app, ["doctor"])
+    probe.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"), [(200, "ok"), (403, "denied"), (401, "denied"), (404, "missing"), (500, "error")]
+)
+def test_adc_bucket_access_maps_status(mocker, code, expected):
+    from climorc.gcp import auth
+
+    mocker.patch("google.auth.default", return_value=(object(), None))
+    session = mocker.patch("google.auth.transport.requests.AuthorizedSession")
+    session.return_value.get.return_value.status_code = code
+    assert auth.adc_bucket_access("b") == expected
+    url = session.return_value.get.call_args.args[0]
+    assert url.endswith("/b/b/o")
+
+
+def test_adc_bucket_access_no_credentials_is_error(mocker):
+    import google.auth.exceptions
+
+    from climorc.gcp import auth
+
+    mocker.patch("google.auth.default", side_effect=google.auth.exceptions.DefaultCredentialsError("none"))
+    assert auth.adc_bucket_access("b") == "error"
+
+
+# --- gcloud CLI login probe ------------------------------------------------ #
+
+
+def _gcloud_calls(mocker, project):
+    from climorc.gcp import auth
+
+    mocker.patch("climorc.config.settings.gcp.project", project)
+    run = mocker.patch("climorc.gcp.auth.subprocess.run")
+    run.return_value.returncode = 0
+    run.return_value.stdout = "gcloud-default\n"
+    auth.check_gcp_authentication()
+    return [c.args[0] for c in run.call_args_list]
+
+
+def test_login_probe_uses_the_configured_project(mocker):
+    """Not gcloud's active project, which may be some unrelated one."""
+    calls = _gcloud_calls(mocker, "configured-proj")
+    assert calls == [
+        ["gcloud", "compute", "instances", "list", "--limit=1", "--format=value(name)", "--project=configured-proj"]
+    ]
+
+
+def test_login_probe_falls_back_to_the_gcloud_default(mocker):
+    calls = _gcloud_calls(mocker, None)
+    assert calls[0] == ["gcloud", "config", "get-value", "project"]
+    assert calls[1][-1] == "--project=gcloud-default"

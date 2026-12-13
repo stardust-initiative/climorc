@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `climorc doctor` checks that Application Default Credentials can read the Terraform
+  state bucket. Fresh ADC for the wrong Google account used to pass doctor, then fail
+  `terraform init` with a 403 that did not name the account.
+- The gcloud login check runs in climorc's configured GCP project. It used to probe
+  gcloud's active project, so it passed when that project was an unrelated one, and it
+  required a gcloud default project even when climorc had one configured.
+- `docs/gcp-e2e-test.md`: build the QPC6 real-compset test on stock CAM (`restore-cam`),
+  not with the mods applied. Mods that add physics or chemistry may not compile under
+  stock QPC6.
+
 ## [0.1.3] - 2026-12-09
 
 ### Fixed

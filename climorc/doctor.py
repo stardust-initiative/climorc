@@ -402,6 +402,37 @@ def _check_gcp_adc() -> Result:
     )
 
 
+def _check_state_bucket() -> Result:
+    """The ADC identity can read the Terraform state bucket.
+
+    A valid ADC is not enough: if the browser login picked another Google account, the
+    credentials are fresh but cannot read state, and every deploy dies in
+    ``terraform init`` with a 403 that never says which account was used.
+    """
+    from climorc.gcp.auth import adc_bucket_access
+
+    bucket = settings.terraform.state_bucket
+    with _quiet():
+        status = adc_bucket_access(bucket)
+    if status == "ok":
+        return Result("Terraform state", "ok", f"gs://{bucket} readable with ADC")
+    if status == "denied":
+        return Result(
+            "Terraform state",
+            "fail",
+            f"ADC identity cannot read gs://{bucket} (logged in with the wrong account?)",
+            "gcloud auth application-default login  # as an account with access to the bucket",
+        )
+    if status == "missing":
+        return Result(
+            "Terraform state",
+            "fail",
+            f"gs://{bucket} does not exist",
+            "set CLIMORC_TF_STATE_BUCKET, or create the bucket (docs/config-repo.md)",
+        )
+    return Result("Terraform state", "warn", f"could not check gs://{bucket} (network or API error)")
+
+
 def _config_file(name: str) -> Path | None:
     """The file climorc actually reads for ``name`` -- the same search the CLI uses."""
     return next((root / name for root in config_search_path() if (root / name).is_file()), None)
@@ -457,7 +488,11 @@ def run_checks(want_aws: bool, want_gcp: bool, os_name: str, arch: str) -> dict[
         auth.append(_check_aws_auth())
     if want_gcp:
         auth.append(_check_gcp_auth())
-        auth.append(_check_gcp_adc())
+        adc = _check_gcp_adc()
+        auth.append(adc)
+        if adc.status == "ok":
+            # Only meaningful with working credentials; a stale ADC is already a fail.
+            auth.append(_check_state_bucket())
     return {"Tooling": tooling, "Auth": auth, "Config": _check_config()}
 
 

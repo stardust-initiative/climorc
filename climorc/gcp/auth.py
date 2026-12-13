@@ -86,18 +86,37 @@ def adc_is_valid() -> bool:
 
 
 def check_gcp_authentication() -> None:
-    """Check if user is authenticated with gcloud."""
+    """Check that the gcloud CLI login works in the project climorc uses.
+
+    The probe runs with ``--project`` set to that project. Without it, gcloud probed its
+    own active project, so with a valid login whose default pointed at an unrelated
+    project the check passed even though nothing could reach the clusters. A configured
+    project (``CLIMORC_GCP_PROJECT`` / ``gcp.project``) also means gcloud needs no
+    default project at all.
+    """
+    from climorc.config import settings
+
     try:
-        result = subprocess.run(
-            ["gcloud", "config", "get-value", "project"], capture_output=True, text=True, check=False
-        )
+        project = settings.gcp.project
+        if not project:
+            result = subprocess.run(
+                ["gcloud", "config", "get-value", "project"], capture_output=True, text=True, check=False
+            )
+            project = result.stdout.strip() if result.returncode == 0 else ""
+            if not project:
+                _offer_login_or_exit("No default project set or authentication invalid.")
+                return
 
-        if result.returncode != 0 or not result.stdout.strip():
-            _offer_login_or_exit("No default project set or authentication invalid.")
-            return
-
         result = subprocess.run(
-            ["gcloud", "compute", "instances", "list", "--limit=1", "--format=value(name)"],
+            [
+                "gcloud",
+                "compute",
+                "instances",
+                "list",
+                "--limit=1",
+                "--format=value(name)",
+                f"--project={project}",
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -110,6 +129,45 @@ def check_gcp_authentication() -> None:
         console.print("[yellow]gcloud CLI not found.[/yellow]")
         console.print("[red]Please install Google Cloud SDK first.[/red]")
         raise typer.Exit(1)
+
+
+def adc_bucket_access(bucket: str) -> str:
+    """Whether Application Default Credentials can list objects in ``bucket``.
+
+    Returns ``"ok"``, ``"denied"`` (401/403), ``"missing"`` (404) or ``"error"``.
+    Terraform reads and writes every root's state through ADC, so valid credentials are
+    not enough: they must belong to an identity that can use the state bucket. A browser
+    login that picked the wrong Google account produces exactly that case, and it used
+    to surface only as a 403 halfway into ``terraform init``.
+
+    Only the HTTP status is used. The credentials and token stay inside google-auth's
+    session and are never logged or returned (#242).
+    """
+    import warnings
+
+    try:
+        import google.auth
+        from google.auth.transport.requests import AuthorizedSession
+
+        with warnings.catch_warnings():
+            # User credentials without a quota project warn on every call; storage reads
+            # do not need one, and the warning would bury doctor's own output.
+            warnings.simplefilter("ignore")
+            creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/devstorage.read_only"])
+            resp = AuthorizedSession(creds).get(
+                f"https://storage.googleapis.com/storage/v1/b/{bucket}/o",
+                params={"maxResults": 1, "fields": "kind"},
+                timeout=30,
+            )
+    except Exception:
+        return "error"
+    if resp.status_code == 200:
+        return "ok"
+    if resp.status_code in (401, 403):
+        return "denied"
+    if resp.status_code == 404:
+        return "missing"
+    return "error"
 
 
 def get_gcp_project_id() -> str:
