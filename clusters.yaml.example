@@ -74,10 +74,6 @@ gcp:
       zone: europe-west4-b
       network: cesm-vpc-euw4
       partitions: {h4d: {default: true}, h3: {}, c2d: {}}
-      # One-time state migration (root -> module.cluster). Omitting it makes
-      # Terraform plan destroy+create instead of a rename; drop it only once the
-      # migration is confirmed applied against this cluster's real state.
-      extra_files: [moved.tf]
     euw4-dev:
       zone: europe-west4-b
       network: cesm-vpc-dev
@@ -107,8 +103,6 @@ aws:
       zone: eu-north-1b
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
       bucket: "{prefix}-cesm-data"
-      # See euw4: the root -> module.cluster state migration.
-      extra_files: [moved.tf]
       # Genuinely account-specific — these cannot be derived and must be yours.
       tfvars:
         pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-...

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `moved.tf` state-migration blocks: `{aws,gcp}/terraform/cesm-hpc/extras/moved.tf` and
+  `modules/cluster/moved.tf`. They moved resources from a pre-module layout that only
+  one organisation's state ever had. **Before upgrading, remove `extra_files: [moved.tf]`
+  from `clusters.yaml`**; naming a missing extra file is an error. If you have state
+  from before the `module.cluster` refactor, apply with the previous release first.
+
 - `gcp/terraform/cesm-hpc/configs/config_batch_{euw4,usc1}.xml`, and the per-region
   `config_batch_<code>.xml` name GCP clusters derived. GCP renders its CIME batch XML from
   the cluster's partitions, so these files were only read by the role's verbatim-copy

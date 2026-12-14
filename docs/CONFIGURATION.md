@@ -254,7 +254,7 @@ the common case short, not to become the only way to express a cluster:
 | a Terraform input the entry does not name | `tfvars:` — passed straight into `terraform.tfvars` |
 | a different custom image family on one cluster (e.g. to canary a new image on dev) | `image_family:` — overrides the cloud-wide `gcp.image_family` |
 | a **gcluster blueprint** var: Lustre size or tier, machine or disk type, the RDMA CIDR | `blueprint_vars:` — applied last, so it overrides derived values too |
-| an extra Terraform file in the root (`moved.tf`) | `extra_files:` — linked from `<cloud>/terraform/cesm-hpc/extras/` |
+| an extra Terraform file in the root (e.g. a one-time `moved.tf`) | `extra_files:` — linked from `<cloud>/terraform/cesm-hpc/extras/` |
 | a vendored slurm-gcp fix, on this cluster only | `patches:` — see **Vendored slurm-gcp Patches** in [AGENTS.md](../AGENTS.md) |
 | a different mods repo, branch or alias on this cluster only | `cesm_mods:` — merged over the top-level block (below) |
 | a topology the shapes do not cover (new partition kind, a login node, a different filesystem) | a **new shape template** — engineering, see [new-deployment.md](new-deployment.md) |

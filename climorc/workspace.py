@@ -353,11 +353,11 @@ def render_deployment(cfg: dict, *, prefix: str) -> Path:
 def _render_extra_files(dep: Path, cfg: dict) -> None:
     """Link the extra Terraform files this cluster names, and drop ones it no longer does.
 
-    ``moved.tf`` is why this exists. A ``moved`` block tells Terraform a resource was
-    renamed; without it Terraform sees the old address gone and the new one absent from
-    state and plans **destroy + create**. Rendering a root that quietly lacks one is the
-    difference between a rename and losing a prod cluster, so a named-but-missing file
-    is an error rather than a skip.
+    A one-time ``moved.tf`` is the typical file. A ``moved`` block tells Terraform a
+    resource was renamed; without it Terraform sees the old address gone and the new
+    one absent from state and plans **destroy + create**. Rendering a root that quietly
+    lacks one is the difference between a rename and losing a cluster, so a
+    named-but-missing file is an error rather than a skip.
     """
     available = tool_root() / cfg["cloud"] / "terraform" / "cesm-hpc" / "extras"
     wanted = set(cfg.get("extra_files") or [])

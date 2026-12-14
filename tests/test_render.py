@@ -202,6 +202,30 @@ def test_naming_a_missing_patch_is_an_error(tmp_path, monkeypatch):
         workspace.render_deployment(cfg, prefix=PREFIX)
 
 
+def test_extra_files_are_linked_by_name_and_dropped_when_unnamed(tmp_path, monkeypatch):
+    """`extra_files:` links a named file from extras/ (e.g. a one-time moved.tf)."""
+    fake_tool_tree(tmp_path, monkeypatch)
+    extras = tmp_path / "tool" / "gcp" / "terraform" / "cesm-hpc" / "extras"
+    extras.unlink()  # the fake tree links the real extras/; this test owns its own
+    extras.mkdir()
+    (extras / "moved.tf").write_text("moved {\n  from = a.b\n  to   = c.d\n}\n")
+
+    entry = dict(FIXTURE["gcp"]["clusters"]["beta-dev"])
+    entry.pop("patches", None)
+    dep = workspace.render_deployment(cfg_for("gcp", "beta-dev", {**entry, "extra_files": ["moved.tf"]}), prefix=PREFIX)
+    assert (dep / "moved.tf").resolve() == (extras / "moved.tf").resolve()
+
+    dep = workspace.render_deployment(cfg_for("gcp", "beta-dev", entry), prefix=PREFIX)
+    assert not (dep / "moved.tf").exists(), "a file the entry no longer names must not linger"
+
+
+def test_naming_a_missing_extra_file_is_an_error():
+    """Loud, not silent: a root missing its moved block would plan destroy + create."""
+    entry = {**FIXTURE["gcp"]["clusters"]["alpha"], "extra_files": ["nope.tf"]}
+    with pytest.raises(FileNotFoundError, match="nope.tf"):
+        workspace.render_deployment(cfg_for("gcp", "alpha", entry), prefix=PREFIX)
+
+
 # ---------------------------------------------------------------------------
 # AWS sane defaults. The goal is that a new cluster needs its zone plus the values
 # that are genuinely account-specific -- not a restatement of every convention.

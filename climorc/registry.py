@@ -466,9 +466,9 @@ def normalize_gcp(
         # before prod. See "Vendored slurm-gcp Patches" in AGENTS.md.
         "patches": list(entry.get("patches") or []),
         # Extra Terraform files to place in the rendered root, by filename in
-        # <cloud>/terraform/cesm-hpc/extras/ -- `moved.tf` being the one that matters:
-        # omitting a live `moved` block makes Terraform plan destroy+create instead of
-        # a rename. Named per cluster because state migrations are per cluster.
+        # <cloud>/terraform/cesm-hpc/extras/ -- typically a one-time `moved.tf`: omitting
+        # a live `moved` block makes Terraform plan destroy+create instead of a rename.
+        # Named per cluster because state migrations are per cluster.
         "extra_files": list(entry.get("extra_files") or []),
     }
     # apply-cesm-mods defaults for this cluster (see resolve_cesm_mods).
@@ -524,7 +524,7 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         "config_batch": entry.get("config_batch") or "config_batch.xml",
         "tfvars": entry.get("tfvars") or {},
         # See the GCP normalizer: extra Terraform files from
-        # aws/terraform/cesm-hpc/extras/, `moved.tf` above all.
+        # aws/terraform/cesm-hpc/extras/.
         "extra_files": list(entry.get("extra_files") or []),
     }
     # apply-cesm-mods defaults for this cluster (see resolve_cesm_mods).

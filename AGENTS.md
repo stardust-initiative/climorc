@@ -71,7 +71,7 @@ Two rules for changing the renderer, both learned the hard way:
   up missing it and nothing errors. Add the file to the fixture's coverage so the
   snapshot records it.
 - **Prefer a generic hook to a new branch.** `tfvars:` (Terraform inputs),
-  `blueprint_vars:` (gcluster vars), `extra_files:` (`moved.tf` and friends) and
+  `blueprint_vars:` (gcluster vars), `extra_files:` (one-time `moved.tf` state migrations) and
   `patches:` (vendored slurm-gcp fixes) already cover per-cluster variation. Reach for
   a template edit only when the *architecture* differs, because a template is shared by
   every cluster of that shape.
