@@ -172,6 +172,23 @@ def _find_cluster(configs: dict, wanted: str) -> dict:
     raise ClimorcError(f"Unknown cluster '{wanted}'. Available (alias (cluster_name)): {_known(configs)}")
 
 
+def _default_cluster_value(settings, key: str) -> str:
+    """``key`` of the registry's default cluster for a cloud, or ``""``.
+
+    Region/zone/bucket defaults are read from the registry rather than hardcoded: a
+    built-in default would be one organisation's region. A registry that names no
+    default cluster but holds exactly one uses that one. Anything else (no registry,
+    an ambiguous one, an entry that does not normalise) yields ``""``, and the
+    command that needs the value asks for it.
+    """
+    try:
+        configs = settings.cluster_configs
+        wanted = settings.default_cluster or (next(iter(configs)) if len(configs) == 1 else "")
+        return str(_find_cluster(configs, wanted).get(key) or "") if wanted else ""
+    except Exception:  # a broken registry must not stop climorc importing
+        return ""
+
+
 def _cloud_image_family(cloud: str, fallback: str) -> str:
     return (_CLUSTERS.get(cloud) or {}).get("image_family") or fallback
 
@@ -213,7 +230,9 @@ class AWSSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CLIMORC_AWS_", **_env_file_cfg)
 
     prefix: str = _prefix_field()
-    default_region: str = "eu-north-1"
+    # Region of the registry's default AWS cluster (see _default_cluster_value);
+    # CLIMORC_AWS_DEFAULT_REGION overrides. Empty when the registry cannot say.
+    default_region: str | None = None
     # AWS CLI profile (org-specific). Empty = default credential chain; consumers
     # omit --profile when unset. Set via CLIMORC_AWS_DEFAULT_PROFILE.
     default_profile: str = Field(default_factory=lambda: _registry_default("aws", "profile"))
@@ -227,9 +246,9 @@ class AWSSettings(BaseSettings):
     ws_ebs_volume_size: int = 500
     iam_instance_profile: str = "ParallelClusterS3Access"
     s3_bucket: str | None = None
-    # Bucket mounted by default on a new workstation (the example registry's AWS cluster). Workstations
+    # Bucket mounted by default on a new workstation: the default cluster's. Workstations
     # are analysis boxes, not tied to a cluster; mount others on demand via
-    # `climorc aws ws mount`. Override with the CLIMORC_* env var.
+    # `climorc aws ws mount`. Override with CLIMORC_AWS_WS_DEFAULT_BUCKET.
     ws_default_bucket: str | None = None
     tasks_per_node: int = 192
     default_cluster: str = _cloud_default_cluster("aws")
@@ -241,8 +260,10 @@ class AWSSettings(BaseSettings):
             self.default_key_name = f"{self.prefix}-cesm-parallelcluster"
         if self.s3_bucket is None:
             self.s3_bucket = f"{self.prefix}-cesm-data"
+        if self.default_region is None:
+            self.default_region = _default_cluster_value(self, "region")
         if self.ws_default_bucket is None:
-            self.ws_default_bucket = f"{self.prefix}-cesm-data"
+            self.ws_default_bucket = _default_cluster_value(self, "s3_bucket")
         return self
 
     @property
@@ -279,26 +300,23 @@ class GCPSettings(BaseSettings):
     # NB: cluster deploy/destroy do NOT use this — they take the project from the
     # deployment's terraform.tfvars, the same source `terraform apply` reads.
     project: str = Field(default_factory=lambda: _registry_default("gcp", "project"))
-    default_zone: str = "europe-west4-b"
+    # Zone of the registry's default GCP cluster (see _default_cluster_value);
+    # CLIMORC_GCP_DEFAULT_ZONE overrides. Empty when the registry cannot say.
+    default_zone: str | None = None
     default_machine_type: str = "n2-standard-32"
     default_boot_disk_size: int = 2000
     # Compute service account (account-specific — no default; set via
     # CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT, e.g. "<PROJECT_NUMBER>-compute@developer.gserviceaccount.com").
     default_service_account: str = ""
-    # Per-region analysis-workstation service-account account IDs (not full emails).
-    # A workstation launches as the least-privilege SA for its region so climorc can
-    # reach the controller over IAP with no copied credentials; the full email is
-    # derived at runtime as "{id}@{project_id}.iam.gserviceaccount.com". Each SA is a
-    # project-level resource created per-deployment by the GCP iam Terraform module,
-    # so any zone in the region maps to it (workstations need not share the cluster's
-    # zone). A dev deployment shares a region with its prod counterpart, so a region
-    # maps to the prod SA. Override via CLIMORC_GCP_WS_SERVICE_ACCOUNTS (JSON).
-    ws_service_accounts: dict[str, str] = {
-        "europe-west4": "cesm-analysis-ws-euw4b",
-        "us-central1": "cesm-analysis-ws-usc1b",
-    }
-    # Fallback workstation SA account ID for a launch region not in the map above.
-    ws_service_account_id: str = "cesm-analysis-ws-euw4b"
+    # Analysis-workstation service-account account IDs (not full emails), by region.
+    # A workstation launches as the least-privilege SA a cluster's deployment created
+    # (the GCP iam Terraform module), so climorc can reach the controller over IAP
+    # with no copied credentials; the email is "{id}@{project_id}.iam.gserviceaccount.com".
+    # Normally empty: ws_service_account_for_zone() derives the ID from the registry.
+    # CLIMORC_GCP_WS_SERVICE_ACCOUNTS (JSON, region -> ID) and
+    # CLIMORC_GCP_WS_SERVICE_ACCOUNT_ID (one ID for every region) override it.
+    ws_service_accounts: dict[str, str] = {}
+    ws_service_account_id: str = ""
     default_ssh_user: str = "ubuntu"
     ws_boot_disk_size: str = "100GB"
     # GCP image family: what `climorc gcp image build` publishes to, what `image list`
@@ -307,10 +325,9 @@ class GCPSettings(BaseSettings):
     # in clusters.yaml) like default_cluster, with a code fallback;
     # CLIMORC_GCP_IMAGE_FAMILY still overrides.
     image_family: str = _cloud_image_family("gcp", registry.DEFAULT_GCP_IMAGE_FAMILY)
-    gcs_bucket: str | None = None
-    # Bucket mounted by default on a new workstation (the example registry's usc1 cluster). Workstations
+    # Bucket mounted by default on a new workstation: the default cluster's. Workstations
     # are analysis boxes, not tied to a cluster; mount others on demand via
-    # `climorc gcp ws mount`. Override with the CLIMORC_* env var.
+    # `climorc gcp ws mount`. Override with CLIMORC_GCP_WS_DEFAULT_BUCKET.
     ws_default_bucket: str | None = None
     h3_tasks_per_node: int = 88
     c2d_tasks_per_node: int = 112
@@ -319,10 +336,10 @@ class GCPSettings(BaseSettings):
     @model_validator(mode="after")
     def _compose_prefixed_names(self) -> "GCPSettings":
         """Fill any {prefix}-* name not explicitly set from the org prefix."""
-        if self.gcs_bucket is None:
-            self.gcs_bucket = f"{self.prefix}-model-data-euw4"
+        if self.default_zone is None:
+            self.default_zone = _default_cluster_value(self, "zone")
         if self.ws_default_bucket is None:
-            self.ws_default_bucket = f"{self.prefix}-model-data-usc1"
+            self.ws_default_bucket = _default_cluster_value(self, "gcs_bucket")
         return self
 
     @property
@@ -345,13 +362,42 @@ class GCPSettings(BaseSettings):
         return _find_cluster(self.cluster_configs, alias or self.default_cluster)
 
     def ws_service_account_for_zone(self, zone: str) -> str:
-        """Workstation SA account ID for a launch zone (matched by region), with fallback.
+        """Workstation SA account ID for a launch zone.
 
-        The SA is a per-region deployment resource, so a workstation in any zone of a
-        region uses it (e.g. both us-central1-a and us-central1-b map to the usc1 SA).
+        The SA is a project-level resource each cluster deployment creates, so a
+        workstation in any zone of a region uses that region's cluster's SA, and the
+        default cluster's SA serves a region with no cluster (workstations need not
+        share a cluster's zone). Within a region the default cluster wins, then one in
+        the same zone, then prod over dev: the deployment most likely to outlive the
+        workstation.
         """
+        from climorc.workspace import gcp_tfvars
+
         region = zone.rsplit("-", 1)[0]
-        return self.ws_service_accounts.get(region, self.ws_service_account_id)
+        if region in self.ws_service_accounts:
+            return self.ws_service_accounts[region]
+        if self.ws_service_account_id:
+            return self.ws_service_account_id
+
+        def sa_of(cfg: dict) -> str:
+            try:
+                return gcp_tfvars(cfg)["workstation_service_account_name"]
+            except KeyError:  # an explicit-schema entry: Terraform inputs not derivable
+                return ""
+
+        configs = self.cluster_configs
+        ranked = sorted(
+            (c for c in configs.values() if c.get("region") == region),
+            key=lambda c: (c.get("alias") != self.default_cluster, c.get("zone") != zone, bool(c.get("dev"))),
+        )
+        default = configs.get(self.default_cluster)
+        for cfg in [*ranked, *([default] if default else [])]:
+            if sa := sa_of(cfg):
+                return sa
+        raise ClimorcError(
+            f"No workstation service account for {zone}: no cluster in clusters.yaml provides one. "
+            "Set CLIMORC_GCP_WS_SERVICE_ACCOUNT_ID, or deploy a cluster in the project first."
+        )
 
 
 class CesmSettings(BaseSettings):

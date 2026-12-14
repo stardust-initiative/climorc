@@ -13,7 +13,7 @@ class TestBuiltInDefaults:
         from climorc.config import AWSSettings
 
         s = AWSSettings(_env_file=None)
-        assert s.default_region == "eu-north-1"
+        assert s.default_region == "xx-north-1"  # the default cluster's
         # Org-specific: no built-in default (empty = default credential chain).
         assert s.default_profile == ""
         assert s.default_ssh_user == "ubuntu"
@@ -57,7 +57,7 @@ class TestBuiltInDefaults:
         from climorc.config import GCPSettings
 
         s = GCPSettings(_env_file=None)
-        assert s.default_zone == "europe-west4-b"
+        assert s.default_zone == "xx-west1-b"  # the default cluster's
         assert s.default_machine_type == "n2-standard-32"
         assert s.default_boot_disk_size == 2000
         # Account-specific: no built-in default (set via CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT).
@@ -65,17 +65,13 @@ class TestBuiltInDefaults:
         # GCP project for admin ops: the registry's `gcp.project` (no built-in default;
         # with none, get_gcp_project_id falls back to `gcloud config`).
         assert s.project == "my-gcp-project"
-        assert s.ws_service_account_id == "cesm-analysis-ws-euw4b"
-        # Workstation SA is resolved per launch zone (matched by region); usc1 gets
-        # its own SA from any of its zones, and an unmapped region falls back to euw4b.
-        assert s.ws_service_account_for_zone("europe-west4-b") == "cesm-analysis-ws-euw4b"
-        assert s.ws_service_account_for_zone("us-central1-b") == "cesm-analysis-ws-usc1b"
-        assert s.ws_service_account_for_zone("us-central1-a") == "cesm-analysis-ws-usc1b"
-        assert s.ws_service_account_for_zone("asia-east1-a") == "cesm-analysis-ws-euw4b"
+        # No built-in workstation SA: it is derived from the registry's clusters.
+        assert s.ws_service_accounts == {}
+        assert s.ws_service_account_id == ""
         assert s.default_ssh_user == "ubuntu"
         assert s.ws_boot_disk_size == "100GB"
         assert s.image_family == "cesm-slurm-rocky9"
-        assert s.gcs_bucket == "myorg-model-data-euw4"
+        assert s.ws_default_bucket == "myorg-model-data-xxw1"  # the default cluster's
         assert s.h3_tasks_per_node == 88
         assert s.c2d_tasks_per_node == 112
         assert s.default_cluster == "alpha"
@@ -250,6 +246,65 @@ class TestTypeValidation:
         assert isinstance(s.h3_tasks_per_node, int)
 
 
+class TestDefaultsFromTheRegistry:
+    """Region, zone, workstation SA and bucket defaults come from clusters.yaml (none built in)."""
+
+    def test_workstation_sa_follows_the_launch_region(self):
+        from climorc.config import GCPSettings
+
+        s = GCPSettings(_env_file=None)
+        # The default cluster's region: its SA.
+        assert s.ws_service_account_for_zone("xx-west1-c") == "cesm-analysis-ws-xxw1b"
+        # Another region: its prod cluster in the same zone, over dev and other zones.
+        assert s.ws_service_account_for_zone("xx-east1-b") == "cesm-analysis-ws-xxe1b"
+        assert s.ws_service_account_for_zone("xx-east1-a") == "cesm-analysis-ws-xxe1a"
+        # A region with no cluster: the default cluster's (an SA is project-wide).
+        assert s.ws_service_account_for_zone("yy-south9-a") == "cesm-analysis-ws-xxw1b"
+
+    def test_workstation_sa_overrides_win(self):
+        from climorc.config import GCPSettings
+
+        s = GCPSettings(_env_file=None, ws_service_accounts={"xx-east1": "mapped"})
+        assert s.ws_service_account_for_zone("xx-east1-b") == "mapped"
+        s = GCPSettings(_env_file=None, ws_service_account_id="everywhere")
+        assert s.ws_service_account_for_zone("xx-east1-b") == "everywhere"
+
+    def test_a_cluster_tfvars_override_of_the_sa_name_is_honoured(self, monkeypatch):
+        import climorc.config as config
+
+        reg = {"gcp": {"default_cluster": "a", "clusters": {"a": {"zone": "xx-west1-b"}}}}
+        reg["gcp"]["clusters"]["a"]["tfvars"] = {"workstation_service_account_name": "custom-ws"}
+        monkeypatch.setattr(config, "_CLUSTERS", reg)
+        assert config.GCPSettings(_env_file=None).ws_service_account_for_zone("xx-west1-b") == "custom-ws"
+
+    def test_no_registry_means_no_defaults_and_a_clear_error(self, monkeypatch):
+        import climorc.config as config
+
+        monkeypatch.setattr(config, "_CLUSTERS", {})
+        a, g = config.AWSSettings(_env_file=None), config.GCPSettings(_env_file=None)
+        assert (a.default_region, a.ws_default_bucket) == ("", "")
+        assert (g.default_zone, g.ws_default_bucket) == ("", "")
+        with pytest.raises(ClimorcError, match="CLIMORC_GCP_WS_SERVICE_ACCOUNT_ID"):
+            g.ws_service_account_for_zone("xx-west1-b")
+
+    def test_a_single_cluster_is_the_default_without_naming_it(self, monkeypatch):
+        import climorc.config as config
+
+        monkeypatch.setattr(config, "_CLUSTERS", {"aws": {"clusters": {"only": {"zone": "xx-north-1c"}}}})
+        # default_cluster's field default is bound at import; this registry names none.
+        assert config.AWSSettings(_env_file=None, default_cluster="").default_region == "xx-north-1"
+
+    def test_env_overrides_the_derived_values(self, monkeypatch):
+        from climorc.config import AWSSettings, GCPSettings
+
+        monkeypatch.setenv("CLIMORC_AWS_DEFAULT_REGION", "zz-east-1")
+        monkeypatch.setenv("CLIMORC_GCP_DEFAULT_ZONE", "zz-east1-b")
+        monkeypatch.setenv("CLIMORC_GCP_WS_DEFAULT_BUCKET", "my-bucket")
+        assert AWSSettings(_env_file=None).default_region == "zz-east-1"
+        g = GCPSettings(_env_file=None)
+        assert (g.default_zone, g.ws_default_bucket) == ("zz-east1-b", "my-bucket")
+
+
 class TestDotEnvFile:
     """Test .env file loading."""
 
@@ -271,8 +326,8 @@ class TestDotEnvFile:
         s = AWSSettings(_env_file=env_file)
         assert s.default_profile == "my-org"
         assert s.s3_bucket == "my-org-cesm-data"
-        # Non-overridden fields keep their generic defaults
-        assert s.default_region == "eu-north-1"
+        # Non-overridden fields keep their derived defaults
+        assert s.default_region == "xx-north-1"
 
     def test_env_var_takes_precedence_over_file(self, tmp_path, monkeypatch):
         env_file = tmp_path / ".env"
@@ -357,7 +412,7 @@ class TestPrefixNaming:
         assert a.s3_bucket == "acme-cesm-data"
         assert a.default_key_name == "acme-cesm-parallelcluster"
         assert a.get_cluster_config("delta-dev")["s3_bucket"] == "acme-model-data-xxn1-dev"
-        assert g.gcs_bucket == "acme-model-data-euw4"
+        assert g.ws_default_bucket == "acme-model-data-xxw1"
         assert g.get_cluster_config("beta")["gcs_bucket"] == "acme-model-data-xxe1"
 
     def test_prefix_from_env_var(self, monkeypatch):
@@ -380,13 +435,14 @@ class TestPrefixNaming:
         env.write_text("CLIMORC_PREFIX=acme\n")
         assert AWSSettings(_env_file=env).s3_bucket == "acme-cesm-data"
         assert AWSSettings(_env_file=env).default_key_name == "acme-cesm-parallelcluster"
-        assert GCPSettings(_env_file=env).gcs_bucket == "acme-model-data-euw4"
+        assert GCPSettings(_env_file=env).ws_default_bucket == "acme-model-data-xxw1"
 
     def test_prefix_composes_workstation_default_buckets(self):
         from climorc.config import AWSSettings, GCPSettings
 
-        assert AWSSettings(_env_file=None, prefix="acme").ws_default_bucket == "acme-cesm-data"
-        assert GCPSettings(_env_file=None, prefix="acme").ws_default_bucket == "acme-model-data-usc1"
+        # The default cluster's buckets. The fixture names delta's explicitly.
+        assert AWSSettings(_env_file=None, prefix="acme").ws_default_bucket == "myorg-cesm-data"
+        assert GCPSettings(_env_file=None, prefix="acme").ws_default_bucket == "acme-model-data-xxw1"
 
     def test_prefix_composes_sync_job_descriptions(self):
         from climorc.config import SyncSettings
@@ -400,7 +456,7 @@ class TestPrefixNaming:
 
         a = AWSSettings(_env_file=None)
         g = GCPSettings(_env_file=None)
-        for name in (a.s3_bucket, a.default_key_name, a.ws_default_bucket, g.gcs_bucket, g.ws_default_bucket):
+        for name in (a.s3_bucket, a.default_key_name, a.ws_default_bucket, g.ws_default_bucket):
             assert name.startswith("myorg-"), name
 
 

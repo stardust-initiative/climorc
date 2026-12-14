@@ -18,7 +18,7 @@ _BAKERY = "gcp/bakery/cesm-hpc"
 
 @app.command("build")
 def gcp_image_build(
-    zone: str = typer.Option(settings.gcp.default_zone, "--zone", "-z", help="Zone to build in"),
+    zone: str = typer.Option(settings.gcp.default_zone or ..., "--zone", "-z", help="Zone to build in"),
     family: str = typer.Option(settings.gcp.image_family, "--family", "-f", help="Image family to publish to"),
     service_account: str | None = typer.Option(None, "--service-account", help="Builder service account email"),
     network: str | None = typer.Option(None, "--network", help="Builder VPC"),

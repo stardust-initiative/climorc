@@ -2,7 +2,9 @@
 
 from climorc.config import settings
 
-AWS_DEFAULT_REGION = settings.aws.default_region
+# The default cluster's region. When the registry cannot supply one, `...` makes every
+# `--region` option that defaults to it required, rather than guessing a region.
+AWS_DEFAULT_REGION = settings.aws.default_region or ...
 AWS_DEFAULT_PROFILE = settings.aws.default_profile
 AWS_DEFAULT_SSH_USER = settings.aws.default_ssh_user
 AWS_DEFAULT_KEY_NAME = settings.aws.default_key_name

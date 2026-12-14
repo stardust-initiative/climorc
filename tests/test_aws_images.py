@@ -52,7 +52,7 @@ def test_build_image(mocker):
     cmds = [c.args[0] for c in run_mock.call_args_list]
     assert cmds[0] == ["packer", "init", "cesm-slurm.pkr.hcl"]
     assert cmds[1][:2] == ["packer", "build"]
-    assert "aws_region=eu-north-1" in cmds[1]  # default region
+    assert "aws_region=xx-north-1" in cmds[1]  # default region
     assert cmds[1][-1] == "cesm-slurm.pkr.hcl"
     assert str(run_mock.call_args_list[1].kwargs["cwd"]).endswith("aws/bakery/cesm-hpc")
 

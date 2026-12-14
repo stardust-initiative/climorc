@@ -271,7 +271,18 @@ def discover(
     the naming convention, so an org that renamed a bucket by hand should check the
     output before saving it.
     """
-    aws_regions = {settings.aws.default_region, *region}
+    # No registry yet is the normal case here, so fall back to the AWS CLI's own region
+    # variables before giving up on AWS; --region adds more.
+    aws_regions = {
+        r
+        for r in (
+            settings.aws.default_region,
+            os.environ.get("AWS_REGION"),
+            os.environ.get("AWS_DEFAULT_REGION"),
+            *region,
+        )
+        if r
+    }
     aws_entries: dict = {}
     for aws_region in sorted(aws_regions):
         aws_entries.update(_discover_aws(aws_region))

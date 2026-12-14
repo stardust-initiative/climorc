@@ -65,7 +65,7 @@ def test_build_image(mocker):
     assert cmds[0] == ["packer", "init", "cesm-slurm.pkr.hcl"]
     assert cmds[1][:2] == ["packer", "build"]
     assert "project_id=test-proj" in cmds[1]
-    assert "zone=europe-west4-b" in cmds[1]  # default zone
+    assert "zone=xx-west1-b" in cmds[1]  # the default cluster's zone
     assert cmds[1][-1] == "cesm-slurm.pkr.hcl"
     assert "enable_observability=false" not in cmds[1]
     assert "image_family=cesm-slurm-rocky9" in cmds[1]  # default family

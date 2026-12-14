@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `CLIMORC_GCP_GCS_BUCKET` (`settings.gcp.gcs_bucket`): nothing read it. Each cluster's
+  bucket comes from `clusters.yaml`.
+
 - The example deployment directories (`{aws,gcp}/terraform/cesm-hpc/deployments/*`) and
   Ansible inventories (`{aws,gcp}/ansible/inventories/*`). Nothing read them at runtime:
   every cluster is rendered from `clusters.yaml`. They were the test suite's golden
@@ -19,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must point at a copy in the config root (`climorc clusters render` produces one).
 
 ### Changed
+
+- No setting defaults to a particular region. The AWS default region, the GCP default
+  zone, a workstation's default bucket and its service account are read from
+  `clusters.yaml`. The region and zone come from the default cluster. The service
+  account is that of a cluster in the workstation's region, else the default
+  cluster's, as Terraform names it. They used to be hardcoded (`eu-north-1`,
+  `europe-west4-b`, `{prefix}-model-data-usc1`, `cesm-analysis-ws-euw4b`/`-usc1b`).
+  The `CLIMORC_*` variables still override them. With no registry, `--region`/`--zone`
+  become required instead of silently defaulting. `climorc clusters discover` also
+  honours `AWS_REGION`/`AWS_DEFAULT_REGION`.
 
 - Per-cluster cost roots come from clusters.yaml. climorc used to ship one directory per
   cluster for two specific clusters (`aws-cost-eun1b-prod`, `gcp-cost-euw4b-prod`), with

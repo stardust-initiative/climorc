@@ -111,17 +111,22 @@ The variables are grouped by section; the section name is part of the env prefix
 |---|---|---|
 | Core | `CLIMORC_` | `CLIMORC_PREFIX`, `CLIMORC_HOME`, `CLIMORC_CLUSTERS_FILE`, `CLIMORC_BUCKET_SYNC_FILE` |
 | AWS | `CLIMORC_AWS_` | `CLIMORC_AWS_DEFAULT_PROFILE`, `CLIMORC_AWS_DEFAULT_REGION`, `CLIMORC_AWS_S3_BUCKET` |
-| GCP | `CLIMORC_GCP_` | `CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT`, `CLIMORC_GCP_DEFAULT_ZONE`, `CLIMORC_GCP_GCS_BUCKET` |
+| GCP | `CLIMORC_GCP_` | `CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT`, `CLIMORC_GCP_DEFAULT_ZONE`, `CLIMORC_GCP_WS_DEFAULT_BUCKET` |
 | Paths | `CLIMORC_PATH_` | `CLIMORC_PATH_WS_OUTPUT_DIR`, `CLIMORC_PATH_SHARED_CESM_DIR` |
 | Sync | `CLIMORC_SYNC_` | `CLIMORC_SYNC_GCP_PROJECT` |
 | Cost | `CLIMORC_COST_` | `CLIMORC_COST_GCP_PROJECT`, `CLIMORC_COST_GCP_COST_DATASET` |
 | Observe | `CLIMORC_OBSERVE_` | `CLIMORC_OBSERVE_CLICKHOUSE_API_KEY_ID` (+ secret, org/service IDs) |
 | CESM mods (**deprecated**) | `CLIMORC_CESM_` | `CLIMORC_CESM_MODS_GH_ORG`, `CLIMORC_CESM_MODS_REPO`, `CLIMORC_CESM_MODS_SECRET`, `CLIMORC_CESM_MODS_ALIASES` — moved to `cesm_mods:` in [`clusters.yaml`](#cesm-mods-cesm_mods). Honoured for one more release, with a warning, only for a cluster whose `clusters.yaml` declares no `cesm_mods`; see [cesm-mods.md](cesm-mods.md) |
 
-Most `{prefix}-*` names (`CLIMORC_AWS_S3_BUCKET`, `CLIMORC_GCP_GCS_BUCKET`, key
-name, …) are **composed from `CLIMORC_PREFIX`** if you don't set them explicitly —
-so setting the prefix is usually enough. Setting a specific bucket var overrides
-the composed default.
+Most `{prefix}-*` names (`CLIMORC_AWS_S3_BUCKET`, key name, …) are **composed
+from `CLIMORC_PREFIX`** if you don't set them explicitly, so setting the prefix is
+usually enough. Setting a specific bucket var overrides the composed default.
+
+Nothing defaults to a particular region. The default region and zone, the
+workstation's default bucket and its service account all come from
+`clusters.yaml` (the default cluster's, or a cluster in the workstation's region);
+the env vars above override them. With no registry, a command that needs a region
+or zone asks for `--region`/`--zone`.
 
 **Account-specific vars with an empty default** (you must set these, or leave the
 matching feature unused):
@@ -451,7 +456,7 @@ settings, so ansible's `lookup('env', …)` and the cloud tools see the same val
 | `CLIMORC_PREFIX` | Org prefix; injected into every admin subprocess (ansible `lookup('env', 'CLIMORC_PREFIX')`, `{prefix}-*` names). |
 | `CLIMORC_AWS_DEFAULT_PROFILE` | AWS CLI profile; injected as-is for admin subprocesses. Empty = default credential chain. |
 | `CLIMORC_GCP_PROJECT` | GCP project for `image build` (empty falls back to the active `gcloud config`). Cluster deploy takes its project from the deployment's `terraform.tfvars`. |
-| `CLIMORC_AWS_DEFAULT_REGION` | AWS region; defaults to `eu-north-1`. |
+| `CLIMORC_AWS_DEFAULT_REGION` | AWS region for commands not tied to a cluster; defaults to the default AWS cluster's. |
 
 ## Secrets (not in the repo)
 

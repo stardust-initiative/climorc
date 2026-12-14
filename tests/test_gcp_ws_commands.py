@@ -42,22 +42,22 @@ def test_launch_uses_dedicated_workstation_service_account(mocker):
     assert result.exit_code == 0
     # 4th positional arg is the service account passed to gcloud.
     service_account = mock_create.call_args.args[3]
-    assert service_account == "cesm-analysis-ws-euw4b@test-project.iam.gserviceaccount.com"
+    assert service_account == "cesm-analysis-ws-xxw1b@test-project.iam.gserviceaccount.com"
     # Never the broad default compute service account.
     assert "developer.gserviceaccount.com" not in service_account
 
 
 def test_launch_uses_zone_specific_service_account(mocker):
-    """A usc1 workstation launches as its own SA, not euw4b's (zone-keyed)."""
+    """A workstation in another region launches as that region's cluster's SA."""
     mocker.patch("climorc.gcp.ws.check_gcp_authentication")
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch("climorc.gcp.ws.get_current_user", return_value="testuser")
     mock_create = mocker.patch("climorc.gcp.ws.gcp_create_workstation_instance")
 
-    result = runner.invoke(app, ["gcp", "ws", "launch", "test-ws", "--zone", "us-central1-b"])
+    result = runner.invoke(app, ["gcp", "ws", "launch", "test-ws", "--zone", "xx-east1-b"])
     assert result.exit_code == 0
     service_account = mock_create.call_args.args[3]
-    assert service_account == "cesm-analysis-ws-usc1b@test-project.iam.gserviceaccount.com"
+    assert service_account == "cesm-analysis-ws-xxe1b@test-project.iam.gserviceaccount.com"
 
 
 def test_launch_error(mocker):
@@ -383,9 +383,9 @@ def test_launch_default_bucket(mocker):
 
     result = runner.invoke(app, ["gcp", "ws", "launch", "test-ws"])
     assert result.exit_code == 0
-    # Workstation mounts the hardcoded default bucket (GCP US prod) at ~/model-data.
+    # Workstation mounts the default cluster's bucket at ~/model-data.
     script = captured_script["content"]
-    assert "myorg-model-data-usc1" in script
+    assert "myorg-model-data-xxw1" in script
     assert "/home/ubuntu/model-data " in script
 
 
