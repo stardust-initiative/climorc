@@ -1,5 +1,6 @@
 """The capability table is the single source; nothing may disagree with it."""
 
+import pytest
 import yaml
 
 from climorc import machines, registry, workspace
@@ -41,19 +42,45 @@ def test_unknown_family_is_rejected_by_name():
         raise AssertionError("expected ClimorcError")
 
 
-def test_blueprint_literals_match_the_capability_table():
-    """Every machine/disk/bandwidth literal in a shape template must match the table.
+def test_blueprint_templates_hold_no_machine_or_disk_type():
+    """Templates leave every machine/disk type to the renderer, which reads the table.
 
-    These lived in the templates in triplicate before the table existed; this is the
-    guard that stops them drifting back apart (#224).
+    These lived in the templates in triplicate before the table existed, and drifted
+    (#224). Now machines.py is the only place an instance type is written.
     """
     for template in ("multi.yaml", "h4d.yaml"):
         v = yaml.safe_load((BLUEPRINTS / template).read_text())["vars"]
-        for part, fam in machines.GCP_FAMILIES.items():
-            if f"{part}_machine_type" not in v:
-                continue  # this shape has no such partition
-            assert v[f"{part}_machine_type"] == fam["machine_type"], (template, part)
-            assert v[f"{part}_disk_type"] == fam["disk_type"], (template, part)
+        typed = {k: x for k, x in v.items() if k.endswith(("_machine_type", "_disk_type"))}
+        assert typed and all(x == workspace.RENDERED for x in typed.values()), (template, typed)
+        for key in ("region", "zone"):
+            assert v[key] == workspace.RENDERED, (template, key)
+
+
+def test_rendered_blueprints_take_types_from_the_table():
+    for shape, partitions in (("multi", {"h4d": {"default": True}, "h3": {}, "c2d": {}}), ("h4d", None)):
+        entry = {"zone": "xx-west1-b", **({"partitions": partitions} if partitions else {"shape": shape})}
+        cfg = registry.normalize_gcp("c", entry, prefix="p", project="proj")
+        v = workspace.render_blueprint(cfg)["vars"]
+        for part in cfg["partitions"]:
+            fam = machines.GCP_FAMILIES[part]
+            assert v[f"{part}_machine_type"] == fam["machine_type"], (shape, part)
+            assert v[f"{part}_disk_type"] == fam["disk_type"], (shape, part)
+
+
+def test_an_unrendered_blueprint_var_stops_the_render(monkeypatch):
+    """A placeholder must never reach gcluster: a zone left as text is a cluster nowhere."""
+    cfg = registry.normalize_gcp("c", {"zone": "xx-west1-b", "shape": "h4d"}, prefix="p", project="proj")
+    real = yaml.safe_load
+
+    def with_extra(text):
+        doc = real(text)
+        if isinstance(doc, dict) and "vars" in doc:
+            doc["vars"]["new_knob"] = workspace.RENDERED
+        return doc
+
+    monkeypatch.setattr(workspace.yaml, "safe_load", with_extra)
+    with pytest.raises(ClimorcError, match="new_knob"):
+        workspace.render_blueprint(cfg)
 
 
 def test_only_h4d_needs_rdma():

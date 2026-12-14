@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gcluster blueprint templates (`multi.yaml`, `h4d.yaml`) no longer hold a
+  region, zone, machine type, disk type or controller type: each is `(rendered)`,
+  filled from `clusters.yaml` and `climorc/machines.py`, and a value left unrendered
+  stops the render. Their comments no longer name zones or clusters. Rendered
+  blueprints are unchanged.
+
 - **Breaking:** `clusters.yaml.example` and `bucket-sync.yaml.example` are placeholder
   templates (`<zone>`, `<alias>`, ...), and climorc **never loads them**. Before, a
   checkout with no registry silently ran against the example's clusters, which were

@@ -1,5 +1,5 @@
 # =============================================================================
-# CESM HPC Cluster Blueprint (US)
+# CESM HPC Cluster Blueprint (H4D only)
 # =============================================================================
 # GCP Cluster Toolkit blueprint for CESM workloads with:
 #   - Slurm job scheduler
@@ -11,16 +11,17 @@
 #   gcluster create ./cesm-slurm.yaml -o ../deployments --vars project_id=YOUR_PROJECT
 #   Rendered and invoked by `climorc gcp cluster deploy <alias>`.
 #
-# Compute Partitions:
-#   - h4d (default, only): h4d-standard-192, 192 single-threaded cores, Cloud RDMA
+# Compute Partitions (machine type and core count: climorc/machines.py):
+#   - h4d (default, only): Cloud RDMA
 #
-# H4D-only: the c2d fallback was removed (unused). H3 is not available in
-# us-central1-b. Mirrors the us-central1-b-dev blueprint (validated end-to-end).
+# For a zone that offers h4d but not the h3/c2d set the multi template needs
+# (`climorc gcp partitions list -z <zone>` shows what a zone offers).
 #
 # TEMPLATE. climorc renders this per cluster from the registry entry
-# (climorc/workspace.py): the whole `vars:` block below is replaced with values
-# derived from `clusters.yaml`, so the values here are illustrative defaults —
-# edit the module wiring, not the vars. Everything cluster-specific is reached
+# (climorc/workspace.py). A `(rendered)` value is always filled from
+# `clusters.yaml` or climorc/machines.py, and rendering fails if one is left; the
+# other vars are defaults an entry's `blueprint_vars:` may override. Edit the
+# module wiring, not the rendered vars. Everything cluster-specific is reached
 # through $(vars.*), which is why one template serves prod and dev alike.
 # =============================================================================
 
@@ -51,8 +52,8 @@ vars:
 
   # Deployment naming
   deployment_name: (rendered)
-  region: us-central1
-  zone: us-central1-b
+  region: (rendered)
+  zone: (rendered)
 
   # Custom image family (the Packer bakery's output) that the controller and every
   # compute nodeset boot from. Rendered from `image_family` in clusters.yaml (#238).
@@ -65,9 +66,9 @@ vars:
     environment: prod
 
   # Compute configuration — H4D partition (primary)
-  # h4d-standard-192: 192 single-threaded cores, 720GB RAM, Cloud RDMA, hyperdisk
-  h4d_machine_type: h4d-standard-192
-  h4d_disk_type: hyperdisk-balanced
+  # Machine and disk types come from climorc/machines.py.
+  h4d_machine_type: (rendered)
+  h4d_disk_type: (rendered)
   h4d_max_nodes: 50
   # Partition-level ResumeTimeout, in seconds. 1800 for every partition (matching
   # AWS, which runs 1800 without false DOWNs) rather than the 300 the Toolkit's
@@ -90,14 +91,13 @@ vars:
 
   # Cloud RDMA (Falcon/IRDMA) network for H4D inter-node MPI — without a dedicated
   # RDMA vNIC, H4D nodes fall back to TCP and 2-node runs are SLOWER than 1-node.
-  # us-central1-b has the Falcon network profile (Intel NICs). Ephemeral VPC,
+  # The zone must offer the Falcon network profile. Ephemeral VPC,
   # created/destroyed with the cluster.
   rdma_net_range: 192.168.128.0/18
 
   # Controller (also serves as login node — users SSH here via IAP)
-  # n2-standard-8 is widely available; c3-standard-8 also works where the zone has
-  # c3 capacity.
-  controller_machine_type: n2-standard-8
+  # Rendered from the entry's `controller:` (or climorc's default).
+  controller_machine_type: (rendered)
 
   # Storage - Managed Lustre (DDN EXAScaler, GA July 2025)
   # ~9 GB/s throughput at 1000 tier, <1ms latency, Lustre POSIX interface
@@ -221,7 +221,7 @@ deployment_groups:
       # -------------------------------------------------------------------------
       # Controller Startup Script
       # -------------------------------------------------------------------------
-      # Runners run in order (mirrors us-central1-b-dev, validated end-to-end):
+      # Runners run in order (validated end-to-end):
       #   1) set slurmctld -i so it skips missing state files (slurm 25.11.4),
       #   2) init_cesm (~15 min) — covers slurm-gcp's post-boot topology.conf gen,
       #   3) slurmctld retry — topology.conf exists by now, so it starts clean.
@@ -282,7 +282,7 @@ deployment_groups:
             resume_timeout: 900
           controller_startup_script: $(controller_startup.startup_script)
           # Boot checkout (init_cesm) + slurmctld retry runners need ~15-20 min;
-          # 600s was too short and truncated the startup (matches usc1-dev at 1800).
+          # 600s was too short and truncated the startup.
           controller_startup_scripts_timeout: 1800
           instance_image:
             family: $(vars.cesm_image_family)

@@ -232,6 +232,10 @@ def _add_c4d_partition(blueprint: dict, cfg: dict) -> None:
     raise ClimorcError("C4D requires the multi blueprint's non-RDMA nodeset wiring")
 
 
+#: The value a blueprint template gives a var climorc must fill.
+RENDERED = "(rendered)"
+
+
 def render_blueprint(cfg: dict) -> dict:
     """The gcluster blueprint for a GCP cluster: a shape template with its vars replaced.
 
@@ -242,6 +246,12 @@ def render_blueprint(cfg: dict) -> dict:
     """
     template = tool_root() / "gcp" / "terraform" / "cesm-hpc" / "blueprints" / cfg["blueprint"]
     blueprint = yaml.safe_load(template.read_text())
+    # Every partition the template wires gets its machine and disk type from the
+    # capability table: machines.py is the only place an instance type is written.
+    for family, caps in machines.GCP_FAMILIES.items():
+        for key in ("machine_type", "disk_type"):
+            if f"{family}_{key}" in blueprint["vars"]:
+                blueprint["vars"][f"{family}_{key}"] = caps[key]
     blueprint["vars"].update(
         {
             "deployment_name": cfg["cluster_name"],
@@ -263,6 +273,11 @@ def render_blueprint(cfg: dict) -> dict:
     # cluster-layer counterpart of `tfvars`: without it, changing one cluster's
     # Lustre tier or machine type means editing a template every cluster shares.
     blueprint["vars"].update(cfg.get("blueprint_vars") or {})
+    left = sorted(k for k, v in blueprint["vars"].items() if v == RENDERED)
+    if left:
+        # A placeholder reaching gcluster would surface as a confusing API error (or,
+        # for a zone, a cluster in the wrong place), so stop here and name it.
+        raise ClimorcError(f"{cfg['blueprint']}: nothing renders {', '.join(left)}")
     if "c4d" in cfg["partitions"]:
         # Derived capacity must not be independently overridden past the ceiling.
         blueprint["vars"]["c4d_dynamic_nodes"] = (

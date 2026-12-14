@@ -4,23 +4,24 @@
 # GCP Cluster Toolkit blueprint for CESM workloads with:
 #   - Slurm job scheduler
 #   - Managed Lustre (DDN EXAScaler) for high-performance shared storage
-#   - Multi-partition compute: H3 (primary) + H4D + C2D (fallbacks)
+#   - Multi-partition compute: H4D (default) + H3 + C2D
 #   - IAP-enabled controller for secure SSH access (no separate login node)
 #
 # Usage:
 #   gcluster create ./cesm-slurm.yaml -o ../deployments --vars project_id=YOUR_PROJECT
 #   Rendered and invoked by `climorc gcp cluster deploy <alias>`.
 #
-# Compute Partitions:
-#   - h3 (default):  h3-standard-88, 88 single-threaded cores, 200 Gbps
-#   - h4d:           h4d-standard-192, 192 single-threaded cores, Cloud RDMA
-#   - c2d:           c2d-highcpu-112, 112 vCPUs, widest availability
-#   Submit with: sbatch -p h3 job.sh  (or -p h4d / -p c2d for fallback)
+# Compute Partitions (machine types, core counts and ISA: climorc/machines.py):
+#   - h4d (default): Cloud RDMA
+#   - h3:            Intel; needs the x86-64-v3 build (#91)
+#   - c2d:           SMT on, so half its vCPUs are cores (#223)
+#   Submit with: sbatch job.sh (h4d), or -p h3 / -p c2d
 #
 # TEMPLATE. climorc renders this per cluster from the registry entry
-# (climorc/workspace.py): the whole `vars:` block below is replaced with values
-# derived from `clusters.yaml`, so the values here are illustrative defaults —
-# edit the module wiring, not the vars. Everything cluster-specific is reached
+# (climorc/workspace.py). A `(rendered)` value is always filled from
+# `clusters.yaml` or climorc/machines.py, and rendering fails if one is left; the
+# other vars are defaults an entry's `blueprint_vars:` may override. Edit the
+# module wiring, not the rendered vars. Everything cluster-specific is reached
 # through $(vars.*), which is why one template serves prod and dev alike.
 # =============================================================================
 
@@ -51,8 +52,8 @@ vars:
 
   # Deployment naming
   deployment_name: (rendered)
-  region: europe-west4
-  zone: europe-west4-b
+  region: (rendered)
+  zone: (rendered)
 
   # Custom image family (the Packer bakery's output) that the controller and every
   # compute nodeset boot from. Rendered from `image_family` in clusters.yaml (#238).
@@ -65,9 +66,9 @@ vars:
     environment: prod
 
   # Compute configuration — H4D partition (primary)
-  # h4d-standard-192: 192 single-threaded cores, 720GB RAM, Cloud RDMA, hyperdisk
-  h4d_machine_type: h4d-standard-192
-  h4d_disk_type: hyperdisk-balanced
+  # Machine and disk types of every partition come from climorc/machines.py.
+  h4d_machine_type: (rendered)
+  h4d_disk_type: (rendered)
   h4d_max_nodes: 50
   # Partition-level ResumeTimeout, in seconds. 1800 for every partition (matching
   # AWS, which runs 1800 without false DOWNs) rather than the 300 the Toolkit's
@@ -92,26 +93,24 @@ vars:
 
   # Cloud RDMA (Falcon/IRDMA) network for the H4D partition — without a dedicated
   # RDMA vNIC, H4D inter-node MPI falls back to TCP and 2-node runs are SLOWER
-  # than 1-node. europe-west4-b has the Falcon network profile. Ephemeral VPC,
+  # than 1-node. The zone must offer the Falcon network profile. Ephemeral VPC,
   # attached only to h4d (h3/c2d don't support RDMA).
   rdma_net_range: 192.168.128.0/18
 
   # Compute configuration — H3 partition (fallback)
-  # h3-standard-88: 88 single-threaded cores, 352GB RAM, 200 Gbps, HPC-optimized
   # Use when H4D is stock-constrained: sbatch -p h3 job.sh
-  h3_machine_type: h3-standard-88
-  h3_disk_type: pd-balanced
+  h3_machine_type: (rendered)
+  h3_disk_type: (rendered)
   h3_max_nodes: 20
 
   # Compute configuration — C2D partition (wide availability fallback)
-  # c2d-highcpu-112: 112 vCPUs (SMT), 224GB RAM, proven HPC workhorse
-  # Widest availability (24+ regions). Use when H4D/H3 are unavailable: sbatch -p c2d job.sh
-  c2d_machine_type: c2d-highcpu-112
-  c2d_disk_type: pd-ssd
+  # Widely available. Use when H4D/H3 are unavailable: sbatch -p c2d job.sh
+  c2d_machine_type: (rendered)
+  c2d_disk_type: (rendered)
   c2d_max_nodes: 20
 
   # Controller (also serves as login node — users SSH here via IAP)
-  controller_machine_type: c3-standard-8
+  controller_machine_type: (rendered)
 
   # Storage - Managed Lustre (DDN EXAScaler, GA July 2025)
   # ~9 GB/s throughput at 1000 tier, <1ms latency, Lustre POSIX interface
@@ -205,8 +204,8 @@ deployment_groups:
       # H4D Partition (default — AMD Turin / Zen 5). The CESM build is
       # -march=znver3 (config_compilers.xml), which runs on any AMD Zen 3+ node
       # (h4d and the c2d fallback); Intel h3 SIGILLs on the AMD build. h4d is the
-      # default for capacity/perf. h4d can be stock-constrained in europe-west4-b
-      # — Slurm queues until capacity is available. (issue #91)
+      # default for capacity/perf. h4d can be stock-constrained in a zone; Slurm
+      # queues until capacity is available. (issue #91)
       # -------------------------------------------------------------------------
       - id: h4d_partition
         source: community/modules/compute/schedmd-slurm-gcp-v6-partition
@@ -271,7 +270,7 @@ deployment_groups:
           resume_timeout: $(vars.h3_resume_timeout)
 
       # -------------------------------------------------------------------------
-      # C2D Nodeset (Wide-availability fallback — 112 vCPUs, 24+ regions)
+      # C2D Nodeset (wide-availability fallback)
       # -------------------------------------------------------------------------
       # Proven HPC workhorse with widest availability. Use when H4D/H3
       # are stock-constrained: sbatch -p c2d job.sh
@@ -313,7 +312,7 @@ deployment_groups:
       # -------------------------------------------------------------------------
       # Controller Startup Script (runs init_cesm.sh after Lustre mounts)
       # -------------------------------------------------------------------------
-      # Runners run in order (mirrors us-central1-b, validated end-to-end):
+      # Runners run in order (same as the h4d template, validated end-to-end):
       #   1) slurmctld -i (skip missing state on slurm 25.11.4),
       #   2) init_cesm (~15 min) — covers slurm-gcp's post-boot topology.conf gen,
       #   3) slurmctld retry — topology.conf exists by now, so it starts clean.
