@@ -35,7 +35,7 @@ def test_partition_order_is_the_capability_table_not_the_api():
 
 
 def test_the_first_partition_is_marked_default():
-    entry = discovery.gcp_entry("us-central1-b", ["h4d", "c2d"])
+    entry = discovery.gcp_entry("xx-east1-b", ["h4d", "c2d"])
     assert entry["partitions"]["h4d"] == {"default": True}
     assert entry["partitions"]["c2d"] == {}
 
@@ -48,7 +48,7 @@ def test_a_zone_offering_nothing_usable_is_an_error_not_an_empty_entry():
 def test_aws_picks_the_largest_known_type_offered():
     offered = {"hpc7a.48xlarge", "hpc7a.96xlarge", "t3.micro"}
     assert discovery.aws_compute_for_az(offered)[0] == "hpc7a.96xlarge"
-    assert discovery.aws_entry("eu-north-1b", discovery.aws_compute_for_az(offered))["compute"] == "hpc7a.96xlarge"
+    assert discovery.aws_entry("xx-north-1b", discovery.aws_compute_for_az(offered))["compute"] == "hpc7a.96xlarge"
 
 
 def test_writing_an_entry_preserves_the_rest_of_the_registry(tmp_path):
@@ -56,7 +56,7 @@ def test_writing_an_entry_preserves_the_rest_of_the_registry(tmp_path):
     reg.write_text(
         yaml.safe_dump({"prefix": "acme", "gcp": {"default_cluster": "a", "clusters": {"a": {"zone": "z"}}}})
     )
-    discovery.add_to_registry(reg, "gcp", "b", {"zone": "us-central1-a"})
+    discovery.add_to_registry(reg, "gcp", "b", {"zone": "xx-east1-a"})
     doc = yaml.safe_load(reg.read_text())
     assert doc["prefix"] == "acme"
     assert set(doc["gcp"]["clusters"]) == {"a", "b"}
@@ -76,7 +76,7 @@ def test_writing_refuses_to_clobber_an_existing_alias(tmp_path):
 
 def test_writing_into_a_fresh_registry_sets_the_default_cluster(tmp_path):
     reg = tmp_path / "clusters.yaml"
-    discovery.add_to_registry(reg, "gcp", "first", {"zone": "us-central1-a"})
+    discovery.add_to_registry(reg, "gcp", "first", {"zone": "xx-east1-a"})
     doc = yaml.safe_load(reg.read_text())
     assert doc["gcp"]["default_cluster"] == "first"
 
@@ -85,7 +85,7 @@ def test_writing_into_a_fresh_registry_sets_the_default_cluster(tmp_path):
 
 
 def test_offered_is_narrowed_to_a_set_a_template_can_wire():
-    """us-central1-b offers h4d + c2d, but {h4d, c2d} matches no blueprint template.
+    """xx-east1-b offers h4d + c2d, but {h4d, c2d} matches no blueprint template.
 
     Composing it anyway produced an entry `normalize_gcp` rejected — from the command
     whose job is to compose a working one (#247).

@@ -77,10 +77,10 @@ def test_build_image_zone_and_no_observability(mocker):
     mocker.patch("climorc.gcp.images.check_gcp_authentication")
     mocker.patch("climorc.gcp.images.get_gcp_project_id", return_value="p")
     run_mock = mocker.patch("climorc.gcp.images.run")
-    result = runner.invoke(app, ["gcp", "image", "build", "--zone", "us-central1-b", "--no-observability"])
+    result = runner.invoke(app, ["gcp", "image", "build", "--zone", "xx-east1-b", "--no-observability"])
     assert result.exit_code == 0, result.output
     build = run_mock.call_args_list[1].args[0]
-    assert "zone=us-central1-b" in build
+    assert "zone=xx-east1-b" in build
     assert "enable_observability=false" in build
 
 

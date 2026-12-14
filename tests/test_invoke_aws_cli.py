@@ -15,9 +15,9 @@ def test_start_ec2_instance_calls_correct_command(mocker):
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
     env = {"AWS_PROFILE": "p"}
-    start_ec2_instance("i-abc123", "eu-north-1", env)
+    start_ec2_instance("i-abc123", "xx-north-1", env)
     mock_run.assert_called_once_with(
-        ["aws", "ec2", "start-instances", "--instance-ids", "i-abc123", "--region", "eu-north-1"],
+        ["aws", "ec2", "start-instances", "--instance-ids", "i-abc123", "--region", "xx-north-1"],
         check=True,
         env=env,
         capture_output=True,
@@ -32,7 +32,7 @@ def test_start_ec2_instance_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError):
-        start_ec2_instance("i-abc123", "eu-north-1", {})
+        start_ec2_instance("i-abc123", "xx-north-1", {})
 
 
 # --- wait_for_ec2_instance_running ---
@@ -42,7 +42,7 @@ def test_wait_for_ec2_instance_running_success(mocker):
     from climorc.aws.invoke_aws_cli import wait_for_ec2_instance_running
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
-    wait_for_ec2_instance_running("i-123", "eu-north-1", {"AWS_PROFILE": "p"})
+    wait_for_ec2_instance_running("i-123", "xx-north-1", {"AWS_PROFILE": "p"})
     assert mock_run.call_count == 1
 
 
@@ -54,7 +54,7 @@ def test_wait_for_ec2_instance_running_failure(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError):
-        wait_for_ec2_instance_running("i-123", "eu-north-1", {"AWS_PROFILE": "p"})
+        wait_for_ec2_instance_running("i-123", "xx-north-1", {"AWS_PROFILE": "p"})
 
 
 # --- find_latest_ubuntu_ami ---
@@ -67,7 +67,7 @@ def test_find_latest_ubuntu_ami_found(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout="ami-0123456789abcdef0\n"),
     )
-    assert find_latest_ubuntu_ami("eu-north-1", {}) == "ami-0123456789abcdef0"
+    assert find_latest_ubuntu_ami("xx-north-1", {}) == "ami-0123456789abcdef0"
 
 
 def test_find_latest_ubuntu_ami_not_found(mocker):
@@ -77,7 +77,7 @@ def test_find_latest_ubuntu_ami_not_found(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout="None\n"),
     )
-    assert find_latest_ubuntu_ami("eu-north-1", {}) is None
+    assert find_latest_ubuntu_ami("xx-north-1", {}) is None
 
 
 def test_find_latest_ubuntu_ami_error(mocker):
@@ -87,7 +87,7 @@ def test_find_latest_ubuntu_ami_error(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
-    assert find_latest_ubuntu_ami("eu-north-1", {}) is None
+    assert find_latest_ubuntu_ami("xx-north-1", {}) is None
 
 
 # --- create_workstation_ec2_instance ---
@@ -101,7 +101,7 @@ def test_create_workstation_ec2_instance_returns_id(mocker):
         return_value=make_subprocess_result(stdout="i-new123\n"),
     )
     instance_id = create_workstation_ec2_instance(
-        "test-ws", "ami-123", "t3.xlarge", "subnet-abc", "sg-def", "dXNlcmRhdGE=", "eu-north-1", {}
+        "test-ws", "ami-123", "t3.xlarge", "subnet-abc", "sg-def", "dXNlcmRhdGE=", "xx-north-1", {}
     )
     assert instance_id == "i-new123"
     args = mock_run.call_args[0][0]
@@ -116,9 +116,9 @@ def test_stop_ec2_instance_calls_correct_command(mocker):
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
     env = {"AWS_PROFILE": "p"}
-    stop_ec2_instance("i-abc123", "eu-north-1", env)
+    stop_ec2_instance("i-abc123", "xx-north-1", env)
     mock_run.assert_called_once_with(
-        ["aws", "ec2", "stop-instances", "--instance-ids", "i-abc123", "--region", "eu-north-1"],
+        ["aws", "ec2", "stop-instances", "--instance-ids", "i-abc123", "--region", "xx-north-1"],
         check=True,
         env=env,
         capture_output=True,
@@ -133,7 +133,7 @@ def test_stop_ec2_instance_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError):
-        stop_ec2_instance("i-abc123", "eu-north-1", {})
+        stop_ec2_instance("i-abc123", "xx-north-1", {})
 
 
 # --- terminate_ec2_instance ---
@@ -144,9 +144,9 @@ def test_terminate_ec2_instance_calls_correct_command(mocker):
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
     env = {"AWS_PROFILE": "p"}
-    terminate_ec2_instance("i-abc123", "eu-north-1", env)
+    terminate_ec2_instance("i-abc123", "xx-north-1", env)
     mock_run.assert_called_once_with(
-        ["aws", "ec2", "terminate-instances", "--instance-ids", "i-abc123", "--region", "eu-north-1"],
+        ["aws", "ec2", "terminate-instances", "--instance-ids", "i-abc123", "--region", "xx-north-1"],
         check=True,
         env=env,
         capture_output=True,
@@ -161,7 +161,7 @@ def test_terminate_ec2_instance_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError):
-        terminate_ec2_instance("i-abc123", "eu-north-1", {})
+        terminate_ec2_instance("i-abc123", "xx-north-1", {})
 
 
 # --- modify_ec2_instance_type ---
@@ -174,7 +174,7 @@ def test_modify_ec2_instance_type_calls_correct_command(mocker):
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
     env = {"AWS_PROFILE": "p"}
-    modify_ec2_instance_type("i-abc123", "t3.2xlarge", "eu-north-1", env)
+    modify_ec2_instance_type("i-abc123", "t3.2xlarge", "xx-north-1", env)
     mock_run.assert_called_once_with(
         [
             "aws",
@@ -185,7 +185,7 @@ def test_modify_ec2_instance_type_calls_correct_command(mocker):
             "--instance-type",
             json.dumps({"Value": "t3.2xlarge"}),
             "--region",
-            "eu-north-1",
+            "xx-north-1",
         ],
         check=True,
         env=env,
@@ -201,7 +201,7 @@ def test_modify_ec2_instance_type_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError):
-        modify_ec2_instance_type("i-abc123", "t3.2xlarge", "eu-north-1", {})
+        modify_ec2_instance_type("i-abc123", "t3.2xlarge", "xx-north-1", {})
 
 
 # --- list_workstation_instances ---
@@ -214,7 +214,7 @@ def test_list_workstation_instances_returns_stdout(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout="table output\n"),
     )
-    result = list_workstation_instances("eu-north-1", {})
+    result = list_workstation_instances("xx-north-1", {})
     assert result == "table output\n"
 
 
@@ -228,7 +228,7 @@ def test_list_cesm_amis_returns_stdout(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout="ami table\n"),
     )
-    result = list_cesm_amis("eu-north-1", {})
+    result = list_cesm_amis("xx-north-1", {})
     assert result == "ami table\n"
 
 
@@ -240,12 +240,12 @@ def test_describe_pcluster_returns_parsed_dict(mocker):
 
     from climorc.aws.invoke_aws_cli import describe_pcluster
 
-    cluster_data = {"clusterStatus": "CREATE_COMPLETE", "region": "eu-north-1"}
+    cluster_data = {"clusterStatus": "CREATE_COMPLETE", "region": "xx-north-1"}
     mocker.patch(
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout=json.dumps(cluster_data)),
     )
-    result = describe_pcluster("cesm-cluster", "eu-north-1", {})
+    result = describe_pcluster("cesm-cluster", "xx-north-1", {})
     assert result == cluster_data
 
 
@@ -257,7 +257,7 @@ def test_describe_pcluster_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "pcluster"),
     )
     with pytest.raises(ClimorcError):
-        describe_pcluster("cesm-cluster", "eu-north-1", {})
+        describe_pcluster("cesm-cluster", "xx-north-1", {})
 
 
 # --- ssm_send_shell_command ---
@@ -270,7 +270,7 @@ def test_ssm_send_shell_command_returns_command_id(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout="cmd-abc123\n"),
     )
-    result = ssm_send_shell_command("i-abc123", ["echo hello"], "eu-north-1", {})
+    result = ssm_send_shell_command("i-abc123", ["echo hello"], "xx-north-1", {})
     assert result == "cmd-abc123"
 
 
@@ -284,7 +284,7 @@ def test_ssm_get_command_status_returns_status(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout="Success\n"),
     )
-    result = ssm_get_command_status("cmd-abc123", "i-abc123", "eu-north-1", {})
+    result = ssm_get_command_status("cmd-abc123", "i-abc123", "xx-north-1", {})
     assert result == "Success"
 
 
@@ -296,9 +296,9 @@ def test_s3_cp_calls_correct_command(mocker):
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
     env = {"AWS_PROFILE": "p"}
-    s3_cp("localfile", "s3://bucket/key", "eu-north-1", env)
+    s3_cp("localfile", "s3://bucket/key", "xx-north-1", env)
     mock_run.assert_called_once_with(
-        ["aws", "s3", "cp", "localfile", "s3://bucket/key", "--region", "eu-north-1"],
+        ["aws", "s3", "cp", "localfile", "s3://bucket/key", "--region", "xx-north-1"],
         check=True,
         env=env,
         capture_output=True,
@@ -310,7 +310,7 @@ def test_s3_cp_recursive(mocker):
     from climorc.aws.invoke_aws_cli import s3_cp
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
-    s3_cp("localdir", "s3://bucket/prefix", "eu-north-1", {}, recursive=True)
+    s3_cp("localdir", "s3://bucket/prefix", "xx-north-1", {}, recursive=True)
     args = mock_run.call_args[0][0]
     assert "--recursive" in args
 
@@ -323,7 +323,7 @@ def test_s3_cp_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError, match="S3 copy failed"):
-        s3_cp("localfile", "s3://bucket/key", "eu-north-1", {})
+        s3_cp("localfile", "s3://bucket/key", "xx-north-1", {})
 
 
 # --- s3_rm ---
@@ -334,9 +334,9 @@ def test_s3_rm_calls_correct_command(mocker):
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
     env = {"AWS_PROFILE": "p"}
-    s3_rm("s3://bucket/key", "eu-north-1", env)
+    s3_rm("s3://bucket/key", "xx-north-1", env)
     mock_run.assert_called_once_with(
-        ["aws", "s3", "rm", "s3://bucket/key", "--region", "eu-north-1"],
+        ["aws", "s3", "rm", "s3://bucket/key", "--region", "xx-north-1"],
         check=True,
         env=env,
         capture_output=True,
@@ -348,7 +348,7 @@ def test_s3_rm_recursive(mocker):
     from climorc.aws.invoke_aws_cli import s3_rm
 
     mock_run = mocker.patch("climorc.aws.invoke_aws_cli.subprocess.run")
-    s3_rm("s3://bucket/prefix/", "eu-north-1", {}, recursive=True)
+    s3_rm("s3://bucket/prefix/", "xx-north-1", {}, recursive=True)
     args = mock_run.call_args[0][0]
     assert "--recursive" in args
 
@@ -361,7 +361,7 @@ def test_s3_rm_propagates_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
     with pytest.raises(ClimorcError, match="S3 remove failed"):
-        s3_rm("s3://bucket/key", "eu-north-1", {})
+        s3_rm("s3://bucket/key", "xx-north-1", {})
 
 
 # --- ssm_get_command_output ---
@@ -381,7 +381,7 @@ def test_ssm_get_command_output_returns_full_output(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         return_value=make_subprocess_result(stdout=json.dumps(output_data)),
     )
-    result = ssm_get_command_output("cmd-123", "i-123", "eu-north-1", {})
+    result = ssm_get_command_output("cmd-123", "i-123", "xx-north-1", {})
     assert result["status"] == "Failed"
     assert result["stdout"] == "some output"
     assert result["stderr"] == "permission denied"
@@ -394,7 +394,7 @@ def test_ssm_get_command_output_returns_empty_on_error(mocker):
         "climorc.aws.invoke_aws_cli.subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
-    result = ssm_get_command_output("cmd-123", "i-123", "eu-north-1", {})
+    result = ssm_get_command_output("cmd-123", "i-123", "xx-north-1", {})
     assert result == {"status": "", "stdout": "", "stderr": ""}
 
 
@@ -409,7 +409,7 @@ def test_ssm_wait_for_command_success(mocker):
         side_effect=["InProgress", "InProgress", "Success"],
     )
     mocker.patch("climorc.aws.invoke_aws_cli.time.sleep")
-    result = ssm_wait_for_command("cmd-123", "i-123", "eu-north-1", {})
+    result = ssm_wait_for_command("cmd-123", "i-123", "xx-north-1", {})
     assert result == "Success"
 
 
@@ -426,7 +426,7 @@ def test_ssm_wait_for_command_failure_includes_output(mocker):
     )
     mocker.patch("climorc.aws.invoke_aws_cli.time.sleep")
     with pytest.raises(ClimorcError, match="ended with status: Failed") as exc_info:
-        ssm_wait_for_command("cmd-123", "i-123", "eu-north-1", {})
+        ssm_wait_for_command("cmd-123", "i-123", "xx-north-1", {})
     assert "aws: command not found" in str(exc_info.value)
 
 
@@ -450,4 +450,4 @@ def test_ssm_wait_for_command_timeout(mocker):
 
     mocker.patch("climorc.aws.invoke_aws_cli.time.monotonic", side_effect=mock_monotonic)
     with pytest.raises(ClimorcError, match="timed out"):
-        ssm_wait_for_command("cmd-123", "i-123", "eu-north-1", {}, timeout=5)
+        ssm_wait_for_command("cmd-123", "i-123", "xx-north-1", {}, timeout=5)

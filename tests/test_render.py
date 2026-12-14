@@ -236,27 +236,27 @@ def test_naming_a_missing_extra_file_is_an_error():
 def test_aws_entry_needs_only_a_zone_to_derive_a_working_cluster():
     """Zone in, a complete compute/naming configuration out."""
     cfg = registry.normalize_aws(
-        "eun1c-dev", {"zone": "eu-north-1c", "compute": "hpc7a.96xlarge"}, prefix="acme", profile="acme"
+        "xxn1c-dev", {"zone": "xx-north-1c", "compute": "hpc7a.96xlarge"}, prefix="acme", profile="acme"
     )
 
-    assert cfg["region"] == "eu-north-1"
-    assert cfg["cluster_name"] == "cesm-eun1c-dev"
+    assert cfg["region"] == "xx-north-1"
+    assert cfg["cluster_name"] == "cesm-xxn1c-dev"
     assert cfg["compute_instance_type"] == "hpc7a.96xlarge"
     assert cfg["tasks_per_node"] == 192  # from machines.AWS_FAMILIES
     assert cfg["compute_max_count"] == 5  # dev ceiling, mirroring GCP's
     assert cfg["project_name"] == "cesm-hpc-dev"
     assert cfg["key_name"] == "acme-cesm-parallelcluster"
-    assert cfg["scripts_checksums_secret_name"] == "cesm-eun1c-dev-scripts-checksums"
-    assert cfg["s3_bucket"] == "acme-model-data-eun1-dev"
+    assert cfg["scripts_checksums_secret_name"] == "cesm-xxn1c-dev-scripts-checksums"
+    assert cfg["s3_bucket"] == "acme-model-data-xxn1-dev"
 
 
 def test_aws_availability_zone_is_emitted_not_just_derived():
     """`compute_az` used to be computed and then dropped, so every entry restated it."""
     cfg = registry.normalize_aws(
-        "eun1c", {"zone": "eu-north-1c", "compute": "hpc7a.96xlarge"}, prefix="acme", profile="acme"
+        "xxn1c", {"zone": "xx-north-1c", "compute": "hpc7a.96xlarge"}, prefix="acme", profile="acme"
     )
     values = workspace.aws_tfvars(cfg, prefix="acme")
-    assert values["compute_availability_zone"] == "eu-north-1c"
+    assert values["compute_availability_zone"] == "xx-north-1c"
     assert values["compute_max_count"] == 50  # prod ceiling
 
 
@@ -267,7 +267,7 @@ def test_aws_compute_type_is_settable_and_moves_tasks_per_node_with_it():
     ranks on a 96-core node.
     """
     cfg = registry.normalize_aws(
-        "eun1c-dev", {"zone": "eu-north-1c", "compute": "hpc7a.48xlarge"}, prefix="acme", profile="acme"
+        "xxn1c-dev", {"zone": "xx-north-1c", "compute": "hpc7a.48xlarge"}, prefix="acme", profile="acme"
     )
     assert cfg["compute_instance_type"] == "hpc7a.48xlarge"
     assert cfg["tasks_per_node"] == 96
@@ -277,9 +277,9 @@ def test_aws_compute_type_is_settable_and_moves_tasks_per_node_with_it():
 def test_aws_tfvars_still_win_over_every_derived_value():
     """Deriving must not take away the override; a cluster predating a convention keeps its name."""
     cfg = registry.normalize_aws(
-        "eun1c-dev",
+        "xxn1c-dev",
         {
-            "zone": "eu-north-1c",
+            "zone": "xx-north-1c",
             "compute": "hpc7a.96xlarge",
             "tfvars": {"compute_instance_type": "hpc6a.48xlarge", "key_name": "legacy-key"},
         },
@@ -294,15 +294,15 @@ def test_aws_tfvars_still_win_over_every_derived_value():
 def test_aws_compute_type_has_no_default():
     """Which type to run is the operator's capacity/cost choice, not climorc's."""
     with pytest.raises(ClimorcError, match="compute:"):
-        registry.normalize_aws("x", {"zone": "eu-north-1c"}, prefix="a", profile="a")
+        registry.normalize_aws("x", {"zone": "xx-north-1c"}, prefix="a", profile="a")
 
 
 def test_aws_unknown_instance_type_needs_an_explicit_tasks_per_node():
     """A guessed rank count is the #223 failure, so an untabulated type is an error."""
     with pytest.raises(ClimorcError, match="tasks_per_node"):
-        registry.normalize_aws("x", {"zone": "eu-north-1c", "compute": "c7i.48xlarge"}, prefix="a", profile="a")
+        registry.normalize_aws("x", {"zone": "xx-north-1c", "compute": "c7i.48xlarge"}, prefix="a", profile="a")
     cfg = registry.normalize_aws(
-        "x", {"zone": "eu-north-1c", "compute": "c7i.48xlarge", "tasks_per_node": 96}, prefix="a", profile="a"
+        "x", {"zone": "xx-north-1c", "compute": "c7i.48xlarge", "tasks_per_node": 96}, prefix="a", profile="a"
     )
     assert cfg["tasks_per_node"] == 96
 

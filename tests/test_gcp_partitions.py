@@ -22,7 +22,7 @@ def invoke(offered, *args):
 
 
 def test_reports_what_the_zone_offers():
-    r = invoke(EUW4B, "-z", "europe-west4-b")
+    r = invoke(EUW4B, "-z", "xx-west1-b")
     assert r.exit_code == 0
     for fam in ("h4d", "h3", "c2d"):
         assert fam in r.output
@@ -34,9 +34,9 @@ def test_reports_what_the_zone_offers():
 
 
 def test_a_family_the_zone_lacks_is_called_out_not_silently_dropped():
-    """us-central1-b has no h3. A blueprint comment claimed this for a year; the
+    """xx-east1-b has no h3. A blueprint comment claimed this for a year; the
     point of the command is that nobody has to trust the comment."""
-    r = invoke(USC1B, "-z", "us-central1-b")
+    r = invoke(USC1B, "-z", "xx-east1-b")
     assert r.exit_code == 0
     assert "not offered in this zone" in r.output
     h3_line = next(line for line in r.output.splitlines() if "h3-standard-88" in line)
@@ -46,11 +46,11 @@ def test_a_family_the_zone_lacks_is_called_out_not_silently_dropped():
 def test_yaml_emits_a_block_the_registry_will_actually_accept():
     """The output has to be *usable*, not merely accurate (#247).
 
-    us-central1-b offers h4d and c2d but no h3, and {h4d, c2d} matches no blueprint
+    xx-east1-b offers h4d and c2d but no h3, and {h4d, c2d} matches no blueprint
     template. Emitting both -- which this test used to assert -- produced a block that
     `normalize_gcp` rejected, from the command whose whole job is to compose one.
     """
-    r = invoke(USC1B, "-z", "us-central1-b", "--yaml")
+    r = invoke(USC1B, "-z", "xx-east1-b", "--yaml")
     assert r.exit_code == 0
     body = r.output
     assert "partitions:" in body
@@ -69,16 +69,16 @@ def test_yaml_block_round_trips_through_the_registry():
 
     from climorc import registry
 
-    r = invoke(USC1B, "-z", "us-central1-b", "--yaml")
+    r = invoke(USC1B, "-z", "xx-east1-b", "--yaml")
     assert r.exit_code == 0
     block = "\n".join(line for line in r.output.splitlines() if not line.startswith("#"))
     parsed = _yaml.safe_load(block)
-    cfg = registry.normalize_gcp("probe", {"zone": "us-central1-b", **parsed}, prefix="p", project="proj")
+    cfg = registry.normalize_gcp("probe", {"zone": "xx-east1-b", **parsed}, prefix="p", project="proj")
     assert cfg["partitions"] == ["h4d"]
 
 
 def test_yaml_emits_all_three_when_the_zone_supports_the_multi_shape():
-    r = invoke(EUW4B, "-z", "europe-west4-b", "--yaml")
+    r = invoke(EUW4B, "-z", "xx-west1-b", "--yaml")
     assert r.exit_code == 0
     for fam in ("h4d", "h3", "c2d"):
         assert f"{fam}: " in r.output
@@ -92,5 +92,5 @@ def test_a_zone_with_no_hpc_families_fails_rather_than_emitting_nothing():
 
 def test_availability_is_not_promised_as_capacity():
     """A type offered in a zone can still be stock-constrained; say so."""
-    r = invoke(EUW4B, "-z", "europe-west4-b")
+    r = invoke(EUW4B, "-z", "xx-west1-b")
     assert "not capacity" in r.output

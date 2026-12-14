@@ -14,7 +14,7 @@ def test_gcp_ssh_to_instance_calls_correct_command(mocker):
     from climorc.gcp.invoke_ssh import gcp_ssh_to_instance
 
     mock_run = mocker.patch("climorc.gcp.invoke_ssh.subprocess.run")
-    gcp_ssh_to_instance("user", "test-vm", "europe-west4-b", "test-project")
+    gcp_ssh_to_instance("user", "test-vm", "xx-west1-b", "test-project")
     mock_run.assert_called_once()
     args = mock_run.call_args[0][0]
     assert args[:3] == ["gcloud", "compute", "ssh"]
@@ -30,7 +30,7 @@ def test_gcp_ssh_to_instance_raises_climorc_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "gcloud"),
     )
     with pytest.raises(ClimorcError):
-        gcp_ssh_to_instance("user", "test-vm", "europe-west4-b", "test-project")
+        gcp_ssh_to_instance("user", "test-vm", "xx-west1-b", "test-project")
 
 
 # --- gcp_scp_upload ---
@@ -40,7 +40,7 @@ def test_gcp_scp_upload_calls_correct_command(mocker):
     from climorc.gcp.invoke_ssh import gcp_scp_upload
 
     mock_run = mocker.patch("climorc.gcp.invoke_ssh.subprocess.run")
-    gcp_scp_upload("/tmp/file.txt", "user", "test-vm", "/home/user/", "europe-west4-b", "test-project")
+    gcp_scp_upload("/tmp/file.txt", "user", "test-vm", "/home/user/", "xx-west1-b", "test-project")
     mock_run.assert_called_once()
     args = mock_run.call_args[0][0]
     assert args[:3] == ["gcloud", "compute", "scp"]
@@ -58,7 +58,7 @@ def test_gcp_scp_upload_raises_climorc_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "gcloud"),
     )
     with pytest.raises(ClimorcError):
-        gcp_scp_upload("/tmp/file.txt", "user", "test-vm", "/home/user/", "europe-west4-b", "test-project")
+        gcp_scp_upload("/tmp/file.txt", "user", "test-vm", "/home/user/", "xx-west1-b", "test-project")
 
 
 # --- gcp_scp_download ---
@@ -68,7 +68,7 @@ def test_gcp_scp_download_calls_correct_command(mocker):
     from climorc.gcp.invoke_ssh import gcp_scp_download
 
     mock_run = mocker.patch("climorc.gcp.invoke_ssh.subprocess.run")
-    gcp_scp_download("user", "test-vm", "/home/user/data.nc", "/tmp/data.nc", "europe-west4-b", "test-project")
+    gcp_scp_download("user", "test-vm", "/home/user/data.nc", "/tmp/data.nc", "xx-west1-b", "test-project")
     mock_run.assert_called_once()
     args = mock_run.call_args[0][0]
     assert args[:3] == ["gcloud", "compute", "scp"]
@@ -86,7 +86,7 @@ def test_gcp_scp_download_raises_climorc_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "gcloud"),
     )
     with pytest.raises(ClimorcError):
-        gcp_scp_download("user", "test-vm", "/home/user/data.nc", "/tmp/data.nc", "europe-west4-b", "test-project")
+        gcp_scp_download("user", "test-vm", "/home/user/data.nc", "/tmp/data.nc", "xx-west1-b", "test-project")
 
 
 # --- gcp_ssh_command ---
@@ -96,7 +96,7 @@ def test_gcp_ssh_command_calls_correct_command(mocker):
     from climorc.gcp.invoke_ssh import gcp_ssh_command
 
     mock_run = mocker.patch("climorc.gcp.invoke_ssh.subprocess.run")
-    gcp_ssh_command("user", "test-vm", "mkdir -p /tmp/dir", "europe-west4-b", "test-project")
+    gcp_ssh_command("user", "test-vm", "mkdir -p /tmp/dir", "xx-west1-b", "test-project")
     mock_run.assert_called_once()
     args = mock_run.call_args[0][0]
     assert "--command=mkdir -p /tmp/dir" in args
@@ -113,7 +113,7 @@ def test_gcp_ssh_command_raises_climorc_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "gcloud"),
     )
     with pytest.raises(ClimorcError):
-        gcp_ssh_command("user", "test-vm", "mkdir -p /tmp/dir", "europe-west4-b", "test-project")
+        gcp_ssh_command("user", "test-vm", "mkdir -p /tmp/dir", "xx-west1-b", "test-project")
 
 
 # --- gcp_iap_ssh ---
@@ -123,7 +123,7 @@ def test_gcp_iap_ssh_calls_correct_command(mocker):
     from climorc.gcp.invoke_ssh import gcp_iap_ssh
 
     mock_run = mocker.patch("climorc.gcp.invoke_ssh.subprocess.run")
-    gcp_iap_ssh("controller-0", "europe-west4-b", "test-project")
+    gcp_iap_ssh("controller-0", "xx-west1-b", "test-project")
     mock_run.assert_called_once()
     args = mock_run.call_args[0][0]
     assert args[:3] == ["gcloud", "compute", "ssh"]
@@ -139,7 +139,7 @@ def test_gcp_iap_ssh_raises_climorc_error(mocker):
         side_effect=subprocess.CalledProcessError(1, "gcloud"),
     )
     with pytest.raises(ClimorcError):
-        gcp_iap_ssh("controller-0", "europe-west4-b", "test-project")
+        gcp_iap_ssh("controller-0", "xx-west1-b", "test-project")
 
 
 # --- gcp_iap_ssh_command ---
@@ -152,7 +152,7 @@ def test_gcp_iap_ssh_command_returns_result(mocker):
         "climorc.gcp.invoke_ssh.subprocess.run",
         return_value=make_subprocess_result(stdout="squeue output\n"),
     )
-    result = gcp_iap_ssh_command("controller-0", "europe-west4-b", "test-project", "squeue")
+    result = gcp_iap_ssh_command("controller-0", "xx-west1-b", "test-project", "squeue")
     assert result.stdout == "squeue output\n"
 
 
@@ -163,7 +163,7 @@ def test_gcp_iap_ssh_command_passes_timeout(mocker):
         "climorc.gcp.invoke_ssh.subprocess.run",
         return_value=make_subprocess_result(),
     )
-    gcp_iap_ssh_command("controller-0", "europe-west4-b", "test-project", "squeue", timeout=60)
+    gcp_iap_ssh_command("controller-0", "xx-west1-b", "test-project", "squeue", timeout=60)
     assert mock_run.call_args[1]["timeout"] == 60
 
 
@@ -199,7 +199,7 @@ def test_gcp_ensure_iap_ssh_config_creates_dedicated_file(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     climorc_config = tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     assert climorc_config.exists()
@@ -208,7 +208,7 @@ def test_gcp_ensure_iap_ssh_config_creates_dedicated_file(tmp_path, mocker):
     assert "HostName test-vm" in content
     assert "start-iap-tunnel test-vm %p" in content
     assert "--project=test-project" in content
-    assert "--zone=europe-west4-b" in content
+    assert "--zone=xx-west1-b" in content
 
 
 def test_gcp_ensure_iap_ssh_config_sets_keepalives(tmp_path, mocker):
@@ -218,7 +218,7 @@ def test_gcp_ensure_iap_ssh_config_sets_keepalives(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
     # Frequent keepalives keep an idle IAP tunnel alive; a tolerant CountMax rides
@@ -238,7 +238,7 @@ def test_gcp_ensure_iap_ssh_config_adds_include_to_main_config(tmp_path, mocker)
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     main_config = tmp_path / ".ssh" / "config"
     assert main_config.exists()
@@ -253,8 +253,8 @@ def test_gcp_ensure_iap_ssh_config_does_not_duplicate_include(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "old-vm", "test-project", "europe-west4-b")
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "new-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "old-vm", "test-project", "xx-west1-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "new-vm", "test-project", "xx-west1-b")
 
     main_config = tmp_path / ".ssh" / "config"
     content = main_config.read_text()
@@ -272,7 +272,7 @@ def test_gcp_ensure_iap_ssh_config_preserves_existing_main_config(tmp_path, mock
     ssh_dir.mkdir(mode=0o700)
     (ssh_dir / "config").write_text("Host existing\n    HostName 1.2.3.4\n")
 
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     content = (ssh_dir / "config").read_text()
     assert "Host existing" in content
@@ -286,7 +286,7 @@ def test_gcp_ensure_iap_ssh_config_includes_user(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b", user="ubuntu")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b", user="ubuntu")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
     assert "User ubuntu" in content
@@ -299,7 +299,7 @@ def test_gcp_ensure_iap_ssh_config_uses_internal_ip(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b", internal_ip="10.0.0.5")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b", internal_ip="10.0.0.5")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
     assert "HostName 10.0.0.5" in content
@@ -314,8 +314,8 @@ def test_gcp_ensure_iap_ssh_config_keeps_other_hosts(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws-a", "a-vm", "test-project", "europe-west4-b")
-    gcp_ensure_iap_ssh_config("gcp-ws-b", "b-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-a", "a-vm", "test-project", "xx-west1-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-b", "b-vm", "test-project", "xx-west1-b")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
     assert "Host gcp-ws-a" in content and "a-vm" in content
@@ -329,8 +329,8 @@ def test_gcp_ensure_iap_ssh_config_replaces_same_alias(tmp_path, mocker):
 
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
-    gcp_ensure_iap_ssh_config("gcp-ws", "old-vm", "test-project", "europe-west4-b")
-    gcp_ensure_iap_ssh_config("gcp-ws", "new-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws", "old-vm", "test-project", "xx-west1-b")
+    gcp_ensure_iap_ssh_config("gcp-ws", "new-vm", "test-project", "xx-west1-b")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
     assert content.count("Host gcp-ws") == 1
@@ -350,7 +350,7 @@ def test_gcp_ensure_iap_ssh_config_wsl_writes_to_windows_home(tmp_path, mocker):
     mocker.patch("climorc.utils.is_wsl", return_value=True)
     mocker.patch("climorc.utils.get_windows_home", return_value=win_home)
 
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     climorc_config = win_home / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     assert climorc_config.exists()
@@ -369,7 +369,7 @@ def test_gcp_ensure_iap_ssh_config_wsl_fallback_to_home(tmp_path, mocker):
     mocker.patch("climorc.utils.is_wsl", return_value=True)
     mocker.patch("climorc.utils.get_windows_home", return_value=None)
 
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     climorc_config = tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     assert climorc_config.exists()
@@ -386,7 +386,7 @@ def test_gcp_ensure_iap_ssh_config_non_wsl_uses_devnull(tmp_path, mocker):
     mocker.patch.object(Path, "home", return_value=tmp_path)
     mocker.patch("climorc.utils.is_wsl", return_value=False)
 
-    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "europe-west4-b")
+    gcp_ensure_iap_ssh_config("gcp-ws-test", "test-vm", "test-project", "xx-west1-b")
 
     content = (tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text()
     assert "wsl.exe" not in content

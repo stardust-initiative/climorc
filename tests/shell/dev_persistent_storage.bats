@@ -8,8 +8,8 @@ setup() {
     DEPLOY="${BATS_TEST_TMPDIR}/deploy"
     mkdir -p "${DEPLOY}"
     cat > "${DEPLOY}/terraform.tfvars" << 'EOF'
-aws_region     = "eu-north-1"
-s3_data_bucket = "acme-model-data-eun1-dev"
+aws_region     = "xx-north-1"
+s3_data_bucket = "acme-model-data-delta-dev"
 EOF
 
     BIN="${BATS_TEST_TMPDIR}/bin"
@@ -105,7 +105,7 @@ EOF
     : > "${BATS_TEST_TMPDIR}/empty.txt"
     run bash "${SCRIPT}" reattach "${DEPLOY}"
     assert_success
-    grep -q "IMPORT ${STORAGE}.aws_s3_bucket.cesm_data\[0\] acme-model-data-eun1-dev" "${CALLS}"
+    grep -q "IMPORT ${STORAGE}.aws_s3_bucket.cesm_data\[0\] acme-model-data-delta-dev" "${CALLS}"
 }
 
 @test "reattach skips import when the bucket is already in state" {

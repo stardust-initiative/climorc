@@ -29,9 +29,9 @@ setup() {
 }
 
 @test "build_job_json: valid JSON with numeric fields unquoted" {
-    run build_job_json 1 cesm-euw4b gcp h4d h4d-standard-192 alice run RUNNING s e 3600 2 384 7200 2026-07-28T00:00:00Z
+    run build_job_json 1 cesm-xxw1b gcp h4d h4d-standard-192 alice run RUNNING s e 3600 2 384 7200 2026-07-28T00:00:00Z
     [ "$status" -eq 0 ]
-    echo "$output" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['node_seconds']==7200 and d['cluster']=='cesm-euw4b'"
+    echo "$output" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['node_seconds']==7200 and d['cluster']=='cesm-xxw1b'"
 }
 
 @test "write_record: no sink configured is a safe no-op" {

@@ -6,19 +6,19 @@ from climorc import registry, workspace
 from climorc.exceptions import ClimorcError
 
 
-def gcp(alias="euw4", **entry):
-    return registry.normalize_gcp(alias, {"zone": "europe-west4-b", **entry}, prefix="acme", project="acme-cloud")
+def gcp(alias="alpha", **entry):
+    return registry.normalize_gcp(alias, {"zone": "xx-west1-b", **entry}, prefix="acme", project="acme-cloud")
 
 
-def aws(alias="eun1", **entry):
+def aws(alias="delta", **entry):
     return registry.normalize_aws(
-        alias, {"zone": "eu-north-1b", "compute": "hpc7a.96xlarge", **entry}, prefix="acme", profile="acme"
+        alias, {"zone": "xx-north-1b", "compute": "hpc7a.96xlarge", **entry}, prefix="acme", profile="acme"
     )
 
 
 @pytest.mark.parametrize(
     "region,code",
-    [("europe-west4", "euw4"), ("us-central1", "usc1"), ("eu-north-1", "eun1"), ("asia-east1", "ase1")],
+    [("xx-west1", "xxw1"), ("xx-east1", "xxe1"), ("xx-north-1", "xxn1"), ("asia-east1", "ase1")],
 )
 def test_region_code(region, code):
     assert registry.region_code(region) == code
@@ -31,23 +31,23 @@ def test_region_code_leaves_unrecognised_regions_alone():
 
 def test_gcp_entry_derives_names_buckets_and_backends():
     cfg = gcp()
-    assert cfg["cluster_name"] == "cesm-euw4b"
-    assert cfg["gcs_bucket"] == "acme-model-data-euw4"
-    assert cfg["backend_prefix"] == "gcp/cesm-hpc/euw4b"
-    assert cfg["gcluster_backend_prefix"] == "gcp/cesm-hpc-gcluster/euw4b"
-    assert cfg["slurm_label"] == "cesmeuw4b"
-    assert cfg["subnetwork_name"] == "cesm-euw4b-controller-subnet"
+    assert cfg["cluster_name"] == "cesm-xxw1b"
+    assert cfg["gcs_bucket"] == "acme-model-data-xxw1"
+    assert cfg["backend_prefix"] == "gcp/cesm-hpc/xxw1b"
+    assert cfg["gcluster_backend_prefix"] == "gcp/cesm-hpc-gcluster/xxw1b"
+    assert cfg["slurm_label"] == "cesmxxw1b"
+    assert cfg["subnetwork_name"] == "cesm-xxw1b-controller-subnet"
     assert cfg["config_batch"] is None  # rendered from the partitions, not a file
     assert cfg["environment"] == "prod"
 
 
 def test_dev_is_inferred_from_the_alias_and_changes_every_derived_name():
-    cfg = gcp("euw4-dev")
+    cfg = gcp("alpha-dev")
     assert cfg["dev"] is True
-    assert cfg["cluster_name"] == "cesm-euw4b-dev"
-    assert cfg["gcs_bucket"] == "acme-model-data-euw4-dev"
-    assert cfg["slurm_label"] == "cesmeuw4bd"
-    assert cfg["backend_prefix"] == "gcp/cesm-hpc/euw4b-dev"
+    assert cfg["cluster_name"] == "cesm-xxw1b-dev"
+    assert cfg["gcs_bucket"] == "acme-model-data-xxw1-dev"
+    assert cfg["slurm_label"] == "cesmxxw1bd"
+    assert cfg["backend_prefix"] == "gcp/cesm-hpc/xxw1b-dev"
     assert cfg["max_nodes"]["h4d"] == registry.DEFAULT_MAX_NODES["dev"]["h4d"]
 
 
@@ -107,9 +107,9 @@ def test_every_derived_value_can_be_overridden():
 
 def test_aws_prod_keeps_the_state_key_of_the_running_cluster():
     """Prod state lives under an unsuffixed key; deriving anything else orphans it."""
-    assert aws()["backend_key"] == "aws/cesm-hpc/eun1b/terraform.tfstate"
-    assert aws("eun1-dev")["backend_key"] == "aws/cesm-hpc/eun1b-dev/terraform.tfstate"
-    assert aws()["cluster_name"] == "cesm-eun1b-prod"
+    assert aws()["backend_key"] == "aws/cesm-hpc/xxn1b/terraform.tfstate"
+    assert aws("delta-dev")["backend_key"] == "aws/cesm-hpc/xxn1b-dev/terraform.tfstate"
+    assert aws()["cluster_name"] == "cesm-xxn1b-prod"
 
 
 def test_aws_tfvars_block_passes_through_verbatim():
@@ -117,20 +117,20 @@ def test_aws_tfvars_block_passes_through_verbatim():
     values = workspace.aws_tfvars(cfg, prefix="acme")
     assert values["custom_ami_id"] == "ami-123"
     assert values["compute_max_count"] == 5
-    assert values["cluster_name"] == "cesm-eun1b-prod"
+    assert values["cluster_name"] == "cesm-xxn1b-prod"
 
 
 def test_an_entry_naming_a_deployment_dir_is_left_exactly_as_written():
     """The older schema keeps its hand-maintained directories, derivation skipped."""
-    entry = {"zone": "europe-west4-b", "cluster_name": "custom", "deployment_dir": "gcp/tf/deployments/x"}
-    cfg = registry.normalize_gcp("euw4", entry, prefix="acme", project="p")
-    assert cfg == {"alias": "euw4", "cloud": "gcp", **entry}
+    entry = {"zone": "xx-west1-b", "cluster_name": "custom", "deployment_dir": "gcp/tf/deployments/x"}
+    cfg = registry.normalize_gcp("alpha", entry, prefix="acme", project="p")
+    assert cfg == {"alias": "alpha", "cloud": "gcp", **entry}
 
 
 def test_an_entry_without_a_zone_is_left_exactly_as_written():
-    entry = {"cluster_name": "custom", "region": "europe-west4", "gcs_bucket": "b"}
-    cfg = registry.normalize_gcp("euw4", entry, prefix="acme", project="p")
-    assert cfg == {"alias": "euw4", "cloud": "gcp", **entry}
+    entry = {"cluster_name": "custom", "region": "xx-west1", "gcs_bucket": "b"}
+    cfg = registry.normalize_gcp("alpha", entry, prefix="acme", project="p")
+    assert cfg == {"alias": "alpha", "cloud": "gcp", **entry}
 
 
 def test_hcl_rendering_covers_the_types_tfvars_use():
@@ -164,8 +164,8 @@ def test_a_map_valued_tfvar_override_survives_into_the_rendered_body():
 
 
 def test_inventory_name_matches_the_ansible_convention():
-    assert workspace.inventory_name(gcp("euw4")) == "euw4-prod"
-    assert workspace.inventory_name(gcp("euw4-dev")) == "euw4-dev"
+    assert workspace.inventory_name(gcp("alpha")) == "alpha-prod"
+    assert workspace.inventory_name(gcp("alpha-dev")) == "alpha-dev"
 
 
 def test_user_config_dir_is_searched_so_a_scientist_needs_no_repo(tmp_path, monkeypatch):
@@ -269,7 +269,7 @@ def test_image_family_precedence():
     """blueprint_vars > the cluster's own image_family > gcp.image_family > the default."""
 
     def family(entry, **kwargs):
-        cfg = registry.normalize_gcp("euw4", {"zone": "europe-west4-b", **entry}, prefix="a", project="p", **kwargs)
+        cfg = registry.normalize_gcp("alpha", {"zone": "xx-west1-b", **entry}, prefix="a", project="p", **kwargs)
         return workspace.render_blueprint(cfg)["vars"]["cesm_image_family"]
 
     assert family({}) == registry.DEFAULT_GCP_IMAGE_FAMILY
@@ -355,7 +355,7 @@ def test_the_gcs_bucket_typo_is_caught_with_a_suggestion():
     with pytest.raises(CE) as exc:
         registry.normalize_gcp(
             "example-dev",
-            {"zone": "us-central1-a", "gcs_bucket": "example-explicit-data"},
+            {"zone": "xx-east1-a", "gcs_bucket": "example-explicit-data"},
             prefix="example",
             project="example-project",
         )
@@ -366,7 +366,7 @@ def test_the_gcs_bucket_typo_is_caught_with_a_suggestion():
 def test_the_supported_spelling_still_wins():
     cfg = registry.normalize_gcp(
         "example-dev",
-        {"zone": "us-central1-a", "bucket": "example-explicit-data"},
+        {"zone": "xx-east1-a", "bucket": "example-explicit-data"},
         prefix="example",
         project="example-project",
     )
@@ -378,7 +378,7 @@ def test_extension_dicts_are_not_rejected():
     cfg = registry.normalize_gcp(
         "example-dev",
         {
-            "zone": "us-central1-a",
+            "zone": "xx-east1-a",
             "tfvars": {"anything_at_all": 1},
             "blueprint_vars": {"lustre_size_gib": 18000, "whatever": "x"},
         },
@@ -393,7 +393,7 @@ def test_an_entry_that_opts_out_of_derivation_is_still_passed_through():
     """Explicit entries are the operator's own; validating them would break the contract."""
     cfg = registry.normalize_gcp(
         "legacy",
-        {"zone": "us-central1-a", "deployment_dir": "/somewhere", "anything_goes": True},
+        {"zone": "xx-east1-a", "deployment_dir": "/somewhere", "anything_goes": True},
         prefix="p",
         project="proj",
     )

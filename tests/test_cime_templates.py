@@ -30,8 +30,8 @@ def _template_path(name: str):
     return cloud_specific if cloud_specific.is_file() else TEMPLATES / f"{name}.j2"
 
 
-def render(name: str, alias: str = "euw4", **entry) -> str:
-    cfg = registry.normalize_gcp(alias, {"zone": "europe-west4-b", **entry}, prefix="acme", project="acme-cloud")
+def render(name: str, alias: str = "alpha", **entry) -> str:
+    cfg = registry.normalize_gcp(alias, {"zone": "xx-west1-b", **entry}, prefix="acme", project="acme-cloud")
     tmpl = Template(_template_path(name).read_text(), keep_trailing_newline=True)
     # The role supplies mach_base; these templates deliberately name no cloud themselves.
     return tmpl.render(cluster_partitions=workspace._partition_vars(cfg), mach_base="gcp-cluster-toolkit")
@@ -122,8 +122,8 @@ def test_each_batch_block_defaults_to_its_own_queue():
 
 
 def test_a_queue_is_never_advertised_for_a_partition_the_cluster_lacks():
-    """usc1 has only h4d; offering c2d there fails at submit with an invalid partition."""
-    out = render("config_batch.xml", alias="usc1", shape="h4d")
+    """beta has only h4d; offering c2d there fails at submit with an invalid partition."""
+    out = render("config_batch.xml", alias="beta", shape="h4d")
     assert re.findall(r"<queue [^>]*>([a-z0-9]+)</queue>", out) == ["h4d", "h4d"]
     assert stanzas(out, "batch_system") == ["gcp-cluster-toolkit", "gcp-cluster-toolkit-cesm22"]
 

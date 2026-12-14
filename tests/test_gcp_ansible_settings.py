@@ -9,7 +9,7 @@ from climorc import registry, workspace
 from climorc.exceptions import ClimorcError
 
 
-def config(zone="us-central1-a", **extra):
+def config(zone="xx-east1-a", **extra):
     return registry.normalize_gcp("demo-dev", {"zone": zone, **extra}, prefix="demo", project="test-project")
 
 
@@ -32,14 +32,14 @@ def test_configure_carries_ssh_and_role_choices(mocker):
     cmd = run.call_args.args[0]
     assert json.loads(cmd[cmd.index("--extra-vars") + 1]) == values
     inventory = workspace._gcp_inventory(cfg)
-    assert inventory["zones"] == ["us-central1-a"]
+    assert inventory["zones"] == ["xx-east1-a"]
     assert inventory["compose"]["ansible_user"] == repr("operator_oslogin")
 
 
 def test_proxy_zone_follows_configuration():
     import ast
 
-    for zone in ("us-central1-a", "us-central1-b"):
+    for zone in ("xx-east1-a", "xx-east1-b"):
         cfg = config(zone, ansible_vars={"climorc_gcloud_executable": "/opt/sdk/bin/gcloud"})
         proxy = ast.literal_eval(workspace._gcp_inventory(cfg)["compose"]["ansible_ssh_common_args"])
         assert f"--zone={zone}" in proxy

@@ -101,7 +101,7 @@ def test_deploy_full_sequence(gcp_env):
     assert str(gcp_env.call_args_list[4].kwargs["cwd"]).endswith("gcp/ansible")
 
 
-def test_deploy_default_alias_is_euw4(gcp_env):
+def test_deploy_default_alias_is_alpha(gcp_env):
     result = runner.invoke(app, ["gcp", "cluster", "deploy"])
     assert result.exit_code == 0, result.output
     assert str(gcp_env.call_args_list[2].kwargs["cwd"]).endswith("gcp/deployments/alpha")

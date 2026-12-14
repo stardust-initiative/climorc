@@ -64,7 +64,7 @@ def test_deploy_prod_sequence_no_auto_approve(aws_env):
     assert cmds[0][1].endswith("aws/deployments/delta")
 
 
-def test_deploy_default_alias_is_eun1(aws_env):
+def test_deploy_default_alias_is_delta(aws_env):
     result = runner.invoke(app, ["aws", "cluster", "deploy"])
     assert result.exit_code == 0, result.output
     assert _cmds(aws_env)[0][1].endswith("aws/deployments/delta")

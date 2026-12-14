@@ -17,7 +17,7 @@ LEGACY_AWS_BLOCK = f"""
 Host {{alias}}
     HostName i-{{alias}}
     User ubuntu
-    ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --region eu-north-1
+    ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --region xx-north-1
     StrictHostKeyChecking no
     UserKnownHostsFile /dev/null
 """
@@ -110,9 +110,9 @@ def test_aws_and_gcp_hosts_coexist(tmp_path, monkeypatch, mocker):
     mocker.patch.object(Path, "home", return_value=tmp_path)
     monkeypatch.setattr("climorc.utils.is_wsl", lambda: False)
 
-    ensure_ssm_ssh_config("aws-ws", "i-123", "ubuntu", "eu-north-1", "acme")
-    gcp_ensure_iap_ssh_config("gcp-ws", "vm", "proj", "europe-west4-b")
-    ensure_ssm_ssh_config("aws-ws", "i-456", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("aws-ws", "i-123", "ubuntu", "xx-north-1", "acme")
+    gcp_ensure_iap_ssh_config("gcp-ws", "vm", "proj", "xx-west1-b")
+    ensure_ssm_ssh_config("aws-ws", "i-456", "ubuntu", "xx-north-1", "acme")
 
     blocks = parse_blocks((tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME).read_text())
     assert list(blocks) == ["aws-ws", "gcp-ws"]

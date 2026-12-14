@@ -75,7 +75,7 @@ setup() {
 
 @test "nodeset network tags match the deployment_name, not generic cesm-cluster" {
     # Firewall rules target instances by network tag, so every nodeset tag must
-    # be the deployment-specific name (cesm-usc1b, cesm-euw4b-dev, ...), not the
+    # be the deployment-specific name (cesm-xxe1b, cesm-xxw1b-dev, ...), not the
     # generic cesm-cluster placeholder. (issue #43)
     local blueprints
     blueprints=$(find "${REPO_ROOT}/tests/snapshots/gcp/deployments" -path "*/blueprints/cesm-slurm.yaml")

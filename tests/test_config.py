@@ -27,7 +27,7 @@ class TestBuiltInDefaults:
         assert s.s3_bucket == "myorg-cesm-data"
         assert s.default_cluster == "delta"
 
-    def test_aws_cluster_config_eun1(self):
+    def test_aws_cluster_config_delta(self):
         from climorc.config import AWSSettings
 
         s = AWSSettings(_env_file=None)
@@ -73,7 +73,7 @@ class TestBuiltInDefaults:
         assert s.ws_default_bucket == "myorg-model-data-xxw1"  # the default cluster's
         assert s.default_cluster == "alpha"
 
-    def test_gcp_cluster_config_euw4(self):
+    def test_gcp_cluster_config_alpha(self):
         from climorc.config import GCPSettings
 
         s = GCPSettings(_env_file=None)
@@ -85,7 +85,7 @@ class TestBuiltInDefaults:
         assert cfg["gcs_bucket"] == "myorg-model-data-xxw1"
         assert cfg["default_partition"] == "h4d"
 
-    def test_gcp_cluster_config_usc1(self):
+    def test_gcp_cluster_config_beta(self):
         from climorc.config import GCPSettings
 
         s = GCPSettings(_env_file=None)

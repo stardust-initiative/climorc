@@ -104,7 +104,7 @@ def test_suggest_tasks_with_cluster_flag():
     assert "h4d-standard-192" in result.output
 
 
-def test_suggest_tasks_with_usc1_cluster_flag():
+def test_suggest_tasks_with_beta_cluster_flag():
     """--cluster beta should work and use h4d defaults."""
     result = runner.invoke(
         app,

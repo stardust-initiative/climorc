@@ -12,12 +12,12 @@ from climorc.app import app
 from climorc.exceptions import ClimorcError
 
 
-def config(zone="us-central1-a", **extra):
+def config(zone="xx-east1-a", **extra):
     return registry.normalize_gcp(
         "demo-dev",
         dict(
             zone=zone,
-            region="us-central1",
+            region="xx-east1",
             shape="h4d",
             cluster_name="demo-cluster",
             slurm_label="democluster",
@@ -35,7 +35,7 @@ def config(zone="us-central1-a", **extra):
     )
 
 
-@pytest.mark.parametrize("zone", ["us-central1-a", "us-central1-b"])
+@pytest.mark.parametrize("zone", ["xx-east1-a", "xx-east1-b"])
 def test_zone_change_preserves_identity_state_and_image(zone):
     cfg = config(zone)
     bp = workspace.render_blueprint(cfg)
@@ -66,10 +66,10 @@ def test_identity_uses_tfvars_account_override():
 
 def test_opt_in_validation():
     with pytest.raises(ClimorcError, match="boolean"):
-        registry.normalize_gcp("x", {"zone": "us-central1-a", "dedicated_identity": "false"}, prefix="p", project="p")
+        registry.normalize_gcp("x", {"zone": "xx-east1-a", "dedicated_identity": "false"}, prefix="p", project="p")
     with pytest.raises(ClimorcError, match="requires dedicated_identity"):
         registry.normalize_gcp(
-            "x", {"zone": "us-central1-a", "tfvars": {"isolated_readiness": True}}, prefix="p", project="p"
+            "x", {"zone": "xx-east1-a", "tfvars": {"isolated_readiness": True}}, prefix="p", project="p"
         )
 
 
@@ -92,7 +92,7 @@ def test_configure_carries_ssh_and_role_choices(mocker):
     cmd = run.call_args.args[0]
     assert json.loads(cmd[cmd.index("--extra-vars") + 1]) == values
     inventory = workspace._gcp_inventory(cfg)
-    assert inventory["zones"] == ["us-central1-a"]
+    assert inventory["zones"] == ["xx-east1-a"]
     assert inventory["compose"]["ansible_user"] == repr("operator_oslogin")
 
 
@@ -161,7 +161,7 @@ def test_required_roles_not_disabled_with_integrations():
 def test_proxy_zone_follows_configuration():
     import ast
 
-    for zone in ("us-central1-a", "us-central1-b"):
+    for zone in ("xx-east1-a", "xx-east1-b"):
         cfg = config(zone, ansible_vars={"climorc_gcloud_executable": "/opt/sdk/bin/gcloud"})
         proxy = ast.literal_eval(workspace._gcp_inventory(cfg)["compose"]["ansible_ssh_common_args"])
         assert f"--zone={zone}" in proxy

@@ -149,10 +149,10 @@ def test_invalid_blocks_are_rejected(block, needle):
 
 def test_errors_name_where_the_bad_value_is():
     with pytest.raises(ClimorcError) as exc:
-        registry.resolve_cesm_mods("usc1-dev", TOP, {"ref": "a b"})
-    assert "cluster 'usc1-dev'" in str(exc.value)
+        registry.resolve_cesm_mods("beta-dev", TOP, {"ref": "a b"})
+    assert "cluster 'beta-dev'" in str(exc.value)
     with pytest.raises(ClimorcError) as exc:
-        registry.resolve_cesm_mods("usc1-dev", {"ref": "a b"}, None)
+        registry.resolve_cesm_mods("beta-dev", {"ref": "a b"}, None)
     assert "top level" in str(exc.value)
 
 
@@ -161,17 +161,17 @@ def test_errors_name_where_the_bad_value_is():
 
 def test_normalize_attaches_cesm_mods_on_both_clouds():
     gcp = registry.normalize_gcp(
-        "x", {"zone": "europe-west4-b", "cesm_mods": {"ref": "dev"}}, prefix="p", project="q", cesm_mods=TOP
+        "x", {"zone": "xx-west1-b", "cesm_mods": {"ref": "dev"}}, prefix="p", project="q", cesm_mods=TOP
     )
     aws = registry.normalize_aws(
-        "y", {"zone": "eu-north-1b", "compute": "hpc7a.96xlarge"}, prefix="p", profile="", cesm_mods=TOP
+        "y", {"zone": "xx-north-1b", "compute": "hpc7a.96xlarge"}, prefix="p", profile="", cesm_mods=TOP
     )
     assert gcp["cesm_mods"]["ref"] == "dev" and gcp["cesm_mods"]["gh_org"] == TOP["gh_org"]
     assert aws["cesm_mods"] == TOP
 
 
 def test_normalize_omits_cesm_mods_when_undeclared():
-    cfg = registry.normalize_gcp("x", {"zone": "europe-west4-b"}, prefix="p", project="q")
+    cfg = registry.normalize_gcp("x", {"zone": "xx-west1-b"}, prefix="p", project="q")
     assert "cesm_mods" not in cfg
 
 
@@ -187,7 +187,7 @@ def test_explicit_schema_entries_get_it_too():
 
 def test_per_cluster_block_is_validated():
     with pytest.raises(ClimorcError):
-        registry.normalize_aws("x", {"zone": "eu-north-1b", "cesm_mods": {"bogus": 1}}, prefix="p", profile="")
+        registry.normalize_aws("x", {"zone": "xx-north-1b", "cesm_mods": {"bogus": 1}}, prefix="p", profile="")
 
 
 def test_registry_override_reaches_only_its_cluster(mocker):

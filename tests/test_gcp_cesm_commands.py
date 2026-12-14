@@ -142,13 +142,13 @@ def test_ssh_cluster_with_cluster_flag(mocker):
     mock_find.assert_called_once_with("cesm-xxw1b", "test-project")
 
 
-def test_ssh_cluster_with_usc1_cluster_flag(mocker):
+def test_ssh_cluster_with_beta_cluster_flag(mocker):
     """--cluster beta should use the US cluster name for controller lookup."""
     mocker.patch("climorc.gcp.cesm.check_gcp_authentication")
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mock_find = mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("cesmusc1b-controller", "xx-east1-b"),
+        return_value=("cesmxxe1b-controller", "xx-east1-b"),
     )
     mocker.patch("climorc.gcp.cesm.gcp_iap_ssh")
 

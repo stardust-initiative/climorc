@@ -8,7 +8,7 @@ from climorc.exceptions import ClimorcError
 
 def config(**kw):
     return registry.normalize_gcp(
-        "euw4", {"zone": "europe-west4-b", "shape": "multi-c4d", **kw}, prefix="acme", project="acme-cloud"
+        "alpha", {"zone": "xx-west1-b", "shape": "multi-c4d", **kw}, prefix="acme", project="acme-cloud"
     )
 
 
@@ -55,9 +55,9 @@ def test_invalid_retention_rejected(count):
 
 def test_explicit_partitions_resolve_and_ceiling_cannot_be_bypassed():
     cfg = registry.normalize_gcp(
-        "euw4",
+        "alpha",
         {
-            "zone": "europe-west4-b",
+            "zone": "xx-west1-b",
             "partitions": ["h4d", "h3", "c2d", "c4d"],
             "blueprint_vars": {"c4d_static_nodes": 2, "c4d_dynamic_nodes": 99},
         },
@@ -96,7 +96,7 @@ def test_sparse_retained_partition_does_not_leak_into_new_nodeset():
     cfg = registry.normalize_gcp(
         "test",
         {
-            "zone": "europe-west4-b",
+            "zone": "xx-west1-b",
             "partitions": {
                 "h4d": {},
                 "h3": {},
@@ -122,7 +122,7 @@ def test_partition_conf_requires_string_values(conf):
     with pytest.raises(ClimorcError, match="string-to-string"):
         registry.normalize_gcp(
             "test",
-            {"zone": "europe-west4-b", "partitions": {"h4d": {"partition_conf": conf}}},
+            {"zone": "xx-west1-b", "partitions": {"h4d": {"partition_conf": conf}}},
             prefix="acme",
             project="acme-cloud",
         )

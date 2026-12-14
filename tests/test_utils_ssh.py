@@ -36,7 +36,7 @@ def test_ensure_ssm_ssh_config_creates_new(tmp_path, monkeypatch):
     monkeypatch.setattr("climorc.aws.ssh.Path.home", lambda: tmp_path)
     monkeypatch.setattr("climorc.utils.is_wsl", lambda: False)
 
-    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "xx-north-1", "acme")
 
     config_path = tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     assert config_path.exists()
@@ -58,7 +58,7 @@ def test_ensure_ssm_ssh_config_replaces_existing(tmp_path, monkeypatch):
     )
     config_path.write_text("Host other\n    HostName x\n")
 
-    ensure_ssm_ssh_config("my-host", "i-new", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("my-host", "i-new", "ubuntu", "xx-north-1", "acme")
 
     content = (ssh_dir / CLIMORC_SSH_CONFIG_NAME).read_text()
     assert "i-old" not in content
@@ -70,7 +70,7 @@ def test_ensure_ssm_ssh_config_permissions(tmp_path, monkeypatch):
     monkeypatch.setattr("climorc.aws.ssh.Path.home", lambda: tmp_path)
     monkeypatch.setattr("climorc.utils.is_wsl", lambda: False)
 
-    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "xx-north-1", "acme")
 
     for name in ("config", CLIMORC_SSH_CONFIG_NAME):
         assert (tmp_path / ".ssh" / name).stat().st_mode & 0o777 == 0o600
@@ -87,7 +87,7 @@ def test_ensure_ssm_ssh_config_wsl_writes_to_windows_home(tmp_path, monkeypatch)
     monkeypatch.setattr("climorc.utils.is_wsl", lambda: True)
     monkeypatch.setattr("climorc.utils.get_windows_home", lambda: win_home)
 
-    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "xx-north-1", "acme")
 
     config_path = win_home / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     assert config_path.exists()
@@ -103,7 +103,7 @@ def test_ensure_ssm_ssh_config_wsl_fallback_to_home(tmp_path, monkeypatch):
     monkeypatch.setattr("climorc.utils.is_wsl", lambda: True)
     monkeypatch.setattr("climorc.utils.get_windows_home", lambda: None)
 
-    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "xx-north-1", "acme")
 
     config_path = tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     assert config_path.exists()
@@ -117,7 +117,7 @@ def test_ensure_ssm_ssh_config_non_wsl_uses_devnull(tmp_path, monkeypatch):
     monkeypatch.setattr("climorc.aws.ssh.Path.home", lambda: tmp_path)
     monkeypatch.setattr("climorc.utils.is_wsl", lambda: False)
 
-    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "eu-north-1", "acme")
+    ensure_ssm_ssh_config("my-host", "i-123", "ubuntu", "xx-north-1", "acme")
 
     config_path = tmp_path / ".ssh" / CLIMORC_SSH_CONFIG_NAME
     content = config_path.read_text()

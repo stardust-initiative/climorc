@@ -36,7 +36,7 @@ setup() {
 @test "init_cesm: no fallback bucket or region (issue #152)" {
     # The bucket is the deployment's argument and the region the instance's own;
     # a built-in fallback would name somebody's bucket or region.
-    run grep -E 'model-data-|cesm-data|eu-north-1|europe-west4|us-central1' "${SCRIPT}"
+    run grep -E 'model-data-|cesm-data|xx-north-1|xx-west1|xx-east1' "${SCRIPT}"
     assert_failure
     run grep -E 'meta-data/placement/region' "${SCRIPT}"
     assert_success

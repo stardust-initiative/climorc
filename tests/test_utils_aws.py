@@ -24,7 +24,7 @@ def test_make_aws_env_preserves_existing_env(mocker):
     from climorc.aws.query import make_aws_env
 
     mocker.patch.dict("os.environ", {"EXISTING_VAR": "keep-me"}, clear=False)
-    env = make_aws_env("prof", "eu-north-1")
+    env = make_aws_env("prof", "xx-north-1")
     assert env["EXISTING_VAR"] == "keep-me"
     assert env["AWS_PROFILE"] == "prof"
 
@@ -34,9 +34,9 @@ def test_make_aws_env_empty_profile_uses_default_chain(mocker):
     from climorc.aws.query import make_aws_env
 
     mocker.patch.dict("os.environ", {"AWS_PROFILE": "inherited"}, clear=True)
-    env = make_aws_env("", "eu-north-1")
+    env = make_aws_env("", "xx-north-1")
     assert "AWS_PROFILE" not in env  # inherited value cleared, default chain used
-    assert env["AWS_DEFAULT_REGION"] == "eu-north-1"
+    assert env["AWS_DEFAULT_REGION"] == "xx-north-1"
 
 
 # --- get_parallelcluster_head_node_ip ---
@@ -50,7 +50,7 @@ def test_get_head_node_ip_from_public_ip(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout=cluster_json),
     )
-    assert get_parallelcluster_head_node_ip("test", "eu-north-1", "acme") == "1.2.3.4"
+    assert get_parallelcluster_head_node_ip("test", "xx-north-1", "acme") == "1.2.3.4"
 
 
 def test_get_head_node_ip_fallback_to_ec2(mocker):
@@ -62,7 +62,7 @@ def test_get_head_node_ip_fallback_to_ec2(mocker):
         make_subprocess_result(stdout=cluster_json),
         make_subprocess_result(stdout="5.6.7.8\n"),
     ]
-    assert get_parallelcluster_head_node_ip("test", "eu-north-1", "acme") == "5.6.7.8"
+    assert get_parallelcluster_head_node_ip("test", "xx-north-1", "acme") == "5.6.7.8"
 
 
 def test_get_head_node_ip_ec2_returns_none(mocker):
@@ -74,7 +74,7 @@ def test_get_head_node_ip_ec2_returns_none(mocker):
         make_subprocess_result(stdout=cluster_json),
         make_subprocess_result(stdout="None\n"),
     ]
-    assert get_parallelcluster_head_node_ip("test", "eu-north-1", "acme") is None
+    assert get_parallelcluster_head_node_ip("test", "xx-north-1", "acme") is None
 
 
 def test_get_head_node_ip_subprocess_error(mocker):
@@ -84,7 +84,7 @@ def test_get_head_node_ip_subprocess_error(mocker):
         "climorc.aws.query.subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "pcluster"),
     )
-    assert get_parallelcluster_head_node_ip("test", "eu-north-1", "acme") is None
+    assert get_parallelcluster_head_node_ip("test", "xx-north-1", "acme") is None
 
 
 def test_get_head_node_ip_unexpected_error_propagates(mocker):
@@ -95,7 +95,7 @@ def test_get_head_node_ip_unexpected_error_propagates(mocker):
         side_effect=RuntimeError("unexpected"),
     )
     with pytest.raises(RuntimeError, match="unexpected"):
-        get_parallelcluster_head_node_ip("test", "eu-north-1", "acme")
+        get_parallelcluster_head_node_ip("test", "xx-north-1", "acme")
 
 
 # --- get_parallelcluster_head_node_instance_id ---
@@ -109,7 +109,7 @@ def test_get_head_node_instance_id_via_tags(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout="i-abc123\n"),
     )
-    assert get_parallelcluster_head_node_instance_id("test", "eu-north-1", "acme") == "i-abc123"
+    assert get_parallelcluster_head_node_instance_id("test", "xx-north-1", "acme") == "i-abc123"
     # Only the tag lookup ran; pcluster was never invoked.
     assert mock_run.call_count == 1
     assert mock_run.call_args_list[0].args[0][0] == "aws"
@@ -125,7 +125,7 @@ def test_get_head_node_instance_id_falls_back_to_pcluster(mocker):
         make_subprocess_result(stdout="None\n"),  # tag lookup: no match
         make_subprocess_result(stdout=cluster_json),  # pcluster fallback
     ]
-    assert get_parallelcluster_head_node_instance_id("test", "eu-north-1", "acme") == "i-frompc"
+    assert get_parallelcluster_head_node_instance_id("test", "xx-north-1", "acme") == "i-frompc"
     assert Path(mock_run.call_args_list[1].args[0][0]).name == "pcluster"
 
 
@@ -136,7 +136,7 @@ def test_get_head_node_instance_id_error(mocker):
         "climorc.aws.query.subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "pcluster"),
     )
-    assert get_parallelcluster_head_node_instance_id("test", "eu-north-1", "acme") is None
+    assert get_parallelcluster_head_node_instance_id("test", "xx-north-1", "acme") is None
 
 
 def test_get_head_node_instance_id_unexpected_error_propagates(mocker):
@@ -147,7 +147,7 @@ def test_get_head_node_instance_id_unexpected_error_propagates(mocker):
         side_effect=RuntimeError("unexpected"),
     )
     with pytest.raises(RuntimeError, match="unexpected"):
-        get_parallelcluster_head_node_instance_id("test", "eu-north-1", "acme")
+        get_parallelcluster_head_node_instance_id("test", "xx-north-1", "acme")
 
 
 # --- get_aws_workstation_state ---
@@ -160,7 +160,7 @@ def test_get_workstation_state_running(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout="running\ti-123\n"),
     )
-    state, iid = get_aws_workstation_state("test-ws", "eu-north-1", "acme")
+    state, iid = get_aws_workstation_state("test-ws", "xx-north-1", "acme")
     assert state == "running"
     assert iid == "i-123"
 
@@ -172,7 +172,7 @@ def test_get_workstation_state_stopped(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout="stopped\ti-123\n"),
     )
-    state, iid = get_aws_workstation_state("test-ws", "eu-north-1", "acme")
+    state, iid = get_aws_workstation_state("test-ws", "xx-north-1", "acme")
     assert state == "stopped"
     assert iid == "i-123"
 
@@ -184,7 +184,7 @@ def test_get_workstation_state_not_found(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout="None\n"),
     )
-    state, iid = get_aws_workstation_state("test-ws", "eu-north-1", "acme")
+    state, iid = get_aws_workstation_state("test-ws", "xx-north-1", "acme")
     assert state is None
     assert iid is None
 
@@ -196,7 +196,7 @@ def test_get_workstation_state_error(mocker):
         "climorc.aws.query.subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "aws"),
     )
-    state, iid = get_aws_workstation_state("test-ws", "eu-north-1", "acme")
+    state, iid = get_aws_workstation_state("test-ws", "xx-north-1", "acme")
     assert state is None
 
 
@@ -212,7 +212,7 @@ def test_get_vpc_and_subnet(mocker):
         make_subprocess_result(stdout=cluster_json),
         make_subprocess_result(stdout="vpc-abc subnet-def sg-ghi\n"),
     ]
-    vpc, subnet, sg = get_aws_vpc_and_subnet_from_cluster("test", "eu-north-1", "acme")
+    vpc, subnet, sg = get_aws_vpc_and_subnet_from_cluster("test", "xx-north-1", "acme")
     assert vpc == "vpc-abc"
     assert subnet == "subnet-def"
     assert sg == "sg-ghi"
@@ -226,7 +226,7 @@ def test_get_vpc_and_subnet_no_instance(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout=cluster_json),
     )
-    vpc, subnet, sg = get_aws_vpc_and_subnet_from_cluster("test", "eu-north-1", "acme")
+    vpc, subnet, sg = get_aws_vpc_and_subnet_from_cluster("test", "xx-north-1", "acme")
     assert vpc is None
     assert subnet is None
     assert sg is None
@@ -243,7 +243,7 @@ def test_private_subnet_first_has_nat(mocker):
         make_subprocess_result(stdout="subnet-a\tsubnet-b\n"),
         make_subprocess_result(stdout="nat-0123\n"),
     ]
-    assert get_aws_private_subnet_with_nat("vpc-1", "eu-north-1", "acme") == "subnet-a"
+    assert get_aws_private_subnet_with_nat("vpc-1", "xx-north-1", "acme") == "subnet-a"
 
 
 def test_private_subnet_skips_non_nat(mocker):
@@ -255,7 +255,7 @@ def test_private_subnet_skips_non_nat(mocker):
         make_subprocess_result(stdout="None\n"),  # subnet-a routes via IGW, not NAT
         make_subprocess_result(stdout="nat-0456\n"),  # subnet-b has NAT
     ]
-    assert get_aws_private_subnet_with_nat("vpc-1", "eu-north-1", "acme") == "subnet-b"
+    assert get_aws_private_subnet_with_nat("vpc-1", "xx-north-1", "acme") == "subnet-b"
 
 
 def test_private_subnet_none_found(mocker):
@@ -265,4 +265,4 @@ def test_private_subnet_none_found(mocker):
         "climorc.aws.query.subprocess.run",
         return_value=make_subprocess_result(stdout="\n"),
     )
-    assert get_aws_private_subnet_with_nat("vpc-1", "eu-north-1", "acme") is None
+    assert get_aws_private_subnet_with_nat("vpc-1", "xx-north-1", "acme") is None
