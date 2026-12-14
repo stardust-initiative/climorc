@@ -25,8 +25,8 @@ A cluster takes a patch by naming it in its `clusters.yaml` entry:
 ```yaml
 gcp:
   clusters:
-    usc1-dev:
-      zone: us-central1-b
+    <alias>-dev:
+      zone: <zone>
       patches: [slurm-gcp-topology-no-restart.patch]
 ```
 

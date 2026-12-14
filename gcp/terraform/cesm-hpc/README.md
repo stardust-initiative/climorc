@@ -80,10 +80,10 @@ Clusters are deployed through the `climorc` CLI, which chains `gcluster` and the
 Ansible provisioning layer (Terraform provisioners are **not** used):
 
 ```bash
-# Regions are selected by alias (euw4 = EU, usc1 = US).
-climorc gcp cluster create euw4    # generate Terraform from the blueprint (gcluster)
-climorc gcp cluster deploy euw4    # deploy the cluster + run Ansible provisioning
-climorc gcp cluster destroy euw4   # tear the cluster down
+# Clusters are selected by their clusters.yaml alias.
+climorc gcp cluster create <alias>    # generate Terraform from the blueprint (gcluster)
+climorc gcp cluster deploy <alias>    # deploy the cluster + run Ansible provisioning
+climorc gcp cluster destroy <alias>   # tear the cluster down
 
 climorc gcp cluster --help         # full list of cluster commands
 ```
@@ -110,8 +110,8 @@ climorc gcp cesm ssh
 climorc gcp cesm status
 
 # NTASKS recommendation for a compset/resolution
-climorc gcp cesm suggest-tasks B1850 f19_g17            # default (h4d) partition
-climorc gcp cesm suggest-tasks B1850 f19_g17 -c usc1    # US cluster defaults
+climorc gcp cesm suggest-tasks B1850 f19_g17               # default cluster + partition
+climorc gcp cesm suggest-tasks B1850 f19_g17 -c <alias>    # another cluster's defaults
 
 # On the controller: check partitions and submit
 sinfo                       # the default partition is marked with '*'
@@ -155,11 +155,15 @@ gcp/terraform/cesm-hpc/
 
 ## Compute: partitions
 
-| Partition | Machine type | vCPUs | Notes |
-|---|---|---|---|
-| `h4d` (default) | h4d-standard-192 | 192 | Cloud RDMA; best performance, may be stock-constrained |
-| `h3` | h3-standard-88 | 88 | 200 Gbps networking; availability fallback |
-| `c2d` | c2d-highcpu-112 | 112 | widest availability; last-resort fallback |
+| Partition | Notes |
+|---|---|
+| `h4d` (default) | Cloud RDMA; best performance, may be stock-constrained |
+| `h3` | 200 Gbps networking; availability fallback |
+| `c2d` | widest availability; last-resort fallback |
+
+Machine types and core counts per family live in
+[`climorc/machines.py`](../../../climorc/machines.py). Zones differ in which families
+they offer, and offerings change: check with `climorc gcp partitions list -z <zone>`.
 
 Changing the default partition is done **in place** on the running controller,
 then reflected in the repo — see the runbook in [AGENTS.md](../../../AGENTS.md)
@@ -179,7 +183,7 @@ then reflected in the repo — see the runbook in [AGENTS.md](../../../AGENTS.md
 ## Cleanup
 
 ```bash
-climorc gcp cluster destroy euw4    # or usc1; runs the teardown guardrails
+climorc gcp cluster destroy <alias>    # runs the teardown guardrails
 ```
 
 Prod teardown requires human confirmation (prod is shared). Data buckets keep

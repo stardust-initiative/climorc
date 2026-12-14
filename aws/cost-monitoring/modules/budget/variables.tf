@@ -15,7 +15,7 @@ variable "attribution_label" {
 }
 
 variable "attribution_value" {
-  description = "Tag value this budget tracks (e.g. cesm-eun1b-prod)."
+  description = "Tag value this budget tracks (e.g. cesm-<code><zone-letter>-prod)."
   type        = string
 }
 

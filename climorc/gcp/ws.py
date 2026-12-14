@@ -248,7 +248,7 @@ def gcp_ssh_workstation(
       climorc gcp ws launch                       # then, on the default box:
       climorc gcp ws ssh my-ws nvidia-smi
       climorc gcp ws ssh my-ws -- df -h /mnt      # -- to pass remote flags
-      climorc gcp ws ssh --controller -c euw4     # the cluster controller instead
+      climorc gcp ws ssh --controller -c <alias>  # the cluster controller instead
     """
     check_gcp_authentication()
     project_id = get_gcp_project_id()

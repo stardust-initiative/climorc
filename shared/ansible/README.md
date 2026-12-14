@@ -52,7 +52,6 @@ Inventories are not in the repo: each cluster's dynamic inventory (`aws_ec2.yml`
 `gcp_compute.yml`) and `group_vars/all.yml` are rendered from its `clusters.yaml`
 entry into the workspace (`climorc clusters render <alias>` prints where).
 
-
 The shared roles are cloud-agnostic; the only cloud split is packaging
 (`{aws,gcp}-packages`) and secret retrieval (`{aws,gcp}-secrets`). Once a role
 sees `package: name=otelcol-contrib`, the Debian/RedHat difference is already
@@ -114,15 +113,13 @@ Use the configured playbook's normal syntax check before deployment where needed
 Use the climorc CLI (the supported entry point):
 
 ```bash
-climorc gcp cluster configure euw4        # euw4-prod controller
-climorc gcp cluster configure euw4-dev    # euw4-dev
-climorc gcp cluster configure usc1        # usc1-prod
-climorc gcp cluster configure usc1-dev    # usc1-dev
-climorc aws cluster configure eun1        # eun1-prod
-# ... see `climorc --help` for the full list
+climorc gcp cluster configure <alias>       # a GCP cluster's controller
+climorc gcp cluster configure <alias>-dev   # a dev cluster
+climorc aws cluster configure <alias>       # an AWS cluster's head node
+# `climorc clusters list` shows your aliases
 ```
 
-The combined deploy commands (e.g. `climorc aws cluster deploy eun1`) run
+The combined deploy commands (e.g. `climorc aws cluster deploy <alias>`) run
 `terraform`/`gcluster` and then chain the matching `cluster configure` step.
 
 To run a play directly (equivalent to what climorc does):

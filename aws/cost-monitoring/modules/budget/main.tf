@@ -1,7 +1,7 @@
 # Budget module (per attribution unit) — GENERIC base, cluster-type-agnostic.
 #
 # A native AWS Budget filtered by the cost-allocation tag var.attribution_label =
-# var.attribution_value (e.g. Cluster=cesm-eun1b-prod). Threshold alerts email the
+# var.attribution_value (e.g. Cluster=<cluster>). Threshold alerts email the
 # given subscribers. The tag must be activated in the Billing console.
 
 terraform {

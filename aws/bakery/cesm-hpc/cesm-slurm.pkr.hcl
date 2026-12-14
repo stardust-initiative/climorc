@@ -6,7 +6,7 @@
 #
 # Build command:
 #   packer init cesm-slurm.pkr.hcl
-#   packer build -var 'aws_region=eu-north-1' cesm-slurm.pkr.hcl
+#   packer build -var 'aws_region=<region>' cesm-slurm.pkr.hcl
 # =============================================================================
 
 packer {

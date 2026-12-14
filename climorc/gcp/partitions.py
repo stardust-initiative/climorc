@@ -22,14 +22,14 @@ app = typer.Typer(help="Inspect the HPC compute a zone offers")
 
 @app.command("list")
 def gcp_partitions_list(
-    zone: str = typer.Option(..., "--zone", "-z", help="GCP zone, e.g. europe-west4-b"),
+    zone: str = typer.Option(..., "--zone", "-z", help="GCP zone"),
     yaml_out: bool = typer.Option(False, "--yaml", help="Print a clusters.yaml partitions block"),
 ) -> None:
     """Show which partitions climorc can build in a zone, and which it cannot.
 
     \b
-      climorc gcp partitions list -z europe-west4-b
-      climorc gcp partitions list -z us-central1-b --yaml
+      climorc gcp partitions list -z <zone>
+      climorc gcp partitions list -z <zone> --yaml
     """
     check_gcp_authentication()
     project_id = get_gcp_project_id()

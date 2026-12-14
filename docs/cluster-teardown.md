@@ -128,9 +128,8 @@ JSON.
 
 | Cloud | Command |
 |---|---|
-| GCP EU | `climorc gcp cluster destroy euw4-dev` |
-| GCP US | `climorc gcp cluster destroy usc1-dev` |
-| AWS EU | `climorc aws cluster destroy eun1-dev` — detaches the data bucket first, so it survives |
+| GCP | `climorc gcp cluster destroy <alias>-dev` |
+| AWS | `climorc aws cluster destroy <alias>-dev` — detaches the data bucket first, so it survives |
 
 **Prod / shared** — requires all of: (a) preflight exit `0`, (b) no `other_users` in the
 summary, or an explicit human ack of them, and (c) a human typing the cluster name to
@@ -138,9 +137,8 @@ confirm. Only then:
 
 | Cloud | Command |
 |---|---|
-| GCP EU | `climorc gcp cluster destroy euw4` |
-| GCP US | `climorc gcp cluster destroy usc1` |
-| AWS | no destroy command by design — manual `terraform destroy` in the prod deployment dir |
+| GCP | `climorc gcp cluster destroy <alias>` |
+| AWS | no destroy command by design — manual `terraform destroy` in the rendered root (`climorc clusters render <alias>` prints where) |
 
 > Note: for a prod alias, `climorc gcp cluster destroy` prompts for interactive
 > confirmation (`--yes` bypasses it for automation). So the human decision happens at

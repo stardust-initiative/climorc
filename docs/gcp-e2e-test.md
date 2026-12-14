@@ -12,8 +12,8 @@ It has two parts:
 2. **Real-compset test** — QPC6 (CAM6 aqua-planet) for one model day. **Required** after a
    fresh image or cluster; see [below](#real-compset-validation-required-for-a-fresh-imagecluster--issue-144).
 
-Commands below use `<alias>` for the cluster's `clusters.yaml` alias (e.g. `usc1a`,
-`euw4`) and `<partition>` for the partition under test.
+Commands below use `<alias>` for the cluster's `clusters.yaml` alias and `<partition>`
+for the partition under test.
 
 ## Prerequisites
 
@@ -45,11 +45,14 @@ edit** (#229). The naming rule:
 - every other partition is `gcp-cluster-toolkit-<partition>`.
 - CESM 2.2.0 machines insert `-cesm22`: `gcp-cluster-toolkit-cesm22[-<partition>]`.
 
-| Partition | Cores/node | Arch (`-march`) | Fabric | Notes |
-|---|---|---|---|---|
-| h4d | 192 | `znver3` (AMD) | Cloud RDMA (irdma) | Often stocked out; check quota (see Known Issues) |
-| h3  | 88  | `x86-64-v3` (Intel-safe) | TCP | Not offered in every zone (e.g. none in us-central1-b) |
-| c2d | 56  | `znver3` (AMD) | TCP | In-zone fallback for h4d; same build arch |
+Each family's cores/node, `-march` and RDMA flag come from `GCP_FAMILIES` in
+`climorc/machines.py`; read them there rather than from a copy that can drift.
+
+| Partition | CPU | Fabric | Notes |
+|---|---|---|---|
+| h4d | AMD | Cloud RDMA (irdma) | Often stocked out; check quota (see Known Issues) |
+| h3  | Intel | TCP | Not offered in every zone (see Known Issues) |
+| c2d | AMD | TCP | In-zone fallback for h4d; same build arch |
 
 On a cluster whose default is h4d, the machines are therefore
 `gcp-cluster-toolkit` (h4d), `gcp-cluster-toolkit-h3` and `gcp-cluster-toolkit-c2d`.
@@ -105,7 +108,7 @@ summary is expected (see Known Issues).
 ```bash
 CIME=/shared/cesm/CESM2.1.5/CESM2.1.5/cime/scripts
 MACH=gcp-cluster-toolkit-h3        # the partition's machine; see the table above
-NTASKS=176                         # 2 nodes x cores/node (h4d 384, h3 176, c2d 112)
+NTASKS=176                         # 2 nodes x the partition's cores/node (climorc/machines.py)
 CASE=e2e_test
 
 $CIME/create_newcase --case /shared/cesm/cases/$CASE --compset X --res f19_g17 \
@@ -122,7 +125,7 @@ apply-cesm-mods                    # default mods repo; prints "Mods repo: ... (
 # The machine did the partition wiring -- confirm it:
 ./xmlquery JOB_QUEUE --subgroup case.run     # the partition
 ./xmlquery MAX_MPITASKS_PER_NODE             # its cores/node
-grep -o -- '-march=[^ ]*' Macros.make | sort -u   # x86-64-v3 on h3, znver3 on h4d/c2d
+grep -o -- '-march=[^ ]*' Macros.make | sort -u   # the partition's march (climorc/machines.py)
 
 ./case.build                       # expect "MODEL BUILD HAS FINISHED SUCCESSFULLY"
 ./case.submit                      # submits case.run, then case.st_archive (dependency)
@@ -284,8 +287,8 @@ zgrep -h 'libfabric provider' $RUNDIR/cesm.log* $ARCH/logs/cesm.log* 2>/dev/null
   requeues the job, which usually lands on a healthy node. To confirm, search the
   node's Cloud Logging entries for that message. The fix is an image rebuilt from the
   current template.
-- **h3 is not in every zone.** us-central1-b has none; in us-central1 only -a offers h3.
-  `climorc gcp partitions list -z <zone>` shows what a zone offers.
+- **h3 is not in every zone.** Zones differ in which machine families they offer, and
+  offerings change. `climorc gcp partitions list -z <zone>` shows what a zone offers.
 - **`SIGILL` (illegal instruction)** means the binary's `-march` does not match the node CPU:
   the case was built for another partition. Create a new case with the right machine.
 - **`set_case_env.sh` under `set -e`/pipefail.** Its `grep -- '--mpilib' README.case | sed`

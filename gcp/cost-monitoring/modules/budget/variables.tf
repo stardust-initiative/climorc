@@ -25,7 +25,7 @@ variable "attribution_label" {
 }
 
 variable "attribution_value" {
-  description = "Label value this budget tracks (e.g. cesm-euw4b)."
+  description = "Label value this budget tracks (e.g. cesm-<code><zone-letter>)."
   type        = string
 }
 

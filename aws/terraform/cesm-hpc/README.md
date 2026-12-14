@@ -11,8 +11,8 @@ This configuration deploys a cost-optimized, multi-node HPC environment for runn
 │  │      Public Subnet          │    │         Private Subnet               │ │
 │  │  ┌───────────────────────┐  │    │  ┌─────────────────────────────────┐│ │
 │  │  │     Head Node         │  │    │  │      Compute Nodes (0-50)       ││ │
-│  │  │   c5.2xlarge          │  │    │  │      hpc7a.96xlarge             ││ │
-│  │  │   - Slurm Controller  │  │    │  │      - 192 cores each           ││ │
+│  │  │   c5.2xlarge          │  │    │  │      <compute> instance type    ││ │
+│  │  │   - Slurm Controller  │  │    │  │      - one MPI rank per core    ││ │
 │  │  │   - SSH access        │  │    │  │      - EFA enabled              ││ │
 │  │  │                       │  │    │  │      - Placement Group          ││ │
 │  │  └───────────────────────┘  │    │  └─────────────────────────────────┘│ │
@@ -35,7 +35,7 @@ This configuration deploys a cost-optimized, multi-node HPC environment for runn
 - **Cost-Optimized**: MinCount=0 means you only pay for compute when jobs run
 - **EFA Networking**: 100 Gbps low-latency networking for MPI
 - **FSx for Lustre**: High-performance shared storage linked to S3
-- **Auto-Scaling**: Scale from 0 to 50 hpc6a nodes on demand
+- **Auto-Scaling**: Scale each queue from 0 to its max node count on demand
 
 ## Prerequisites
 
@@ -70,84 +70,65 @@ aws cloudformation create-stack \
 aws cloudformation wait stack-create-complete --stack-name ParallelClusterApi
 ```
 
-### 3. Create S3 Buckets
+### 3. Terraform State Bucket
 
-```bash
-# Create input bucket (for CESM input data)
-aws s3 mb s3://my-cesm-input-bucket
-
-# Create output bucket (for CESM results)
-aws s3 mb s3://my-cesm-output-bucket
-```
+The `{prefix}-tfstate` S3 bucket must exist before the first deploy; see the
+one-time setup in [aws/README.md](../../README.md). The cluster's data bucket
+(`{prefix}-model-data-<code>`) is created by Terraform.
 
 ### 4. Create EC2 Key Pair
 
-```bash
-aws ec2 create-key-pair \
-  --key-name cesm-cluster-key \
-  --query 'KeyMaterial' \
-  --output text > ~/.ssh/cesm-cluster-key.pem
+The key pair name derives from the prefix (`{prefix}-cesm-parallelcluster`; override
+with `key_name:` in the cluster's entry):
 
-chmod 400 ~/.ssh/cesm-cluster-key.pem
+```bash
+aws ec2 create-key-pair --region <region> \
+  --key-name <prefix>-cesm-parallelcluster \
+  --query 'KeyMaterial' \
+  --output text > ~/.ssh/<prefix>-cesm-parallelcluster
+
+chmod 400 ~/.ssh/<prefix>-cesm-parallelcluster
 ```
 
 ## Deployment
 
-### Option A: Use Default ParallelCluster AMI (Faster)
+Each cluster is an entry in `clusters.yaml`; climorc renders its Terraform root
+(`terraform.tfvars`, `backend.tf`) into the workspace. There is no committed
+per-cluster directory to `cd` into and no `.example` file to copy.
 
 ```bash
-# Initialize Terraform
-terraform init -backend-config=backend.hcl
+# 1. Create the config root and add an entry for the availability zone.
+climorc init --prefix <prefix>
+climorc clusters add <alias> -z <availability-zone> --cloud aws --write
+#    AWS entries must name `compute: <instance-type>` (there is no default);
+#    known types are in climorc/machines.py.
 
-# Create terraform.tfvars
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your settings
+# 2. (Recommended) build the custom CESM AMI, then set it in the entry's
+#    `tfvars: {custom_ami_id: ami-...}`. Without it the default
+#    ParallelCluster AMI is used.
+climorc aws image build --region <region>
 
-# Review the plan
-terraform plan
-
-# Deploy
-terraform apply
+# 3. Review the rendered root, then deploy (Terraform, then Ansible).
+climorc clusters render <alias>
+climorc aws cluster deploy <alias>
 ```
 
-### Option B: Build Custom AMI First (Recommended for Production)
-
-```bash
-# 1. Build the custom CESM AMI (from repo root)
-cd aws/bakery/cesm-hpc
-packer init cesm-slurm.pkr.hcl
-packer build -var 'aws_region=us-east-1' cesm-slurm.pkr.hcl
-
-# Note the AMI ID from the output
-# Example: ami-0123456789abcdef0
-
-# 2. Deploy infrastructure with custom AMI
-cd ../../terraform/cesm-hpc
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set custom_ami_id
-
-terraform init -backend-config=backend.hcl
-terraform plan
-terraform apply
-```
+Prod reviews the Terraform plan interactively; dev auto-approves. See
+[docs/CONFIGURATION.md](../../../docs/CONFIGURATION.md) for every entry key.
 
 ## Usage
 
 ### Connect to Head Node
 
 ```bash
-# SSH
-ssh -i ~/.ssh/cesm-cluster-key.pem ec2-user@<head-node-ip>
-
-# Or get the IP from Terraform
-terraform output -raw connection_info
+climorc aws cesm ssh --cluster <alias>       # SSM session (keyless)
 ```
 
 ### Run CESM
 
 ```bash
-# SSH to head node
-ssh -i ~/.ssh/cesm-cluster-key.pem ec2-user@<head-node-ip>
+# Connect to the head node
+climorc aws cesm ssh --cluster <alias>
 
 # Load environment
 module load cesm/2.2
@@ -187,26 +168,22 @@ aws fsx describe-data-repository-tasks \
 2. **Spot Instances**: Edit `parallelcluster.tf`, change `CapacityType = "SPOT"`
 3. **FSx PERSISTENT_2**: Durable storage that persists after cluster deletion
 4. **Single NAT Gateway**: Default config uses one NAT (vs one per AZ)
-5. **Destroy when not in use**: `terraform destroy` when done
+5. **Destroy when not in use**: `climorc aws cluster destroy <alias>` (dev clusters only)
 
 ## File Structure
 
 ```
 aws/terraform/cesm-hpc/
-├── *.tf                        # Terraform configuration files
+├── deployment-main.tf          # Shared root wiring (rendered per cluster)
+├── modules/                    # networking, iam, storage, cluster, ...
 ├── scripts/
-│   ├── init_cesm.sh           # Head node initialization
-│   ├── submit_cesm.sh         # Slurm job submission
-│   ├── sync_input.sh          # Input data sync from S3
-│   └── sync_output.sh         # Output data sync to S3
+│   └── submit_cesm.sh         # Slurm job submission
 ├── configs/
 │   ├── config_machines.xml    # CESM machine configuration
 │   ├── config_compilers.xml   # CESM compiler configuration
 │   └── config_batch.xml       # CESM batch configuration
 ├── templates/
 │   └── cluster-config.yaml.tftpl
-├── generated/
-│   └── cluster-config.yaml
 └── README.md                   # This file
 
 # AMI build configuration (separate from Terraform)
@@ -216,15 +193,12 @@ aws/bakery/cesm-hpc/
     └── ami_cleanup.sh         # ParallelCluster AMI prep
 ```
 
-## Instance Details: hpc7a.96xlarge
+## Instance Types
 
-| Specification | Value |
-|--------------|-------|
-| vCPUs | 192 (physical cores, no HT) |
-| Memory | 768 GB |
-| Network | EFA, 300 Gbps |
-| Storage | EBS-only |
-| Price | ~$5.76/hr (on-demand, eu-north-1) |
+The `production` queue runs the instance type the cluster's `compute:` names; the
+fallback queues are fixed by the template. Core counts and build flags per type are in
+[`climorc/machines.py`](../../../climorc/machines.py). AWS HPC types ship with SMT
+disabled, so cores = MPI ranks per node. Prices vary by region: check the EC2 pricing page.
 
 ## Troubleshooting
 
@@ -233,11 +207,11 @@ aws/bakery/cesm-hpc/
 ```bash
 # Check CloudFormation events
 aws cloudformation describe-stack-events \
-  --stack-name cesm-cluster \
+  --stack-name <cluster> \
   --query 'StackEvents[?ResourceStatus==`CREATE_FAILED`]'
 
 # Check ParallelCluster logs
-aws logs tail /aws/parallelcluster/cesm-cluster-cfn-init --follow
+aws logs tail /aws/parallelcluster/<cluster>-cfn-init --follow
 ```
 
 ### EFA not working
@@ -264,15 +238,11 @@ mount | grep fsx
 ## Cleanup
 
 ```bash
-# Destroy all resources
-terraform destroy
+# Destroy a dev cluster (detaches its data bucket first; prod has no destroy path)
+climorc aws cluster destroy <alias>
 
 # Delete ParallelCluster API (optional)
 aws cloudformation delete-stack --stack-name ParallelClusterApi
-
-# Delete S3 buckets (if no longer needed)
-aws s3 rb s3://my-cesm-input-bucket --force
-aws s3 rb s3://my-cesm-output-bucket --force
 ```
 
 ## References

@@ -411,7 +411,7 @@ def _render_patches(dep: Path, cfg: dict) -> None:
 
 
 def inventory_name(cfg: dict) -> str:
-    """The ``deployment_name`` Ansible group_vars use (``euw4`` → ``euw4-prod``)."""
+    """The ``deployment_name`` Ansible group_vars use (``<alias>`` → ``<alias>-prod``)."""
     return cfg["alias"] if cfg["dev"] else f"{cfg['alias']}-prod"
 
 

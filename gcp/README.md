@@ -4,7 +4,7 @@ GCP implementation for running CESM (Community Earth System Model) workloads on 
 
 ## Features
 
-- **HPC-optimized cluster**: GCP Cluster Toolkit with three partitions — h4d-standard-192 (primary), h3-standard-88, and c2d-highcpu-112 (fallbacks)
+- **HPC-optimized cluster**: GCP Cluster Toolkit with three partitions — h4d (primary), h3 and c2d (fallbacks); machine types in [`climorc/machines.py`](../climorc/machines.py)
 - **Auto-scaling**: Compute nodes scale from 0 to 50 (h4d) / 0 to 20 (h3, c2d) based on SLURM queue demand
 - **High-performance storage**: Managed Lustre (9 TB, ~9 GB/s) for shared storage, GCS for archival
 - **Keyless SSH**: IAP tunneling for secure, keyless SSH access
@@ -105,7 +105,7 @@ gcloud services enable \
 Create the GCS bucket for storing Terraform state (one-time setup):
 
 ```bash
-gsutil mb -p "$CLIMORC_GCP_PROJECT" -l europe-west4 gs://acme-tfstate
+gsutil mb -p "$CLIMORC_GCP_PROJECT" -l <region> gs://acme-tfstate
 gsutil versioning set on gs://acme-tfstate
 ```
 
@@ -148,7 +148,7 @@ cat > terraform.backend.tf <<'EOF'
 terraform {
   backend "gcs" {
     bucket = "acme-tfstate"
-    prefix = "gcp/cesm-hpc-gcluster/<code>"   # e.g. usc1b, euw4b-dev
+    prefix = "gcp/cesm-hpc-gcluster/<code>"   # <code><zone-letter>[-dev]
   }
 }
 EOF
@@ -174,8 +174,8 @@ copy is wrong; do not apply.
 For HPC instances, you may need to request quota increases:
 
 1. Go to **IAM & Admin > Quotas** in the Cloud Console
-2. Filter for "H4D", "H3", and "C2D" in europe-west4
-3. Request increases for "H4D CPUs" (e.g., 10,000 for 50 nodes), "H3 CPUs" (e.g., 1,760 for 20 nodes), and "C2D CPUs" (e.g., 2,240 for 20 nodes)
+2. Filter for "H4D", "H3", and "C2D" in your cluster's region
+3. Request increases for "H4D CPUs", "H3 CPUs", and "C2D CPUs", sized to max nodes x vCPUs per node (each family's machine type is in [`climorc/machines.py`](../climorc/machines.py))
 
 ## Deploy Key Setup (for CESM Mods)
 
@@ -328,31 +328,26 @@ Or use the climorc CLI:
 climorc gcp image build
 ```
 
-### 2. Deploy Base Infrastructure
+### 2. Register the Cluster and Deploy Base Infrastructure
 
-Deploy the VPC, IAM, storage, and other base resources with Terraform:
+Clusters are entries in `clusters.yaml`; climorc renders each one's Terraform root
+into its workspace. Create the config root, add an entry from what the zone offers,
+then plan (and apply) the VPC, IAM, storage, and other base resources:
 
 ```bash
-cd gcp/terraform/cesm-hpc
-terraform init -backend-config=backend.hcl
-terraform apply
+climorc init --prefix <prefix> --gcp-project <project>
+climorc clusters add <alias> -z <zone> --write
+climorc clusters render <alias>               # review the rendered root
+climorc gcp cluster base <alias> --apply      # base infrastructure only
 ```
 
 ### 3. Deploy the Slurm Cluster
 
-Use the deploy script to generate the cluster config from the blueprint and deploy it:
+Generate the cluster config from the blueprint and deploy it:
 
 ```bash
-cd gcp/terraform/cesm-hpc
-FORCE=true ./deploy.sh create   # Generate cluster config from blueprint
-./deploy.sh deploy              # Deploy the cluster (~10-15 minutes)
-```
-
-Or use the climorc CLI:
-
-```bash
-climorc gcp cluster create euw4    # Generate cluster config
-climorc gcp cluster deploy euw4    # Deploy the cluster
+climorc gcp cluster create <alias>    # Generate cluster config
+climorc gcp cluster deploy <alias>    # Deploy the cluster (~10-15 minutes) + Ansible
 ```
 
 ### 4. Connect to the Cluster
@@ -409,16 +404,11 @@ sync-cesm-data -c my_test -d "Test run with F2000climo"
 When done:
 
 ```bash
-# Destroy the Slurm cluster
-cd gcp/terraform/cesm-hpc
-./deploy.sh destroy
-
-# Or via climorc
-climorc gcp cluster destroy euw4
-
-# To also destroy base infrastructure (VPC, IAM, storage)
-terraform destroy
+# Destroy the Slurm cluster (runs the teardown guardrails)
+climorc gcp cluster destroy <alias>
 ```
+
+Base infrastructure (VPC, IAM, data bucket) is kept; data buckets carry `prevent_destroy`.
 
 ## CLI Command Reference
 
@@ -467,8 +457,7 @@ Cluster image building is done via Packer directly or `climorc gcp image build`.
 ### Workstation Credentials (Service Account, Not Interactive Login)
 
 A workstation launches as the dedicated least-privilege service account created
-by the Terraform `iam` module (`cesm-analysis-ws-<region>`, e.g.
-`cesm-analysis-ws-euw4b`), derived at runtime as
+by the Terraform `iam` module (`cesm-analysis-ws-<code><zone-letter>`), derived at runtime as
 `{ws_service_account_id}@{project_id}.iam.gserviceaccount.com`. climorc picks the
 SA by the launch zone's **region** (a per-region deployment resource, so any zone
 in the region maps to it); override the region→SA map with the JSON env var
@@ -531,9 +520,9 @@ gcloud compute instances start <WORKSTATION> --zone <ZONE> --project <PROJECT>  
 
 | GCS Path | Purpose |
 |----------|---------|
-| `gs://acme-model-data-euw4/input/` | CESM input datasets |
-| `gs://acme-model-data-euw4/output/runs/` | Archived model output |
-| `gs://acme-model-scratch-euw4/` | Temporary staging (30-day lifecycle) |
+| `gs://{prefix}-model-data-<code>/input/` | CESM input datasets |
+| `gs://{prefix}-model-data-<code>/output/runs/` | Archived model output |
+| `gs://{prefix}-model-scratch-<code>/` | Temporary staging (30-day lifecycle) |
 
 ## Configuration Variables
 
@@ -542,15 +531,15 @@ gcloud compute instances start <WORKSTATION> --zone <ZONE> --project <PROJECT>  
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `project_id` | (required) | GCP project ID |
-| `region` | `europe-west4` | GCP region |
-| `zone` | `europe-west4-b` | GCP zone |
+| `region` | derived from `zone` | GCP region |
+| `zone` | from the `clusters.yaml` entry | GCP zone |
 | `cluster_name` | `cesm-cluster` | Cluster name |
 | `h4d_max_nodes` | `50` | Max h4d compute nodes |
 | `h3_max_nodes` | `20` | Max h3 compute nodes (fallback) |
 | `c2d_max_nodes` | `20` | Max c2d compute nodes (fallback) |
-| `h4d_machine_type` | `h4d-standard-192` | Primary HPC node type |
-| `h3_machine_type` | `h3-standard-88` | Fallback HPC node type |
-| `c2d_machine_type` | `c2d-highcpu-112` | Wide-availability fallback |
+| `h4d_machine_type` | `climorc/machines.py` | Primary HPC node type |
+| `h3_machine_type` | `climorc/machines.py` | Fallback HPC node type |
+| `c2d_machine_type` | `climorc/machines.py` | Wide-availability fallback |
 
 ### Environment Variables
 
@@ -662,7 +651,7 @@ gcloud compute firewall-rules list --filter="name~iap"
 |-----------|-----|-----|
 | Cluster Orchestration | ParallelCluster | Cluster Toolkit |
 | Job Scheduler | Slurm | Slurm (SchedMD) |
-| HPC Instances | hpc7a.96xlarge | h4d-standard-192 / h3-standard-88 / c2d-highcpu-112 |
+| HPC Instances | hpc7a / hpc6a | h4d / h3 / c2d |
 | High-Speed Network | EFA | Cloud RDMA |
 | Parallel Filesystem | FSx for Lustre | Managed Lustre (DDN EXAScaler) |
 | Object Storage | S3 | GCS |

@@ -52,7 +52,7 @@ _env_file_cfg = {
 #: nonexistent ``myorg-*`` bucket) rather than colliding with real data. Set
 #: ``CLIMORC_PREFIX=<your-org>`` in a local (gitignored) ``.env``. This only
 #: replaces org-specific ``{prefix}-*`` names; the many generic ``cesm-*`` names
-#: (the model, e.g. ``cesm-euw4b``) are not org-specific and stay.
+#: (the model, e.g. ``cesm-<code><zone-letter>``) are not org-specific and stay.
 _PREFIX_DEFAULT = "myorg"
 
 
@@ -148,8 +148,8 @@ def _known(configs: dict) -> str:
 def _find_cluster(configs: dict, wanted: str) -> dict:
     """Look a cluster up by its registry alias *or* its full ``cluster_name``.
 
-    The alias is deliberately not derivable from the deployed name (``euw4`` vs
-    ``cesm-euw4b``), so accepting both means neither `--cluster` nor the registry's
+    The alias is deliberately not derivable from the deployed name (``<alias>`` vs
+    ``cesm-<code><zone-letter>``), so accepting both means neither `--cluster` nor the registry's
     ``default`` forces the reader to remember which spelling a given context wants.
     """
     if not configs:

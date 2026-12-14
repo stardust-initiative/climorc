@@ -11,7 +11,7 @@ All clusters ship metrics and logs to a single ClickHouse Cloud instance via Ope
 - **ClickHouse SQL console** — https://clickhouse.cloud (ad-hoc queries)
 
 **Every metric and log entry carries:**
-- `cluster` — deployment name (e.g., `cesm-usc1b`, `cesm-eun1b-dev`)
+- `cluster` — deployment name (e.g., `<cluster>`, `<cluster>-dev`)
 - `cloud` — `aws` or `gcp`
 - `role` — `head-node` or `compute`
 

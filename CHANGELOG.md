@@ -42,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Docs, help text and code comments use placeholders (`<alias>`, `<zone>`,
+  `<region>`, `<cluster>`) instead of one organisation's clusters and regions.
+  Zone-specific findings are stated as the general rule plus how to check it
+  (`climorc gcp partitions list -z <zone>`). Per-family core counts point to
+  `climorc/machines.py` instead of restating them. The AWS cesm-hpc README and
+  ARCHITECTURE now describe the climorc flow, not hand-run Terraform against
+  committed deployment directories.
+
 - The gcluster blueprint templates (`multi.yaml`, `h4d.yaml`) no longer hold a
   region, zone, machine type, disk type or controller type: each is `(rendered)`,
   filled from `clusters.yaml` and `climorc/machines.py`, and a value left unrendered

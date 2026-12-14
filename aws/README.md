@@ -4,7 +4,7 @@ AWS implementation for running CESM (Community Earth System Model) workloads on 
 
 ## Features
 
-- **HPC-optimized cluster**: AWS ParallelCluster with three queues — production (hpc7a.96xlarge, default), hpc7a-48xl (hpc7a.48xlarge), and hpc6a-48xl (hpc6a.48xlarge), all EFA-enabled
+- **HPC-optimized cluster**: AWS ParallelCluster with three queues — production (default; runs the instance type the cluster's `compute:` names), hpc7a-48xl (hpc7a.48xlarge), and hpc6a-48xl (hpc6a.48xlarge), all EFA-enabled; queues and core counts are defined in [`climorc/machines.py`](../climorc/machines.py)
 - **Auto-scaling**: Compute nodes scale from 0 to 50 based on SLURM queue demand
 - **High-performance storage**: FSx for Lustre with automatic S3 synchronization
 - **Keyless SSH**: SSM Session Manager for secure, keyless SSH access (default)
@@ -63,7 +63,7 @@ AWS implementation for running CESM (Community Earth System Model) workloads on 
 5. **Create the Terraform state bucket** (one-time setup):
    ```bash
    aws s3api create-bucket --bucket acme-tfstate \
-     --region eu-north-1 --create-bucket-configuration LocationConstraint=eu-north-1 \
+     --region <region> --create-bucket-configuration LocationConstraint=<region> \
      --profile acme
    aws s3api put-bucket-versioning --bucket acme-tfstate \
      --versioning-configuration Status=Enabled --profile acme
@@ -118,7 +118,7 @@ From the repository root:
 climorc aws deploy-key create --file cesm-deploy-key
 ```
 
-This stores the private key as a secret named `cesm-github-deploy-key` in AWS Secrets Manager (eu-north-1, acme profile). The command is idempotent — it creates the secret on first run and updates the value on subsequent runs.
+This stores the private key as a secret named `cesm-github-deploy-key` in AWS Secrets Manager (in the default cluster's region, with the selected profile). The command is idempotent — it creates the secret on first run and updates the value on subsequent runs.
 
 ### 4. Clean Up the Local Key
 
@@ -316,7 +316,7 @@ uv sync  # or pip install -e . for global installation
    # Task configuration (use 'climorc aws cesm suggest-tasks' for recommendations)
    ./xmlchange NTASKS=32             # Total MPI tasks
    ./xmlchange NTHRDS=1              # OpenMP threads per task
-   ./xmlchange MAX_TASKS_PER_NODE=192 # Match hpc7a.96xlarge cores
+   ./xmlchange MAX_TASKS_PER_NODE=192 # Match the compute type's cores (climorc/machines.py)
 
    # ---------------------------------------------------------------------
    # Step 7: Setup and build the case
@@ -504,7 +504,7 @@ climorc aws cesm suggest-tasks I2000Clm50Sp f19_g17    # Land-only
 
 **Options:**
 - `--nodes, -n`: Override recommended number of nodes
-- `--tasks-per-node`: Tasks per node (default: 192 for hpc7a.96xlarge)
+- `--tasks-per-node`: Tasks per node (default: the cores of the cluster's `compute:` type, from `climorc/machines.py`)
 - `--no-xmlchange`: Hide xmlchange command output
 
 ### Workstation Commands
@@ -652,13 +652,15 @@ The entire `acme-cesm-data` S3 bucket is mounted via s3fs at `/home/ubuntu/cesm-
 
 | Setting | Value |
 |---------|-------|
-| AWS Region | eu-north-1 |
+| AWS Region | derived from the cluster's `zone` in `clusters.yaml` |
 | AWS Profile | acme |
-| Cluster Name | cesm-cluster |
+| Cluster Name | `cesm-<code><zone-letter>-dev` / `-prod` (derived) |
 | Head Node | c5.2xlarge (100 GB root) |
-| Compute: `production` (default) | hpc7a.96xlarge (192 cores, 0-50 nodes, 50 GB root) |
-| Compute: `hpc7a-48xl` | hpc7a.48xlarge (96 cores, 0-50 nodes, 50 GB root) |
-| Compute: `hpc6a-48xl` | hpc6a.48xlarge (96 cores, 0-50 nodes, 50 GB root) |
+| Compute: `production` (default) | the cluster's `compute:` type (required; no default), 0-50 nodes, 50 GB root |
+| Compute: `hpc7a-48xl` | hpc7a.48xlarge (0-50 nodes, 50 GB root) |
+| Compute: `hpc6a-48xl` | hpc6a.48xlarge (0-50 nodes, 50 GB root) |
+
+Core counts per instance type are in [`climorc/machines.py`](../climorc/machines.py).
 | Workstation Default | t3.xlarge |
 | SSH User | ubuntu |
 | FSx Mount | /shared |
@@ -682,7 +684,7 @@ sudo systemctl status snap.amazon-ssm-agent.amazon-ssm-agent
 
 ```bash
 # Check cluster status
-pcluster describe-cluster --cluster-name cesm-cluster --region eu-north-1
+pcluster describe-cluster --cluster-name <cluster> --region <region>
 
 # View CloudWatch logs
 aws logs describe-log-groups --log-group-name-prefix /aws/parallelcluster
@@ -709,7 +711,7 @@ df -h /shared
 mount | grep fsx
 
 # Check FSx data repository status
-aws fsx describe-data-repository-associations --region eu-north-1
+aws fsx describe-data-repository-associations --region <region>
 ```
 
 ## Cost Optimization Tips

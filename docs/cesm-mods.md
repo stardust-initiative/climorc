@@ -75,8 +75,8 @@ try a mods branch on dev first:
 ```yaml
 gcp:
   clusters:
-    usc1-dev:
-      zone: us-central1-b
+    <alias>-dev:
+      zone: <zone>
       cesm_mods: {ref: my-feature-branch}   # everything else from the top level
 ```
 

@@ -3,8 +3,8 @@
 This guide takes you from **nothing** — a fresh `git clone`, no clusters, no
 buckets, no sync — to a complete working setup:
 
-- **3 clusters**: GCP prod (`cesm-euw4b`, europe-west4-b), AWS prod
-  (`cesm-eun1b-prod`, eu-north-1b), GCP dev (europe-west4-b).
+- **3 clusters**: a GCP prod cluster, an AWS prod cluster and a GCP dev
+  cluster, each in a region/zone you choose.
 - **bucket-sync**: the Storage Transfer jobs that consolidate every cluster's
   output into one GCS bucket.
 - **2 analysis workstations**: one on AWS, one on GCP.
@@ -35,10 +35,9 @@ Throughout, the running example uses prefix **`acme`**, GCP project
   every `{prefix}-*` name — buckets, state, secrets. Set it once per surface.
   The default is the deliberate placeholder `myorg`; bucket names are globally
   unique, so a forgotten prefix fails safely instead of colliding.
-- **Copy-the-example everywhere.** Each config surface ships a tracked
-  `*.example`; you `cp` it to the gitignored real name and edit. The CLI
-  registries even fall back to the `.example`, so a fresh clone runs immediately
-  with placeholder names.
+- **Generated, not copied.** `climorc init` writes your config root and
+  `climorc clusters add` writes each cluster entry. The tracked `*.example` files
+  are reference templates only; climorc never loads them.
 - **Dependency order.** Images → clusters → (workstations + bucket-sync). AWS
   workstations need an existing cluster's VPC; GCP workstations need the
   workstation service account the cluster's Terraform creates; bucket-sync needs
@@ -99,7 +98,7 @@ gcloud config set project acme-cesm
 gcloud auth application-default login          # ADC for Terraform / Packer / bucket-sync
 # Enable the required APIs (compute, file, storage, secretmanager, iam,
 # cloudresourcemanager, serviceusage, servicenetworking, iap) — see the README.
-gsutil mb -p acme-cesm -l europe-west4 gs://acme-tfstate   # Terraform state bucket
+gsutil mb -p acme-cesm -l <region> gs://acme-tfstate   # Terraform state bucket
 gsutil versioning set on gs://acme-tfstate
 ```
 
@@ -108,11 +107,11 @@ SSO or CI role yet: set those up first with
 [docs/aws-account-bootstrap.md](docs/aws-account-bootstrap.md).
 
 ```bash
-aws configure --profile acme                   # keys + region eu-north-1
+aws configure --profile acme                   # keys + region <region>
 # Create the Terraform state bucket (versioned, encrypted, public-access-blocked) —
 # see the README for the full aws s3api sequence:
-aws s3api create-bucket --bucket acme-tfstate --region eu-north-1 \
-  --create-bucket-configuration LocationConstraint=eu-north-1 --profile acme
+aws s3api create-bucket --bucket acme-tfstate --region <region> \
+  --create-bucket-configuration LocationConstraint=<region> --profile acme
 ```
 
 AWS also needs the ParallelCluster API IAM role referenced later as
@@ -132,7 +131,7 @@ climorc gcp deploy-key create --file cesm-deploy-key   # → GCP Secret Manager
 ```
 
 > If you don't use CESM mods or ClickHouse observability yet, trim the
-> `secret_names` list in the AWS tfvars (step 4) to only the secrets that exist —
+> `secret_names` list in the AWS entry's `tfvars:` (step 6) to only the secrets that exist —
 > otherwise the cluster role grant fails on a missing secret.
 
 ---
@@ -150,12 +149,13 @@ climorc init --prefix acme --gcp-project acme-cesm   # writes .env, .env.local, 
 
 - **`clusters.yaml`** starts with only your prefix and project. Clusters are added
   in step 6, one `climorc clusters add` per cluster, composed from what the zone
-  actually offers. `clusters.yaml.example` shows the shape and every option.
+  actually offers. `clusters.yaml.example` is a reference for the shape and every
+  option; climorc never reads it.
 - **`.env`** holds the admin knobs, all commented out. Set
   `CLIMORC_AWS_DEFAULT_PROFILE=acme` if you use a named AWS profile. Region and
   zone defaults come from your default cluster in `clusters.yaml`.
-- **`bucket-sync.yaml`** is only needed for step 7. Write it from
-  `bucket-sync.yaml.example` once your clusters exist.
+- **`bucket-sync.yaml`** is only needed for step 7. Write it once your clusters
+  exist (`bucket-sync.yaml.example` is a reference for the shape).
 
 Reference: [docs/CONFIGURATION.md](docs/CONFIGURATION.md) documents every
 variable and the four surfaces; `.env.example` documents every `CLIMORC_*`.
@@ -165,19 +165,19 @@ variable and the four surfaces; `.env.example` documents every `CLIMORC_*`.
 ## 5. Build the cluster images
 
 Images are baked once with Packer and reused by every cluster of that cloud.
-Build both clouds (GCP prod + dev share the EU image):
+Build both clouds (GCP clusters in one region share an image):
 
 ```bash
-climorc gcp image build             # GCP EU Slurm image (family gcp.image_family)
+climorc gcp image build             # GCP Slurm image (family gcp.image_family)
 climorc aws image build             # AWS CESM AMI  → note the resulting ami-... id
 ```
 
 - GCP reads the project from `CLIMORC_GCP_PROJECT` (your `.env`, else `gcloud
   config`) and publishes to the `gcp.image_family` family (default `cesm-slurm-rocky9`);
-  clusters boot from that family automatically. Build the US image with `climorc gcp image build --zone
-  us-central1-b`.
-- AWS prints an **AMI id** — copy it; you paste it into the AWS deployment tfvars
-  in the next step (`custom_ami_id`).
+  clusters boot from that family automatically. Build in another zone with
+  `climorc gcp image build --zone <zone>`.
+- AWS prints an **AMI id** — copy it; you paste it into the AWS entry's `tfvars:`
+  block in the next step (`custom_ami_id`).
 - To skip the observability agent in the image: `climorc gcp image build
   --no-observability`.
 
@@ -194,13 +194,14 @@ time; there is nothing to copy or hand-edit.
 ```bash
 climorc gcp partitions list -z <zone>           # what the zone offers (GCP)
 climorc clusters add <alias> -z <zone> --write  # add an entry derived from it
+climorc clusters add <alias> -z <availability-zone> --cloud aws --write   # AWS
 climorc clusters render <alias>                 # optional: review the rendered root
 climorc gcp cluster deploy <alias>              # Terraform -> gcluster -> Ansible (~10-15 min)
 climorc aws cluster deploy <alias>              # Terraform (review the plan) -> Ansible over SSM
 ```
 
 An alias ending in `-dev` gets dev defaults (small node ceilings, an isolated VPC).
-Values that are genuinely account-specific (on AWS: `pcluster_role_arn`,
+An AWS entry must name its `compute:` instance types; there is no default. Values that are genuinely account-specific (on AWS: `pcluster_role_arn`,
 `custom_ami_id` from step 5, `secret_names` that exist) go in the entry's `tfvars:`
 block; see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
@@ -246,7 +247,7 @@ triggers/monitors the jobs it creates. Run it **after** the clusters exist,
 since it reads their source buckets. Full doc: [bucket-sync/README.md](bucket-sync/README.md).
 
 ```bash
-# bucket-sync.yaml: from bucket-sync.yaml.example, one job per cluster bucket
+# bucket-sync.yaml: one job per cluster bucket (shape: bucket-sync.yaml.example)
 # (`climorc clusters show <alias>` prints each bucket).
 mkdir -p terraform/bucket-sync        # in your config root
 cat > terraform/bucket-sync/terraform.tfvars <<'TFVARS'
@@ -258,17 +259,16 @@ climorc tf plan bucket-sync
 climorc tf apply bucket-sync          # needs BOTH clouds' creds (GCP ADC + AWS profile)
 ```
 
-This provisions one transfer job per entry in `bucket-sync.yaml` (the shipped set
-is `aws-eun1b-prod`, `aws-eun1b-dev`, `gcp-usc1b-prod`, `gcp-usc1b-dev`,
-`gcp-euw4b-dev`), an AWS read-only IAM user + key in GCP Secret Manager, and the
-destination bindings. The EU prod cluster writes straight to the sink, so it has
-no job. Trim `jobs:` to the clusters you actually run.
+This provisions one transfer job per entry in `bucket-sync.yaml` (e.g.
+`aws-<code><az-letter>-prod`, `gcp-<code><zone-letter>-dev`), an AWS read-only IAM
+user + key in GCP Secret Manager, and the destination bindings. A cluster whose
+bucket is the sink itself needs no job. List only the clusters you actually run.
 
 Trigger and watch on demand:
 
 ```bash
 climorc bucket-sync list
-climorc bucket-sync run gcp-euw4b-dev -m      # trigger and monitor to completion
+climorc bucket-sync run <job> -m      # trigger and monitor to completion
 ```
 
 ---
@@ -291,7 +291,7 @@ climorc aws ws stop                   # preserves data, stops billing;  destroy 
 6a; does not need the cluster running to launch):
 
 ```bash
-climorc gcp ws launch                 # Ubuntu VM, gcsfuse-mounts acme-model-data-usc1
+climorc gcp ws launch                 # Ubuntu VM, gcsfuse-mounts acme-model-data-<code>
 climorc gcp ws ssh
 climorc gcp ws ssh --controller       # hop to the cluster controller over IAP instead
 climorc gcp ws stop
@@ -323,8 +323,8 @@ is onboarding" answer:
 |---|---|---|---|
 | 1 | `.env` | `climorc init` | AWS profile, any admin knob |
 | 2 | `clusters.yaml` | `climorc init`, then `climorc clusters add` per cluster | an AWS entry's `tfvars:` (role ARN, AMI id, secrets) |
-| 3 | `bucket-sync.yaml` | you, from `bucket-sync.yaml.example` | `project:`, `dest_bucket:`, `jobs:` |
-| 4 | `terraform/bucket-sync/terraform.tfvars` | you, from the root's `.example` | prefix, project, profile |
+| 3 | `bucket-sync.yaml` | you (shape: `bucket-sync.yaml.example`) | `project:`, `dest_bucket:`, `jobs:` |
+| 4 | `terraform/bucket-sync/terraform.tfvars` | you (step 7) | prefix, project, profile |
 
 Plus one-time, outside the repo: cloud auth, two state buckets, and the deploy
 key stored in both secret managers. A new cluster is one more `clusters add`; its

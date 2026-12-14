@@ -49,7 +49,7 @@ def aws_cesm_ssh(
     \b
       climorc aws cesm ssh squeue
       climorc aws cesm ssh -- squeue -u "$USER"    # -- to pass remote flags
-      climorc aws cesm ssh -c eun1-dev 'sinfo -s'
+      climorc aws cesm ssh -c <alias> 'sinfo -s'
 
     A COMMAND runs over the SSM ssh proxy as the CESM user (the interactive
     session lands as ssm-user), so it sees the normal environment.

@@ -42,7 +42,7 @@ def gcp_cesm_ssh(
     \b
       climorc gcp cesm ssh squeue
       climorc gcp cesm ssh -- squeue -u "$USER"    # -- to pass remote flags
-      climorc gcp cesm ssh -c usc1 'sinfo -s'
+      climorc gcp cesm ssh -c <alias> 'sinfo -s'
     """
     check_gcp_authentication()
     project_id = get_gcp_project_id()

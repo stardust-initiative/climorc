@@ -1,7 +1,7 @@
 """GCP cluster lifecycle: configure, create, deploy, destroy.
 
 Admin operations. Prod vs dev is just the alias
-(``euw4`` vs ``euw4-dev``). Infra is Terraform + gcluster (via the per-deployment
+(``<alias>`` vs ``<alias>-dev``). Infra is Terraform + gcluster (via the per-deployment
 ``deploy.sh``); config is Ansible over IAP.
 """
 

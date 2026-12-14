@@ -8,15 +8,16 @@ through CESM job completion and S3 sync. Referenced from the test mandate in
 **Test case**: X compset (dead components) on f19_g17 grid — builds in ~5 min (full build),
 runs in ~20s once a compute node is up.
 
-**Partitions** (all AMD): `production` (default, hpc7a.96xlarge, 192 cores, 0–50 nodes),
-`hpc7a-48xl` (hpc7a.48xlarge, 96 cores), `hpc6a-48xl` (hpc6a.48xlarge, 96 cores). Use the
+**Partitions** (all AMD): `production` (default; runs the cluster's `compute:` type),
+`hpc7a-48xl` and `hpc6a-48xl`. The queues and their instance types are `AWS_QUEUES`, and
+each type's cores `AWS_FAMILIES`, in `climorc/machines.py`. Use the
 default `production` queue — it spins up its own node pool (`production-dy-hpc-*`), so it
 won't interfere with jobs running on the `hpc7a-48xl` / `hpc6a-48xl` pools.
 
 > **No `-march` trap here (unlike GCP).** `config_compilers.xml` builds with `-march=znver3`.
 > All three partitions are AMD (hpc6a = Zen 3, hpc7a = Zen 4, forward-compatible), so the
 > binary runs on any of them — there is no SIGILL risk and no rebuild needed to switch
-> partitions. (Contrast GCP, where the znver4 build SIGILLs on c2d/h3.)
+> partitions. (Contrast GCP, where the znver3 build SIGILLs on Intel h3.)
 
 > **`sacct` needs Slurm accounting.** It works only if the cluster enables it (`slurmdbd`,
 > via `enable_slurm_accounting`); otherwise it answers "Slurm accounting storage is
@@ -45,12 +46,12 @@ Non-interactive (for scripting checks) — run a command on the head node as `ub
 `send-command` and poll `get-command-invocation`:
 
 ```bash
-CID=$(aws ssm send-command --profile acme --region eu-north-1 \
+CID=$(aws ssm send-command --profile acme --region <region> \
   --instance-ids <HEADNODE_INSTANCE_ID> \
   --document-name AWS-RunShellScript \
   --parameters commands='["su - ubuntu -c '\''<COMMAND>'\''"]' \
   --query Command.CommandId --output text)
-aws ssm get-command-invocation --profile acme --region eu-north-1 \
+aws ssm get-command-invocation --profile acme --region <region> \
   --command-id "$CID" --instance-id <HEADNODE_INSTANCE_ID> \
   --query StandardOutputContent --output text
 ```
@@ -58,7 +59,7 @@ aws ssm get-command-invocation --profile acme --region eu-north-1 \
 Find the head node:
 
 ```bash
-aws ec2 describe-instances --profile acme --region eu-north-1 \
+aws ec2 describe-instances --profile acme --region <region> \
   --filters "Name=tag:parallelcluster:node-type,Values=HeadNode" \
             "Name=instance-state-name,Values=running" \
   --query "Reservations[].Instances[].InstanceId" --output text
@@ -127,6 +128,7 @@ source /shared/cesm/scripts/set_case_env.sh
 
 # Configure a short test run (default PE layout for X@f19_g17 is NTASKS=192; 96 fits one node)
 ./xmlchange STOP_OPTION=ndays,STOP_N=1,REST_OPTION=never
+# 192 = cores/node of the production queue's type (hpc7a.96xlarge; see climorc/machines.py)
 ./xmlchange NTASKS=96,NTHRDS=1,MAX_TASKS_PER_NODE=192,MAX_MPITASKS_PER_NODE=192
 
 # Build (~5 min full build) and submit

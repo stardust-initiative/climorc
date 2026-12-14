@@ -9,7 +9,7 @@ Detailed architecture documentation for CESM HPC deployment on Google Cloud Plat
 │                              GCP Project                                     │
 │                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                      cesm-vpc-euw4 (10.0.0.0/16)                     │   │
+│  │                     cesm-vpc-<code> (10.0.0.0/16)                    │   │
 │  │                                                                      │   │
 │  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐   │   │
 │  │  │ Controller       │  │  Compute Subnet  │  │  Storage Subnet  │   │   │
@@ -31,7 +31,7 @@ Detailed architecture documentation for CESM HPC deployment on Google Cloud Plat
 │  ┌───────────────────────────────────┴───────────────────────────────────┐ │
 │  │                          Cloud Storage (GCS)                           │ │
 │  │  ┌─────────────────────────────┐  ┌─────────────────────────────────┐ │ │
-│  │  │  acme-model-data-euw4     │  │  acme-model-scratch-euw4      │ │ │
+│  │  │ {prefix}-model-data-<code>  │  │ {prefix}-model-scratch-<code>   │ │ │
 │  │  │  - input/                   │  │  - Temporary staging            │ │ │
 │  │  │  - output/runs/             │  │  - 30-day lifecycle             │ │ │
 │  │  └─────────────────────────────┘  └─────────────────────────────────┘ │ │
@@ -51,9 +51,9 @@ Detailed architecture documentation for CESM HPC deployment on Google Cloud Plat
 
 | Resource | Value |
 |----------|-------|
-| VPC Name | `cesm-vpc-euw4` |
+| VPC Name | `cesm-vpc-<code>` |
 | CIDR Range | `10.0.0.0/16` |
-| Region | `europe-west4` |
+| Region | `<region>` |
 | Routing Mode | Regional |
 
 ### Subnets
@@ -97,12 +97,16 @@ Source Subnet IP Ranges: All subnets
 
 ### Instance Types
 
-| Role | Machine Type | vCPUs | Memory | Network |
-|------|--------------|-------|--------|---------|
-| Controller | `c3-standard-8` | 8 | 32 GB | Standard |
-| Compute (h4d) | `h4d-standard-192` | 192 | 720 GB | Cloud RDMA |
-| Compute (h3) | `h3-standard-88` | 88 | 352 GB | 200 Gbps |
-| Compute (c2d) | `c2d-highcpu-112` | 112 | 224 GB | 100 Gbps (Tier1) |
+| Role | Machine Type | Network |
+|------|--------------|---------|
+| Controller | `c3-standard-8` | Standard |
+| Compute (h4d) | see `climorc/machines.py` | Cloud RDMA |
+| Compute (h3) | see `climorc/machines.py` | 200 Gbps |
+| Compute (c2d) | see `climorc/machines.py` | 100 Gbps (Tier1) |
+
+The machine type, core count (one MPI rank per physical core) and build flags of each
+compute family are defined once, in [`climorc/machines.py`](../../../climorc/machines.py);
+this page does not restate them.
 
 ### Compute Instance Details
 
@@ -113,7 +117,6 @@ Three compute partitions are available. H4D is the default; H3 and C2D are fallb
 | Feature | Specification |
 |---------|---------------|
 | CPU | AMD EPYC Turin (Zen 5) |
-| Cores | 192 single-threaded vCPUs |
 | Memory | 720 GB DDR5 |
 | Network | 200 Gbps Cloud RDMA |
 | Disk Type | hyperdisk-balanced |
@@ -123,7 +126,6 @@ Three compute partitions are available. H4D is the default; H3 and C2D are fallb
 | Feature | Specification |
 |---------|---------------|
 | CPU | Intel Sapphire Rapids (4th Gen Xeon) |
-| Cores | 88 single-threaded vCPUs |
 | Memory | 352 GB DDR5 |
 | Network | 200 Gbps gVNIC |
 | Disk Type | pd-balanced |
@@ -133,12 +135,12 @@ Three compute partitions are available. H4D is the default; H3 and C2D are fallb
 | Feature | Specification |
 |---------|---------------|
 | CPU | AMD EPYC Milan (3rd Gen) |
-| Cores | 112 vCPUs (SMT) |
+| SMT | On (vCPUs = 2x cores) |
 | Memory | 224 GB DDR4 |
 | Network | 100 Gbps (Tier1 enabled) |
 | Disk Type | pd-ssd |
 
-> **Note:** H4D and H3 instances have limited availability and may experience capacity constraints. C2D is available in 24+ regions and serves as the most reliable fallback. Submit to fallback partitions with: `sbatch -p h3 job.sh` or `sbatch -p c2d job.sh`.
+> **Note:** H4D and H3 instances have limited availability and may experience capacity constraints; C2D is the most widely offered and serves as the most reliable fallback. Zones differ in which families they offer, and offerings change: check with `climorc gcp partitions list -z <zone>`. Submit to fallback partitions with: `sbatch -p h3 job.sh` or `sbatch -p c2d job.sh`.
 
 ### Auto-Scaling Configuration
 
@@ -195,7 +197,7 @@ Directory structure:
 
 Long-term storage and data transfer:
 
-**acme-model-data-euw4** (Standard class):
+**{prefix}-model-data-\<code\>** (Standard class):
 ```
 ├── input/               # CESM input datasets
 │   └── cesm_inputdata/  # Mirrored from NCAR
@@ -208,7 +210,7 @@ Long-term storage and data transfer:
             └── history/
 ```
 
-**acme-model-scratch-euw4** (Standard class, 30-day lifecycle):
+**{prefix}-model-scratch-\<code\>** (Standard class, 30-day lifecycle):
 ```
 └── staging/             # Temporary staging area
 ```
@@ -222,18 +224,9 @@ Long-term storage and data transfer:
 
 ## Controller Initialization
 
-When the cluster controller boots, it runs `/opt/cesm/setup/init_cesm.sh` as a startup script. This is the only script baked into the image — all other scripts are downloaded from GCS at init time, allowing updates without image rebuilds.
+When the cluster controller boots, it runs `/opt/cesm/setup/init_cesm.sh` as a startup script. It is a pure stub: it waits for `/shared` (Managed Lustre) to mount, creates `/shared/cesm`, installs CESM 2.1.5 (skipped if already present), and stops. Logs are written to `/var/log/cesm-init.log`.
 
-The init script performs:
-
-1. **Wait for shared storage** — polls until `/shared` (Managed Lustre) is mounted
-2. **Download scripts from GCS** — fetches all helper scripts from `gs://acme-model-data-euw4/scripts`
-3. **Install CESM 2.1.5** — clones from Git to `/shared/cesm/CESM2.1.5/` (skipped if already present)
-4. **Create symlinks** — installs helper commands (`sync-input`, `sync-cesm-data`, `apply-cesm-mods`, `view-sync-logs`) to `/usr/local/bin/`
-5. **Configure ~/.cime/** — sets up CESM machine, compiler, and batch configs for all users
-6. **Set permissions** — runs `chmod -R a+rwX` on shared directories so all users can create cases and write data
-
-The script is idempotent: re-running re-downloads scripts (picking up updates) without re-cloning CESM if it's already installed. Logs are written to `/var/log/cesm-init.log`.
+**Ansible installs everything else** — helper scripts and commands (`sync-input`, `sync-cesm-data`, `apply-cesm-mods`, `view-sync-logs`), the CIME machine/compiler/batch configs, permissions on the shared tree. It runs as part of `climorc gcp cluster deploy <alias>`, and a controller rebuild must be followed by `climorc gcp cluster configure <alias>`. See [shared/ansible/README.md](../../../shared/ansible/README.md).
 
 ## Software Stack
 
@@ -268,7 +261,7 @@ FFLAGS:  -march=znver3 -mtune=znver3
 
 ### Service Account
 
-**cesm-euw4b@PROJECT_ID.iam.gserviceaccount.com**
+**\<cluster\>@\<project\>.iam.gserviceaccount.com** (named after the cluster)
 
 Required roles:
 
@@ -299,10 +292,10 @@ blueprint_name: cesm-slurm
 vars:
   project_id: (required)
   deployment_name: cesm-cluster
-  region: europe-west4
-  zone: europe-west4-b
-  h4d_machine_type: h4d-standard-192
-  h3_machine_type: h3-standard-88
+  region: <region>
+  zone: <zone>
+  h4d_machine_type: ...       # from climorc/machines.py
+  h3_machine_type: ...
   lustre_size_gib: 9000       # 9 TB minimum at 1000 tier
   lustre_throughput_tier: 1000  # MB/s per TiB
 
@@ -316,7 +309,7 @@ deployment_groups:
         source: modules/file-system/managed-lustre
         use: [network]
 
-      # H4D partition (default) — 192 single-threaded cores, Cloud RDMA
+      # H4D partition (default) — Cloud RDMA
       - id: h4d_nodeset
         source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
         use: [network]
@@ -331,7 +324,7 @@ deployment_groups:
           partition_name: h4d
           is_default: true
 
-      # H3 partition (fallback) — 88 single-threaded cores, 200 Gbps
+      # H3 partition (fallback) — 200 Gbps
       - id: h3_nodeset
         source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
         use: [network]
@@ -345,7 +338,7 @@ deployment_groups:
         settings:
           partition_name: h3
 
-      # C2D partition (wide-availability fallback) — 112 vCPUs, 24+ regions
+      # C2D partition (wide-availability fallback)
       - id: c2d_nodeset
         source: community/modules/compute/schedmd-slurm-gcp-v6-nodeset
         use: [network]
@@ -392,7 +385,7 @@ Create custom dashboards for:
 
 ## Cost Estimation
 
-### Compute Costs (europe-west4)
+### Compute Costs (example; prices vary by region)
 
 | Resource | On-Demand ($/hr) | Spot ($/hr) |
 |----------|-----------------|-------------|
@@ -452,10 +445,9 @@ Create custom dashboards for:
 
 ### Recovery Procedure
 
-1. Redeploy infrastructure: `terraform apply`
-2. Rebuild cluster: `cd gcp/terraform/cesm-hpc && FORCE=true ./deploy.sh create && ./deploy.sh deploy`
-3. Restore data: `sync-input`
-4. Recreate cases from archived data
+1. Redeploy infrastructure and rebuild the cluster: `climorc gcp cluster deploy <alias>` (base Terraform, then gcluster, then Ansible)
+2. Restore data: `sync-input`
+3. Recreate cases from archived data
 
 ## Comparison with AWS
 

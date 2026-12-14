@@ -14,7 +14,7 @@ assignees: ""
 
 - **Cloud:** <!-- AWS / GCP / both / N-A -->
 - **Layer:** <!-- climorc CLI / Terraform / Ansible / bakery(Packer) / observability -->
-- **Command or file:** <!-- e.g. `climorc gcp cluster deploy euw4`, or gcp/terraform/... -->
+- **Command or file:** <!-- e.g. `climorc gcp cluster deploy <alias>`, or gcp/terraform/... -->
 
 ## Steps to reproduce
 

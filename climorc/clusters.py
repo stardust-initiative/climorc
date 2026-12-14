@@ -160,7 +160,7 @@ def _discover_aws(region: str) -> dict:
     entries = {}
     for cluster in json.loads(result.stdout or "{}").get("clusters", []):
         name = cluster["clusterName"]
-        # cesm-eun1b-prod / cesm-eun1b-dev -> alias eun1 / eun1-dev, zone eu-north-1b
+        # cesm-<code><z>-prod / -dev -> alias <code> / <code>-dev, zone <region><z>
         body = name.removeprefix("cesm-")
         ident, _, tier = body.rpartition("-")
         code, zone_letter = ident[:-1], ident[-1]
@@ -199,7 +199,7 @@ def _discover_gcp(project: str) -> dict:
     entries = {}
     for line in result.stdout.splitlines():
         instance, _, zone = line.partition("\t")
-        # cesm-euw4b-dev-controller -> cluster cesm-euw4b-dev -> alias euw4-dev
+        # cesm<code><z>dev-controller style names -> cluster cesm-<code><z>-dev -> alias <code>-dev
         body = instance.removesuffix("-controller").removeprefix("cesm-")
         dev = body.endswith("-dev")
         ident = body.removesuffix("-dev")
@@ -223,7 +223,7 @@ def registry_path() -> Path:
 
 @app.command("add")
 def add(
-    alias: str = typer.Argument(..., help="Alias for the new cluster, e.g. usc1a"),
+    alias: str = typer.Argument(..., help="Alias for the new cluster: any name; a -dev suffix gets dev defaults"),
     zone: str = typer.Option(..., "--zone", "-z", help="Zone (GCP) or availability zone (AWS)"),
     cloud: str = typer.Option("gcp", "--cloud", help="gcp or aws"),
     network: str | None = typer.Option(None, "--network", help="GCP VPC name (default: derived)"),
@@ -237,9 +237,9 @@ def add(
     because a cloud added a machine family.
 
     \b
-      climorc clusters add usc1a -z us-central1-a
-      climorc clusters add usc1a -z us-central1-a --write
-      climorc clusters add eun1c -z eu-north-1c --cloud aws --write
+      climorc clusters add <alias> -z <zone>
+      climorc clusters add <alias> -z <zone> --write
+      climorc clusters add <alias> -z <availability-zone> --cloud aws --write
     """
     if cloud == "gcp":
         from climorc.gcp.auth import check_gcp_authentication, get_gcp_project_id

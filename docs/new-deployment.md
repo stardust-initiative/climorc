@@ -17,8 +17,8 @@ it is not an engineering task, and you should not write the entry by hand. Ask t
 cloud what the zone can give you and let climorc compose it:
 
 ```bash
-climorc clusters add usc1-dev --zone us-central1-b            # print the entry
-climorc clusters add usc1-dev --zone us-central1-b --write    # add it to clusters.yaml
+climorc clusters add <alias>-dev --zone <zone>            # print the entry
+climorc clusters add <alias>-dev --zone <zone> --write    # add it to clusters.yaml
 ```
 
 Which produces something like:
@@ -26,8 +26,8 @@ Which produces something like:
 ```yaml
 gcp:
   clusters:
-    usc1-dev:
-      zone: us-central1-b
+    <alias>-dev:
+      zone: <zone>
       partitions: {h4d: {default: true}}   # or `shape: multi` / `shape: h4d`
 ```
 
@@ -53,7 +53,7 @@ them. There is no directory to create and nothing to copy.
 
 Conventions worth honoring:
 
-- **alias** — prod carries **no suffix**, dev ends in `-dev` (`usc1`, `usc1-dev`).
+- **alias** — prod carries **no suffix**, dev ends in `-dev` (`<alias>`, `<alias>-dev`).
   Destructive-op gating keys off this.
 - **prefix** — your `CLIMORC_PREFIX`; all `{prefix}-*` buckets derive from it.
 
@@ -64,8 +64,8 @@ set.
 ### Check what you're about to get
 
 ```bash
-climorc clusters show usc1-dev      # every derived value
-climorc clusters render usc1-dev    # writes the Terraform root + inventory, runs nothing
+climorc clusters show <alias>-dev      # every derived value
+climorc clusters render <alias>-dev    # writes the Terraform root + inventory, runs nothing
 ```
 
 `render` is the review step: it produces exactly what `deploy` would apply, so you can
@@ -103,7 +103,8 @@ are still being generated post-boot. Expect to discover things like that.
    replaced wholesale at render time, so values there are illustrative defaults.
 2. **Register it** in `GCP_SHAPES` in `climorc/registry.py`, with its partition list
    (first partition is the Slurm default), and add per-partition ceilings to
-   `DEFAULT_MAX_NODES` and cores to `TASKS_PER_NODE` if the machine family is new.
+   `DEFAULT_MAX_NODES`. If the machine family is new, add it to `GCP_FAMILIES` in
+   `climorc/machines.py` — cores, RDMA and `-march` all derive from that table.
 3. **Render and read the output** (`climorc clusters render <alias>`) before deploying.
 4. **Deploy to a dev cluster first**, and follow [cluster-create.md](cluster-create.md)
    through the readiness checks.
@@ -129,8 +130,8 @@ Patches under `gcp/terraform/cesm-hpc/patches/` are **not** applied automaticall
 cluster names the ones it wants, so a fix can ride dev before prod:
 
 ```yaml
-usc1-dev:
-  zone: us-central1-b
+<alias>-dev:
+  zone: <zone>
   patches: [slurm-gcp-topology-no-restart.patch]
 ```
 
@@ -155,10 +156,10 @@ Add a matching job to `bucket-sync.yaml`:
 
 ```yaml
 jobs:
-  gcp-usc1b-dev:
+  gcp-<code><zone-letter>-dev:
     cloud: gcs
-    source_bucket: "{prefix}-model-data-usc1-dev"
-    dest_prefix: output/runs-gcp-usc1b-dev/
+    source_bucket: "{prefix}-model-data-<code>-dev"
+    dest_prefix: output/runs-gcp-<code><zone-letter>-dev/
     minute: 5        # stagger: the jobs share one interval
 ```
 
@@ -193,11 +194,11 @@ The reason is that the derived names split unevenly. Changing only the zone re-d
 `ident`, `cluster_name` and **both** Terraform backend prefixes, while the data bucket
 derives from the *region* and stays the same:
 
-| value | `us-central1-a` | `us-central1-b` |
+| value | `<region>-a` | `<region>-b` |
 | --- | --- | --- |
-| base backend prefix | `gcp/cesm-hpc/usc1a-dev` | `gcp/cesm-hpc/usc1b-dev` |
-| cluster backend prefix | `gcp/cesm-hpc-gcluster/usc1a-dev` | `gcp/cesm-hpc-gcluster/usc1b-dev` |
-| data bucket | `{prefix}-model-data-usc1-dev` | *(same)* |
+| base backend prefix | `gcp/cesm-hpc/<code>a-dev` | `gcp/cesm-hpc/<code>b-dev` |
+| cluster backend prefix | `gcp/cesm-hpc-gcluster/<code>a-dev` | `gcp/cesm-hpc-gcluster/<code>b-dev` |
+| data bucket | `{prefix}-model-data-<code>-dev` | *(same)* |
 
 So a same-region retry starts from an **empty** state file while trying to create a
 bucket that already exists — the apply fails, and the first attempt's base infra is
@@ -209,16 +210,16 @@ then pin the identities that would otherwise move, and **read the real plan befo
 applying**:
 
 ```yaml
-usc1-dev:
-  zone: us-central1-b                                    # the new placement
-  region: us-central1
-  cluster_name: cesm-usc1a-dev                           # keep the existing name
-  network: cesm-vpc-us-dev
-  bucket: "{prefix}-model-data-usc1-dev"
-  backend_prefix: gcp/cesm-hpc/usc1a-dev                 # keep the existing state
-  gcluster_backend_prefix: gcp/cesm-hpc-gcluster/usc1a-dev
+<alias>-dev:
+  zone: <region>-b                                       # the new placement
+  region: <region>
+  cluster_name: cesm-<code>a-dev                         # keep the existing name
+  network: <network>
+  bucket: "{prefix}-model-data-<code>-dev"
+  backend_prefix: gcp/cesm-hpc/<code>a-dev               # keep the existing state
+  gcluster_backend_prefix: gcp/cesm-hpc-gcluster/<code>a-dev
   tfvars:
-    workstation_service_account_name: cesm-analysis-ws-usc1a-dev
+    workstation_service_account_name: cesm-analysis-ws-<code>a-dev
 ```
 
 Those names are illustrative — use your own. Retained state paths alone do not

@@ -115,7 +115,7 @@ variable "prefix" {
 }
 
 variable "gcs_data_bucket" {
-  description = "GCS data bucket name. May use the {prefix} template (e.g. \"{prefix}-model-data-usc1\"), resolved against var.prefix — the same templating clusters.yaml and bucket-sync.yaml use, so the org name is never written here."
+  description = "GCS data bucket name. May use the {prefix} template (e.g. \"{prefix}-model-data-<code>\"), resolved against var.prefix — the same templating clusters.yaml and bucket-sync.yaml use, so the org name is never written here."
   type        = string
 }
 
@@ -153,7 +153,7 @@ variable "existing_subnet_prefix" {
 
 # -----------------------------------------------------------------------------
 # Composed {prefix}-* names — mirrors the AWS deployment root, so a bucket value
-# can be written as "{prefix}-model-data-usc1" and never names the org.
+# can be written as "{prefix}-model-data-<code>" and never names the org.
 # -----------------------------------------------------------------------------
 
 locals {

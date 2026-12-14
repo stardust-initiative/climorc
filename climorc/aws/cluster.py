@@ -1,6 +1,6 @@
 """AWS cluster lifecycle: configure, deploy, destroy.
 
-Admin operations. Prod vs dev is just the alias (``eun1`` vs ``eun1-dev``). Infra is Terraform (ParallelCluster
+Admin operations. Prod vs dev is just the alias (``<alias>`` vs ``<alias>-dev``). Infra is Terraform (ParallelCluster
 + FSx); config is Ansible over SSM.
 
 Notes vs GCP:

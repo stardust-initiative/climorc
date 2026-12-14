@@ -1,11 +1,9 @@
 # =============================================================================
 # Terraform Variables Example
 # =============================================================================
-# Copy this file to terraform.tfvars and customize for your environment.
-#
-# Usage:
-#   cp terraform.tfvars.example terraform.tfvars
-#   # Edit terraform.tfvars with your values
+# Reference only: climorc renders this root's terraform.tfvars from the cluster's
+# clusters.yaml entry (`climorc clusters render <alias>`). Account-specific values
+# go in the entry's `tfvars:` block. This file documents every input.
 #   terraform plan
 #   terraform apply
 # =============================================================================

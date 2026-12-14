@@ -6,7 +6,7 @@ This document describes the AWS infrastructure for running CESM workloads on AWS
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
-│                              AWS Cloud (eu-north-1)                             │
+│                              AWS Cloud (<region>)                               │
 ├─────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                 │
 │  ┌─────────────────────────────────────────────────────────────────────────┐   │
@@ -18,9 +18,9 @@ This document describes the AWS infrastructure for running CESM workloads on AWS
 │  │  │                             │  │                                 │  │   │
 │  │  │  ┌───────────────────────┐  │  │  ┌───────────────────────────┐ │  │   │
 │  │  │  │     Head Node         │  │  │  │    Compute Nodes          │ │  │   │
-│  │  │  │   (c5.2xlarge)        │  │  │  │  (hpc7a.96xlarge x 0-50)  │ │  │   │
+│  │  │  │   (c5.2xlarge)        │  │  │  │  (<compute> x 0-50)       │ │  │   │
 │  │  │  │                       │  │  │  │                           │ │  │   │
-│  │  │  │  • Slurm Controller   │  │  │  │  • 192 cores each         │ │  │   │
+│  │  │  │  • Slurm Controller   │  │  │  │  • 1 MPI rank per core    │ │  │   │
 │  │  │  │  • SSH (:22)          │──┼──┼──│  • EFA networking         │ │  │   │
 │  │  │  │  • Elastic IP         │  │  │  │  • Placement Group        │ │  │   │
 │  │  │  │                       │  │  │  │  • Auto-scaling (0→50)   │ │  │   │
@@ -182,14 +182,15 @@ DRAs provide bidirectional sync between specific FSx directories and S3 prefixes
 
 #### Compute Nodes
 
-Three SLURM queues are configured in the cluster template:
+Three SLURM queues are configured in the cluster template. The queue set and each
+queue's instance type are defined once in [`climorc/machines.py`](../../../climorc/machines.py)
+(`AWS_QUEUES`, `AWS_FAMILIES`), with their core counts:
 
 **`production` queue (default)**
 | Setting | Value |
 |---------|-------|
-| Instance Type | hpc7a.96xlarge (configurable via `compute_instance_type`) |
-| Physical Cores | 192 (SMT disabled) |
-| Memory | 768 GB |
+| Instance Type | the cluster entry's `compute:` (required, no default; rendered as `compute_instance_type`) |
+| Physical Cores | per type, in `climorc/machines.py` (SMT disabled) |
 | EFA | Enabled (100 Gbps) |
 | Placement Group | Enabled |
 | Min Count | 0 (configurable via `compute_min_count`) |
@@ -200,7 +201,7 @@ Three SLURM queues are configured in the cluster template:
 | Setting | Value |
 |---------|-------|
 | Instance Type | hpc7a.48xlarge |
-| Physical Cores | 96 (SMT disabled) |
+| Physical Cores | in `climorc/machines.py` (SMT disabled) |
 | EFA | Enabled |
 | Placement Group | Enabled |
 | Min/Max Count | 0-50 |
@@ -210,7 +211,7 @@ Three SLURM queues are configured in the cluster template:
 | Setting | Value |
 |---------|-------|
 | Instance Type | hpc6a.48xlarge |
-| Physical Cores | 96 (SMT disabled) |
+| Physical Cores | in `climorc/machines.py` (SMT disabled) |
 | EFA | Enabled |
 | Placement Group | Enabled |
 | Min/Max Count | 0-50 |
@@ -222,31 +223,31 @@ Three SLURM queues are configured in the cluster template:
 
 ```
 aws/terraform/cesm-hpc/
-├── providers.tf              # Terraform and provider configuration
-├── variables.tf              # Input variables
-├── vpc.tf                     # VPC, subnets, NAT, endpoints
-├── security_groups.tf        # Security groups for head/compute/FSx
-├── iam.tf                     # IAM policies and roles
-├── storage.tf                # S3 bucket and configuration
-├── fsx.tf                    # Standalone FSx with DRAs (when managed externally)
-├── ec2.tf                    # EC2 key pair
-├── parallelcluster.tf        # ParallelCluster module and config
-├── outputs.tf                # Output values
+├── deployment-main.tf        # Shared root wiring; climorc renders a root per cluster
+├── modules/
+│   ├── networking/           # VPC, subnets, NAT, endpoints
+│   ├── security_groups/      # Security groups for head/compute/FSx
+│   ├── iam/                  # IAM policies and roles
+│   ├── storage/              # S3 bucket and configuration
+│   ├── ssm/                  # SSM access
+│   ├── slurm-accounting/     # Slurm accounting database
+│   └── cluster/              # ParallelCluster (parallelcluster.tf), FSx with DRAs
+│                             #   (fsx.tf), EC2 key pair (ec2.tf), GuardDuty
 ├── scripts/
-│   ├── init_cesm.sh          # Head node initialization script
-│   ├── submit_cesm.sh        # SLURM job submission script
-│   ├── sync_input.sh         # Input data sync from S3
-│   └── sync_output.sh        # Output data sync to S3
+│   └── submit_cesm.sh        # SLURM job submission script
 ├── configs/
 │   ├── config_machines.xml   # CESM machine configuration
 │   ├── config_compilers.xml  # CESM compiler configuration
 │   └── config_batch.xml      # CESM batch configuration
 ├── templates/
 │   └── cluster-config.yaml.tftpl  # ParallelCluster config template
-├── generated/
-│   └── cluster-config.yaml   # Rendered config (for reference)
+├── extras/                   # Opt-in extra Terraform files (`extra_files:`)
 └── README.md                  # Deployment guide
 ```
+
+The per-cluster root (`terraform.tfvars`, `backend.tf`) is rendered from the cluster's
+`clusters.yaml` entry into the climorc workspace; `climorc clusters render <alias>`
+prints where.
 
 **Note**: `fsx.tf` creates FSx for Lustre with Data Repository Associations (DRAs) when `manage_fsx_externally = true`. This allows FSx to persist across cluster recreations, preserving CESM installation and data.
 
@@ -254,10 +255,10 @@ aws/terraform/cesm-hpc/
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `aws_region` | eu-north-1 | AWS region (must support hpc7a) |
-| `cluster_name` | cesm-cluster | ParallelCluster name |
-| `key_name` | (required) | EC2 key pair name |
-| `compute_instance_type` | hpc7a.96xlarge | Compute node instance type |
+| `aws_region` | derived from the entry's `zone` | AWS region (must offer the `compute:` type) |
+| `cluster_name` | derived: `cesm-<code><zone-letter>-dev` / `-prod` | ParallelCluster name |
+| `key_name` | derived: `{prefix}-cesm-parallelcluster` | EC2 key pair name |
+| `compute_instance_type` | the entry's `compute:` (required) | Compute node instance type |
 | `compute_max_count` | 50 | Maximum compute nodes |
 | `fsx_storage_capacity` | 1200 | FSx storage in GB |
 | `fsx_deployment_type` | PERSISTENT_2 | FSx deployment type (SCRATCH_2, PERSISTENT_2) |
@@ -316,20 +317,20 @@ The ParallelCluster Terraform provider requires the ParallelCluster API to be de
 ```bash
 # Download the template
 PCLUSTER_VERSION=3.14.1
-curl -LO https://us-east-1-aws-parallelcluster.s3.amazonaws.com/parallelcluster/${PCLUSTER_VERSION}/api/parallelcluster-api.yaml
+curl -LO https://<region>-aws-parallelcluster.s3.<region>.amazonaws.com/parallelcluster/${PCLUSTER_VERSION}/api/parallelcluster-api.yaml
 
 # Deploy the stack
 aws cloudformation create-stack \
   --stack-name ParallelClusterApi \
   --template-body file://parallelcluster-api.yaml \
   --capabilities CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 
 # Wait for completion
 aws cloudformation wait stack-create-complete \
   --stack-name ParallelClusterApi \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 
 # Get the API role ARN (needed for providers.tf)
@@ -337,7 +338,7 @@ aws cloudformation describe-stacks \
   --stack-name ParallelClusterApi \
   --query 'Stacks[0].Outputs[?OutputKey==`ParallelClusterApiUserRole`].OutputValue' \
   --output text \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -351,7 +352,7 @@ ssh-keygen -t rsa -b 4096 -f ~/.ssh/acme-cesm-parallelcluster -N ""
 aws ec2 import-key-pair \
   --key-name acme-cesm-parallelcluster \
   --public-key-material fileb://~/.ssh/acme-cesm-parallelcluster.pub \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -364,7 +365,7 @@ If using private CESM modifications repository:
 aws secretsmanager create-secret \
   --name cesm-github-deploy-key \
   --secret-string "$(cat ~/.ssh/cesm-deploy-key)" \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -372,28 +373,22 @@ aws secretsmanager create-secret \
 
 ### Initial Deployment
 
+Clusters are entries in `clusters.yaml`; climorc renders each one's Terraform root
+(there is no committed per-cluster directory and no tfvars file to write by hand).
+Overrides go in the entry's `tfvars:`.
+
 ```bash
-cd aws/terraform/cesm-hpc
+# Add an entry for the availability zone (AWS entries must set `compute:`)
+climorc clusters add <alias> -z <availability-zone> --cloud aws --write
 
-# Initialize Terraform
-terraform init -backend-config=backend.hcl
+# Review the rendered root
+climorc clusters render <alias>
 
-# Create variables file
-cat > terraform.tfvars << EOF
-key_name = "acme-cesm-parallelcluster"
-public_key_path = "~/.ssh/acme-cesm-parallelcluster.pub"
-cluster_name = "cesm-cluster"
-environment = "dev"
-
-# SSH ingress removed — all access is via SSM (no inbound ports needed)
-EOF
-
-# Review the plan
-terraform plan
-
-# Deploy infrastructure
-terraform apply
+# Deploy: Terraform (prod reviews the plan interactively), then Ansible
+climorc aws cluster deploy <alias>
 ```
+
+SSH ingress is removed — all access is via SSM (no inbound ports needed).
 
 ### Deployment Timeline
 
@@ -408,21 +403,18 @@ terraform apply
 ### Verify Deployment
 
 ```bash
-# Check outputs
-terraform output
-
 # Verify cluster status
 pcluster describe-cluster \
-  --cluster-name cesm-cluster \
-  --region eu-north-1
+  --cluster-name <cluster> \
+  --region <region>
 
 # Get head node IP
 aws ec2 describe-instances \
-  --filters "Name=tag:parallelcluster:cluster-name,Values=cesm-cluster" \
+  --filters "Name=tag:parallelcluster:cluster-name,Values=<cluster>" \
             "Name=tag:parallelcluster:node-type,Values=HeadNode" \
   --query 'Reservations[0].Instances[0].PublicIpAddress' \
   --output text \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -442,13 +434,9 @@ Some changes require cluster recreation:
 | Bootstrap scripts | Cluster recreation |
 
 ```bash
-# Make changes to terraform.tfvars or .tf files
-
-# Review changes
-terraform plan
-
-# Apply changes
-terraform apply
+# Edit the cluster's entry (or its `tfvars:`) in clusters.yaml, then:
+climorc clusters render <alias>     # review
+climorc aws cluster deploy <alias>  # plan + apply, then Ansible
 ```
 
 ### Scaling Compute Nodes
@@ -471,10 +459,9 @@ scancel <job_id>
 FSx capacity can only be increased, not decreased:
 
 ```bash
-# Update terraform.tfvars
-fsx_storage_capacity = 2400  # Must be multiple of 1200
-
-terraform apply
+# In the cluster's clusters.yaml entry, under tfvars:
+#   fsx_storage_capacity: 2400  # Must be multiple of 1200
+climorc aws cluster deploy <alias>
 ```
 
 ### Managing FSx Externally
@@ -482,10 +469,9 @@ terraform apply
 To persist FSx across cluster updates:
 
 ```bash
-# Update terraform.tfvars
-manage_fsx_externally = true
-
-terraform apply
+# In the cluster's clusters.yaml entry, under tfvars:
+#   manage_fsx_externally: true
+climorc aws cluster deploy <alias>
 
 # FSx will persist even if cluster is destroyed
 ```
@@ -500,17 +486,15 @@ A web-based management UI can be deployed alongside the cluster. It is disabled 
 | `pcluster_ui_stack_name` | `ParallelClusterUI` | CloudFormation stack name for the UI |
 | `pcluster_ui_admin_email` | `""` | Admin email for Cognito authentication (required when deploying) |
 
-To enable, set `deploy_pcluster_ui = true` and provide `pcluster_ui_admin_email` in `terraform.tfvars`. The UI URL will be available in the Terraform output `pcluster_ui_url`.
+To enable, set `deploy_pcluster_ui = true` and provide `pcluster_ui_admin_email` in the cluster entry's `tfvars:`. The UI URL will be available in the Terraform output `pcluster_ui_url`.
 
 ## Destroying Infrastructure
 
 ### Full Teardown
 
 ```bash
-cd aws/terraform/cesm-hpc
-
-# Destroy all resources
-terraform destroy
+# Dev clusters only: detaches the data bucket first. Prod has no destroy path.
+climorc aws cluster destroy <alias>
 ```
 
 **Warning**: This deletes:
@@ -527,6 +511,8 @@ terraform destroy
 
 ### Partial Teardown
 
+Run these in the rendered root (`climorc clusters render <alias>` prints its path):
+
 ```bash
 # Destroy only the cluster (keep networking, storage)
 terraform destroy -target=module.pcluster
@@ -540,7 +526,7 @@ terraform destroy -target=aws_fsx_lustre_file_system.cesm
 ```bash
 aws cloudformation delete-stack \
   --stack-name ParallelClusterApi \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -548,15 +534,17 @@ aws cloudformation delete-stack \
 
 ```bash
 # Empty the bucket first
-aws s3 rm s3://acme-cesm-data --recursive --profile acme
+aws s3 rm s3://{prefix}-model-data-<code> --recursive --profile acme
 
 # Delete the bucket
-aws s3 rb s3://acme-cesm-data --profile acme
+aws s3 rb s3://{prefix}-model-data-<code> --profile acme
 ```
 
 ## Cost Optimization
 
 ### Current Architecture Costs (Estimates)
+
+Example on-demand prices for one region; prices vary by region.
 
 | Component | Instance/Type | Hourly | Monthly (24/7) |
 |-----------|---------------|--------|----------------|
@@ -574,9 +562,9 @@ aws s3 rb s3://acme-cesm-data --profile acme
    ```bash
    # Stop cluster (keeps FSx)
    pcluster update-compute-fleet \
-     --cluster-name cesm-cluster \
+     --cluster-name <cluster> \
      --status STOP_REQUESTED \
-     --region eu-north-1
+     --region <region>
    ```
 
 3. **Use Spot instances** (if supported by workload):
@@ -594,10 +582,10 @@ aws s3 rb s3://acme-cesm-data --profile acme
 ### CloudWatch Logs
 
 Log groups created:
-- `/aws/parallelcluster/cesm-cluster` - Cluster logs
-- `/aws/parallelcluster/cesm-cluster/cfn-init` - Bootstrap logs
-- `/aws/parallelcluster/cesm-cluster/supervisord` - Service logs
-- `/aws/parallelcluster/cesm-cluster/slurmctld` - Slurm controller
+- `/aws/parallelcluster/<cluster>` - Cluster logs
+- `/aws/parallelcluster/<cluster>/cfn-init` - Bootstrap logs
+- `/aws/parallelcluster/<cluster>/supervisord` - Service logs
+- `/aws/parallelcluster/<cluster>/slurmctld` - Slurm controller
 
 ### CloudWatch Dashboards
 
@@ -611,19 +599,19 @@ ParallelCluster creates dashboards for:
 ```bash
 # View cluster events
 pcluster describe-cluster \
-  --cluster-name cesm-cluster \
-  --region eu-north-1 \
+  --cluster-name <cluster> \
+  --region <region> \
   --query 'clusterStatus'
 
 # View compute fleet status
 pcluster describe-compute-fleet \
-  --cluster-name cesm-cluster \
-  --region eu-north-1
+  --cluster-name <cluster> \
+  --region <region>
 
 # View CloudWatch logs
-aws logs tail /aws/parallelcluster/cesm-cluster \
+aws logs tail /aws/parallelcluster/<cluster> \
   --follow \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -634,21 +622,21 @@ aws logs tail /aws/parallelcluster/cesm-cluster \
 ```bash
 # Check CloudFormation events
 aws cloudformation describe-stack-events \
-  --stack-name cesm-cluster \
-  --region eu-north-1 \
+  --stack-name <cluster> \
+  --region <region> \
   --profile acme \
   --query 'StackEvents[?ResourceStatus==`CREATE_FAILED`]'
 
 # Check bootstrap logs
 aws logs get-log-events \
-  --log-group-name /aws/parallelcluster/cesm-cluster/cfn-init \
+  --log-group-name /aws/parallelcluster/<cluster>/cfn-init \
   --log-stream-name $(aws logs describe-log-streams \
-    --log-group-name /aws/parallelcluster/cesm-cluster/cfn-init \
+    --log-group-name /aws/parallelcluster/<cluster>/cfn-init \
     --order-by LastEventTime \
     --descending \
     --query 'logStreams[0].logStreamName' \
     --output text) \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 
@@ -670,12 +658,12 @@ sudo scontrol update nodename=queue-st-hpc6a-[1-10] state=resume
 ```bash
 # Check FSx status
 aws fsx describe-file-systems \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 
 # Check data repository tasks
 aws fsx describe-data-repository-tasks \
-  --region eu-north-1 \
+  --region <region> \
   --profile acme
 ```
 

@@ -132,13 +132,13 @@ keys, Terraform root, gcluster blueprint and Ansible inventory from them:
 prefix: acme
 gcp:
   project: acme-cloud
-  default_cluster: euw4
+  default_cluster: <alias>
   clusters:
-    euw4:     {zone: europe-west4-b, network: acme-vpc}
-    euw4-dev: {zone: europe-west4-b, network: acme-vpc-dev}
+    <alias>:     {zone: <zone>, network: acme-vpc}
+    <alias>-dev: {zone: <zone>, network: acme-vpc-dev}
 ```
 
-That is the whole configuration: `climorc gcp cluster deploy euw4-dev` renders the
+That is the whole configuration: `climorc gcp cluster deploy <alias>-dev` renders the
 deployment root into a cache directory and applies it. `climorc clusters show <alias>`
 prints everything derived; `climorc clusters render <alias>` materialises the files
 for review before anything runs.

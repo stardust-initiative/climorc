@@ -9,7 +9,7 @@ clusters end up with different Lustre names).
 Two shapes are accepted:
 
 *minimal* (preferred)
-    ``{zone: europe-west4-b, network: cesm-vpc-euw4}`` — climorc derives the rest and
+    ``{zone: <zone>, partitions: {h4d: {default: true}}}`` — climorc derives the rest and
     renders the deployment root on demand (see :mod:`climorc.workspace`).
 
 *explicit* (the original schema)
@@ -68,7 +68,7 @@ DEFAULT_GCP_IMAGE_FAMILY = "cesm-slurm-rocky9"
 
 
 def region_code(region: str) -> str:
-    """Short form of a cloud region: ``europe-west4`` → ``euw4``, ``us-central1`` → ``usc1``.
+    """Short form of a cloud region: ``asia-east1`` → ``ase1``, ``us-west2`` → ``usw2``.
 
     This is the abbreviation already threaded through bucket names, backend keys and
     cluster names, so deriving it is what lets a registry entry name only its zone.
@@ -318,7 +318,7 @@ def _resolve_partitions(alias: str, entry: dict) -> tuple[str, list[str], str, d
     ``partitions:`` is the direct form -- name the compute you want and climorc derives
     the rest from the capability table::
 
-        usc1: {zone: us-central1-b, partitions: {h4d: {default: true}, c2d: {}}}
+        <alias>: {zone: <zone>, partitions: {h4d: {default: true}, c2d: {}}}
 
     ``shape:`` stays as a shorthand for the two curated combinations, so no existing
     registry has to be rewritten. It is *sugar over the same list*, not a separate code

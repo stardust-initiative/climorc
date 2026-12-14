@@ -1,7 +1,7 @@
 # Bucket Sync
 
-Consolidates CESM **run output** from every non-EU cluster into the single GCS EU data
-bucket (`{prefix}-model-data-euw4`), so all model output is reachable from one place
+Consolidates CESM **run output** from every cluster into a single central GCS data
+bucket (the sink, `dest_bucket:` in `bucket-sync.yaml`), so all model output is reachable from one place
 regardless of which cloud/region produced it. Each source cluster's runs land under a
 distinctly-named prefix (`output/runs-<provider>-<alias>-<env>/`) to avoid collisions.
 
@@ -10,11 +10,10 @@ service or head-node cron. AWS S3 sources are read via a dedicated read-only IAM
 key is stored in GCP Secret Manager; GCS sources are read directly by the STS service agent.
 
 ```
-AWS  s3://{prefix}-cesm-data/output/runs/          ─┐ (IAM read-only user,
-AWS  s3://{prefix}-model-data-eun1-dev/...          │  key in Secret Manager)
-GCP  gs://{prefix}-model-data-usc1/output/runs/     ├─ STS transfer jobs ─→ gs://{prefix}-model-data-euw4/
-GCP  gs://{prefix}-model-data-usc1-dev/...          │   (every 3h, staggered)    output/runs-<job>/
-GCP  gs://{prefix}-model-data-euw4-dev/...          ─┘
+AWS  s3://{prefix}-<bucket>/output/runs/   ─┐ (IAM read-only user,
+AWS  s3://{prefix}-<bucket>/...             │  key in Secret Manager)
+GCP  gs://{prefix}-<bucket>/output/runs/    ├─ STS transfer jobs ─→ gs://{prefix}-<sink-bucket>/
+GCP  gs://{prefix}-<bucket>/...            ─┘   (every 3h, staggered)    output/runs-<job>/
 ```
 
 ## Topology lives in `bucket-sync.yaml`
@@ -42,20 +41,18 @@ numeric IDs are stored anywhere.
 > under a different name (issue #205). `climorc bucket-sync run` now checks and
 > says which it is; `climorc bucket-sync list --check` reports it up front.
 
-## Sync jobs (the shipped example)
+## Sync jobs
 
-Each job copies `output/runs/` from its source bucket into a per-job prefix on the EU
-bucket, on a recurring 3-hour schedule (base 02:00 UTC), staggered 10 minutes apart.
+Each job copies `output/runs/` from its source bucket into a per-job prefix on the sink
+bucket, on a recurring schedule (`interval_hours`, default 3, base 02:00 UTC), staggered
+by each job's `minute`. A typical job set, one per cluster bucket:
 
 | Job (alias) | Source | Destination prefix |
 |---|---|---|
-| `aws-eun1b-prod` | `s3://{prefix}-cesm-data` | `output/runs-aws-eun1b-prod/` |
-| `aws-eun1b-dev`  | `s3://{prefix}-model-data-eun1-dev` | `output/runs-aws-eun1b-dev/` |
-| `gcp-usc1b-prod` | `gs://{prefix}-model-data-usc1` | `output/runs-gcp-usc1b-prod/` |
-| `gcp-usc1b-dev`  | `gs://{prefix}-model-data-usc1-dev` | `output/runs-gcp-usc1b-dev/` |
-| `gcp-euw4b-dev`  | `gs://{prefix}-model-data-euw4-dev` | `output/runs-gcp-euw4b-dev/` |
+| `aws-<cluster>` | `s3://{prefix}-<bucket>` | `output/runs-aws-<cluster>/` |
+| `gcp-<cluster>` | `gs://{prefix}-model-data-<code>` | `output/runs-gcp-<cluster>/` |
 
-(The EU prod cluster writes straight to the destination bucket, so it needs no sync job.)
+(A cluster whose data bucket is the sink itself writes there directly and needs no job.)
 
 ## What Terraform creates
 
@@ -65,7 +62,7 @@ bucket, on a recurring 3-hour schedule (base 02:00 UTC), staggered 10 minutes ap
   on the S3 source buckets, plus an access key.
 - **Secret Manager** — the AWS access key stored as JSON in `cesm-s3-sync-aws-credentials`.
 - **Destination IAM** — grants the STS service agent `objectAdmin` + `legacyBucketReader`
-  on the EU destination bucket.
+  on the destination (sink) bucket.
 - Enables the `storagetransfer` and `secretmanager` APIs.
 
 > **Source GCS read access is *not* managed here.** Read bindings on the GCS *source*
@@ -85,7 +82,7 @@ bucket, on a recurring 3-hour schedule (base 02:00 UTC), staggered 10 minutes ap
 Because it spans both clouds, `terraform apply` needs **both** sets of credentials:
 
 - GCP: `gcloud auth application-default login` (your sync `project`)
-- AWS: the CLI profile named by `aws_profile`, region `eu-north-1`
+- AWS: the CLI profile named by `aws_profile`, in the region of the S3 source buckets
 
 State is stored in GCS: `backend.tf` holds the state prefix, and `climorc tf`
 passes the bucket (`{prefix}-tfstate`) at init, as cluster deploys do.
@@ -108,8 +105,8 @@ STS jobs run on their schedule, but you can trigger a run on demand and watch it
 
 ```bash
 climorc bucket-sync list                  # list configured sync jobs
-climorc bucket-sync run aws-eun1b-prod    # trigger a job now
-climorc bucket-sync run aws-eun1b-prod -m # trigger and monitor to completion
+climorc bucket-sync run <job>             # trigger a job now
+climorc bucket-sync run <job> -m          # trigger and monitor to completion
 ```
 
 ## Variables
@@ -118,9 +115,9 @@ climorc bucket-sync run aws-eun1b-prod -m # trigger and monitor to completion
 |---|---|---|
 | `project_id` | _(required)_ | GCP project ID (matches `project` in `bucket-sync.yaml`) |
 | `prefix` | `myorg` | Org prefix for `{prefix}-*` names and job names (mirrors `CLIMORC_PREFIX`) |
-| `gcs_data_bucket` | _(from registry `dest_bucket`)_ | Destination GCS bucket (EU); empty composes it from `bucket-sync.yaml` |
+| `gcs_data_bucket` | _(from registry `dest_bucket`)_ | Destination (sink) GCS bucket; empty composes it from `bucket-sync.yaml` |
 | `aws_credentials_secret_id` | `cesm-s3-sync-aws-credentials` | Secret Manager name for the AWS key JSON |
-| `aws_region` | `eu-north-1` | Region of the S3 source buckets |
+| `aws_region` | _(required; `climorc tf` fills it)_ | Region of the S3 source buckets, from the default AWS cluster in `clusters.yaml` |
 | `aws_profile` | `myorg` | AWS CLI profile |
 | `schedule_hours` | `3` | Fallback sync interval in hours (registry `interval_hours` wins) |
 
@@ -128,7 +125,7 @@ climorc bucket-sync run aws-eun1b-prod -m # trigger and monitor to completion
 
 | Output | Description |
 |---|---|
-| `aws_sync_job_names` | STS job names for the AWS S3 → GCS EU syncs |
-| `gcs_sync_job_names` | STS job names for the GCS → GCS EU syncs |
+| `aws_sync_job_names` | STS job names for the AWS S3 → GCS sink syncs |
+| `gcs_sync_job_names` | STS job names for the GCS → GCS sink syncs |
 | `aws_credentials_secret_id` | Secret Manager secret holding the AWS credentials |
 | `aws_iam_user` | The AWS IAM user created for S3 read access |

@@ -24,8 +24,8 @@
 # Configuration:
 #   Set environment variables or create terraform.tfvars:
 #     PROJECT_ID       - GCP project ID (required; tfvars project_id)
-#     REGION           - GCP region (default: europe-west4)
-#     ZONE             - GCP zone (default: europe-west4-b)
+#     REGION           - GCP region (required; or `region` in terraform.tfvars)
+#     ZONE             - GCP zone (required; or `zone` in terraform.tfvars)
 #     DEPLOYMENT_NAME  - Cluster name (default: cesm-cluster)
 #     CESM_DATA_BUCKET - CESM input/output bucket (required; tfvars gcs_data_bucket)
 #     TFSTATE_BUCKET   - gcluster state bucket (required; exported by climorc from

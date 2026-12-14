@@ -7,8 +7,8 @@ gcp:
   default_cluster: isolated-dev
   clusters:
     isolated-dev:
-      zone: us-central1-a
-      region: us-central1
+      zone: <zone>          # REPLACE; must offer h4d (climorc gcp partitions list -z <zone>)
+      region: <region>      # REPLACE
       shape: h4d
       cluster_name: REPLACE-isolated-cluster
       slurm_label: REPLACEalphanumeric

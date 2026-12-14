@@ -76,7 +76,7 @@ def terraform_init_cmd(dep: Path) -> list[str]:
 def is_prod(alias: str) -> bool:
     """Whether a cluster alias is a production cluster.
 
-    Prod aliases carry no suffix (``eun1``, ``euw4``, ``usc1``); dev clusters end
+    Prod aliases carry no suffix (``<alias>``); dev clusters end
     in ``-dev``. Used to gate destructive prod operations (AGENTS.md: prod
     teardown requires human confirmation).
     """

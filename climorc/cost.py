@@ -239,7 +239,7 @@ def epilog_env(
 
 @app.command("backfill")
 def backfill(
-    cluster: str = typer.Option(..., "--cluster", help="Cluster name (e.g. cesm-usc1b)"),
+    cluster: str = typer.Option(..., "--cluster", help="Cluster name, as `climorc cost list` shows it"),
     cloud: str = typer.Option("", "--cloud", help="aws | gcp (default: inferred from cluster)"),
     sacct_file: str = typer.Option("-", "--sacct-file", help="sacct -X -P output, or '-' for stdin"),
     gcp_table: str = typer.Option("", "--gcp-table", help="BigQuery target project:dataset.job_costs"),
@@ -252,7 +252,7 @@ def backfill(
     window. Rows are written unpriced; ``v_job_costs`` prices them. Example:
       sacct -a -X -P --noheader \\
         --format=JobID,JobName,Partition,AllocNodes,AllocCPUS,Elapsed,State,Start,End,User \\
-        | climorc cost backfill --cluster cesm-usc1b
+        | climorc cost backfill --cluster <cluster>
     """
     resolved = cloud or settings.cost.clusters.get(cluster, {}).get("cloud", "")
     if resolved not in ("aws", "gcp"):

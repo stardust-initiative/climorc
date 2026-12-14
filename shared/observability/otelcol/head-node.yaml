@@ -8,7 +8,7 @@
 #   CLICKHOUSE_ENDPOINT  ClickHouse Cloud HTTPS endpoint
 #   CLICKHOUSE_USER      ClickHouse username
 #   CLICKHOUSE_PASSWORD  ClickHouse password
-#   CLUSTER_NAME         Deployment name (e.g. cesm-eun1b-prod)
+#   CLUSTER_NAME         Deployment name (e.g. cesm-<code><zone-letter>-prod)
 #   CLOUD                Cloud provider (aws or gcp)
 # =============================================================================
 

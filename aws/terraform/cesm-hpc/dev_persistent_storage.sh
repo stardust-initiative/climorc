@@ -7,7 +7,7 @@
 # bundles the bucket inside the cluster's terraform state, and the bucket carries
 # `lifecycle { prevent_destroy = true }` (storage/main.tf) to protect real CESM
 # output. The side effect: `terraform destroy` of a dev cluster is blocked by the
-# whole plan, so `climorc aws cluster destroy eun1-dev` can't complete (issue #104).
+# whole plan, so `climorc aws cluster destroy <alias>-dev` can't complete (issue #104).
 #
 # This helper makes the dev lifecycle behave like GCP — the bucket and its data
 # survive teardown and are reused on the next deploy:

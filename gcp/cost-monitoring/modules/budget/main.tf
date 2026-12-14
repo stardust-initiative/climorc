@@ -1,7 +1,7 @@
 # Budget module (per attribution unit) — GENERIC base, cluster-type-agnostic.
 #
 # A native GCP billing budget filtered by var.attribution_label = var.attribution_value
-# (e.g. cluster=cesm-euw4b, or team=…, project=…). Threshold alerts go to the given
+# (e.g. cluster=<cluster>, or team=…, project=…). Threshold alerts go to the given
 # monitoring notification channels (create those out-of-band, e.g. email channels).
 
 terraform {

@@ -22,9 +22,9 @@ runbook).
 
 ## A. Deploy
 
-> **First time for this cluster?** `deploy` drives a Terraform deployment directory
-> and `clusters.yaml` entry that must already exist — it does not scaffold them. If
-> the alias below is new (no deployment dir yet), first create it with
+> **First time for this cluster?** `deploy` renders its Terraform root from a
+> `clusters.yaml` entry that must already exist — it does not create the entry. If
+> the alias below is new, first add it with
 > [new-deployment.md](new-deployment.md), then come back here.
 
 Lifecycle is `climorc {aws,gcp} cluster deploy <alias>`. Prod vs dev is just the
@@ -32,9 +32,8 @@ alias. Pick the command for your cloud/env:
 
 | Cloud | Dev (ephemeral) | Prod (shared) |
 |---|---|---|
-| GCP EU | `climorc gcp cluster deploy euw4-dev` | `climorc gcp cluster deploy euw4` |
-| GCP US | `climorc gcp cluster deploy usc1-dev` | `climorc gcp cluster deploy usc1` |
-| AWS EU | `climorc aws cluster deploy eun1-dev` | `climorc aws cluster deploy eun1` |
+| GCP | `climorc gcp cluster deploy <alias>-dev` | `climorc gcp cluster deploy <alias>` |
+| AWS | `climorc aws cluster deploy <alias>-dev` | `climorc aws cluster deploy <alias>` |
 
 Each `deploy` chains the full bring-up: Terraform/`gcluster` for infra, then Ansible
 (`cluster configure`) to install the runtime scripts (including
@@ -47,9 +46,9 @@ Each `deploy` chains the full bring-up: Terraform/`gcluster` for infra, then Ans
 > state to become 'AVAILABLE'"* on `aws_fsx_data_repository_association`, the import
 > usually finishes on its own minutes later. It is safe to **re-run the same deploy
 > command** to converge (Terraform is idempotent), or — if only the Ansible step was
-> skipped — run just `climorc aws cluster configure eun1-dev` (or the matching prod
-> alias) against the already-running head node. Verify the DRA reached `AVAILABLE`:
-> `aws fsx describe-data-repository-associations --profile acme --region eu-north-1`.
+> skipped — run just `climorc aws cluster configure <alias>` against the
+> already-running head node. Verify the DRA reached `AVAILABLE`:
+> `aws fsx describe-data-repository-associations --profile acme --region <region>`.
 
 ## B. Confirm readiness
 
@@ -65,7 +64,7 @@ echo "$CESM_OUTPUT_BUCKET"         # the cluster's own object-store bucket is se
 ls /shared/cesm/CESM2.1.5/CESM2.1.5/cime/scripts/create_newcase   # CESM present
 ```
 
-**GCP only — vendored slurm-gcp patches.** If the deployment has a `patches/` dir, assert
+**GCP only — vendored slurm-gcp patches.** If the cluster's entry lists `patches:`, assert
 each patch is actually live on the controller. `deploy.sh` applies them and Terraform ships
 them in the bucket the VM unzips at boot, so the only way this fails is a `gcluster` run
 that bypassed `deploy.sh` (which re-uploads a stock zip):
@@ -74,8 +73,8 @@ that bypassed `deploy.sh` (which re-uploads a stock zip):
 grep -q 'restart=False' /slurm/scripts/slurmsync.py && echo "OK: #208 topology patch live"
 ```
 
-A failure here means the cluster is running unpatched Google code — for `usc1-dev` that
-reintroduces the #208 flap (slurmctld restarts on every node power-up, and nodes registering
+A failure here means the cluster is running unpatched Google code — for a cluster that opts
+into the topology patch, that reintroduces the #208 flap (slurmctld restarts on every node power-up, and nodes registering
 within 300 s get falsely flagged `not responding` and their jobs requeued). Fix it by
 re-running `climorc gcp cluster deploy <alias>` and rebooting the controller; do not hand-edit
 `/slurm/scripts` as the durable fix (it is overwritten from the bucket on every boot). See
