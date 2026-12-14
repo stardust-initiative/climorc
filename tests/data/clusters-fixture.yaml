@@ -10,10 +10,10 @@
 #
 #     UPDATE_SNAPSHOTS=1 uv run pytest tests/test_render.py
 
-prefix: acme
+# No `prefix:`: like a fresh install, names compose from the neutral default (`myorg`).
 
 gcp:
-  project: acme-hpc
+  project: my-gcp-project
   default_cluster: alpha
   clusters:
     # The default shape, everything derived from the zone.
@@ -43,7 +43,7 @@ gcp:
     gamma:
       zone: xx-east1-a
       network: cesm-vpc-gamma
-      bucket: acme-model-data-gamma
+      bucket: myorg-model-data-gamma
       partitions: {h4d: {default: true}, h3: {}, c2d: {}}
       controller: n2-standard-8
       patches: [slurm-gcp-topology-no-restart.patch]
@@ -54,7 +54,7 @@ aws:
     delta:
       zone: xx-north-1b
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
-      bucket: acme-cesm-data
+      bucket: myorg-cesm-data
       tfvars:
         pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>
         custom_ami_id: ami-xxxxxxxxxxxxxxxxx
@@ -70,12 +70,12 @@ aws:
     delta-dev:
       zone: xx-north-1b
       # Dev stages SSM transfers through prod's bucket (one per account).
-      ssm_bucket: acme-cesm-data
+      ssm_bucket: myorg-cesm-data
       tfvars:
         pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>
         custom_ami_id: ami-xxxxxxxxxxxxxxxxx
         compute_root_volume_size: 100
-        s3_input_bucket: acme-cesm-data
+        s3_input_bucket: myorg-cesm-data
         manage_fsx_externally: true
         fsx_storage_capacity: 1200
         head_node_instance_type: t3.xlarge

@@ -29,7 +29,7 @@ def _env(path=SHARED):
 
 
 def _aws_parts():
-    return workspace._aws_partition_vars(settings.aws.cluster_configs["eun1"])
+    return workspace._aws_partition_vars(settings.aws.cluster_configs["delta"])
 
 
 def _render(name, parts=None, mach_base="aws-pcluster", path=None):
@@ -164,7 +164,7 @@ def test_gcp_render_is_byte_identical_to_before_the_mach_base_change(tmp_path):
             pytest.skip("HEAD already carries the parameterised templates")
         (old / f).write_text(r.stdout)
 
-    parts = workspace._partition_vars(settings.gcp.cluster_configs["euw4"])
+    parts = workspace._partition_vars(settings.gcp.cluster_configs["alpha"])
     # Shared two from the role, machines from GCP's own tree -- same output either way.
     sources = {
         "config_batch.xml.j2": SHARED,
@@ -181,7 +181,7 @@ def test_gcp_render_is_byte_identical_to_before_the_mach_base_change(tmp_path):
 
 
 def test_aws_group_vars_emit_cluster_partitions_and_point_at_aws_templates():
-    gv = workspace._aws_group_vars(settings.aws.cluster_configs["eun1"])
+    gv = workspace._aws_group_vars(settings.aws.cluster_configs["delta"])
     assert [p["name"] for p in gv["cluster_partitions"]] == list(machines.AWS_QUEUES)
     assert gv["mach_base"] == "aws-pcluster"
     assert gv["cime_machines_template"].endswith("templates/cime/config_machines.xml.j2")
@@ -189,7 +189,7 @@ def test_aws_group_vars_emit_cluster_partitions_and_point_at_aws_templates():
 
 def test_gcp_group_vars_point_at_gcp_templates():
     """Neither cloud relies on the role's fallback; each names its own."""
-    gv = workspace._gcp_group_vars(settings.gcp.cluster_configs["euw4"])
+    gv = workspace._gcp_group_vars(settings.gcp.cluster_configs["alpha"])
     assert gv["mach_base"] == "gcp-cluster-toolkit"
     assert gv["cime_machines_template"].endswith("templates/cime/config_machines.xml.j2")
 

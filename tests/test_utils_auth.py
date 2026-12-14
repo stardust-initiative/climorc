@@ -58,7 +58,15 @@ def test_check_aws_auth_sets_profile_env(mocker):
 # --- get_gcp_project_id ---
 
 
-def test_get_gcp_project_id_success(mocker):
+@pytest.fixture
+def no_configured_project(monkeypatch):
+    """The gcloud fallback only runs when neither the registry nor the env names one."""
+    from climorc.config import settings
+
+    monkeypatch.setattr(settings.gcp, "project", "")
+
+
+def test_get_gcp_project_id_success(mocker, no_configured_project):
     from climorc.gcp.auth import get_gcp_project_id
 
     mocker.patch(
@@ -68,7 +76,7 @@ def test_get_gcp_project_id_success(mocker):
     assert get_gcp_project_id() == "my-project"
 
 
-def test_get_gcp_project_id_empty(mocker):
+def test_get_gcp_project_id_empty(mocker, no_configured_project):
     from climorc.gcp.auth import get_gcp_project_id
 
     mocker.patch(
@@ -79,7 +87,7 @@ def test_get_gcp_project_id_empty(mocker):
         get_gcp_project_id()
 
 
-def test_get_gcp_project_id_error(mocker):
+def test_get_gcp_project_id_error(mocker, no_configured_project):
     from climorc.gcp.auth import get_gcp_project_id
 
     mocker.patch(

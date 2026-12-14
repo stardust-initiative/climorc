@@ -17,7 +17,7 @@ def test_ssh_cluster_default(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.cesm.gcp_iap_ssh")
 
@@ -31,7 +31,7 @@ def test_ssh_runs_a_command_instead_of_a_shell(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     ssh = mocker.patch("climorc.gcp.cesm.gcp_iap_ssh", return_value=0)
 
@@ -46,7 +46,7 @@ def test_ssh_command_words_are_joined(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     ssh = mocker.patch("climorc.gcp.cesm.gcp_iap_ssh", return_value=0)
 
@@ -61,7 +61,7 @@ def test_ssh_single_quoted_command_passes_through(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     ssh = mocker.patch("climorc.gcp.cesm.gcp_iap_ssh", return_value=0)
 
@@ -76,7 +76,7 @@ def test_ssh_propagates_the_remote_exit_code(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.cesm.gcp_iap_ssh", return_value=3)
 
@@ -90,7 +90,7 @@ def test_ssh_interactive_does_not_propagate_a_status(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.cesm.gcp_iap_ssh", return_value=130)
 
@@ -115,7 +115,7 @@ def test_ssh_cluster_error(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch(
         "climorc.gcp.cesm.gcp_iap_ssh",
@@ -133,28 +133,28 @@ def test_ssh_cluster_with_cluster_flag(mocker):
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mock_find = mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.cesm.gcp_iap_ssh")
 
-    result = runner.invoke(app, ["gcp", "cesm", "ssh", "--cluster", "euw4"])
+    result = runner.invoke(app, ["gcp", "cesm", "ssh", "--cluster", "alpha"])
     assert result.exit_code == 0
-    mock_find.assert_called_once_with("cesm-euw4b", "test-project")
+    mock_find.assert_called_once_with("cesm-xxw1b", "test-project")
 
 
 def test_ssh_cluster_with_usc1_cluster_flag(mocker):
-    """--cluster usc1 should use the US cluster name for controller lookup."""
+    """--cluster beta should use the US cluster name for controller lookup."""
     mocker.patch("climorc.gcp.cesm.check_gcp_authentication")
     mocker.patch("climorc.gcp.cesm.get_gcp_project_id", return_value="test-project")
     mock_find = mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("cesmusc1b-controller", "us-central1-b"),
+        return_value=("cesmusc1b-controller", "xx-east1-b"),
     )
     mocker.patch("climorc.gcp.cesm.gcp_iap_ssh")
 
-    result = runner.invoke(app, ["gcp", "cesm", "ssh", "--cluster", "usc1"])
+    result = runner.invoke(app, ["gcp", "cesm", "ssh", "--cluster", "beta"])
     assert result.exit_code == 0
-    mock_find.assert_called_once_with("cesm-usc1b", "test-project")
+    mock_find.assert_called_once_with("cesm-xxe1b", "test-project")
 
 
 # --- status (cluster-only) ---
@@ -167,12 +167,12 @@ def test_status_with_jobs(mocker):
         "climorc.gcp.cesm.gcp_list_cluster_instances",
         return_value=(
             "NAME           ZONE             MACHINE_TYPE    STATUS\n"
-            "controller-1   europe-west4-b   c3-standard-8   RUNNING\n"
+            "controller-1   xx-west1-b   c3-standard-8   RUNNING\n"
         ),
     )
     mocker.patch(
         "climorc.gcp.cesm.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch(
         "climorc.gcp.cesm.gcp_iap_ssh_command",
@@ -240,6 +240,6 @@ def test_status_with_cluster_flag(mocker):
     mocker.patch("climorc.gcp.cesm.gcp_find_cluster_controller", return_value=None)
     mocker.patch("climorc.gcp.cesm.gcp_list_lustre_instances", return_value="")
 
-    result = runner.invoke(app, ["gcp", "cesm", "status", "--cluster", "euw4"])
+    result = runner.invoke(app, ["gcp", "cesm", "status", "--cluster", "alpha"])
     assert result.exit_code == 0
-    mock_list.assert_called_once_with("cesm-euw4b", "test-project")
+    mock_list.assert_called_once_with("cesm-xxw1b", "test-project")

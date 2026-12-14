@@ -2,7 +2,7 @@
 # Rendered by climorc from the 'alpha-dev' registry entry. Edits are overwritten.
 plugin: google.cloud.gcp_compute
 projects:
-- acme-hpc
+- my-gcp-project
 zones:
 - xx-west1-b
 filters:
@@ -15,6 +15,6 @@ hostnames:
 compose:
   ansible_host: name
   ansible_python_interpreter: '''/usr/bin/python3.11'''
-  ansible_ssh_common_args: '''-o ProxyCommand="gcloud compute start-iap-tunnel %h 22 --listen-on-stdin --project=acme-hpc --zone=xx-west1-b"'''
+  ansible_ssh_common_args: '''-o ProxyCommand="gcloud compute start-iap-tunnel %h 22 --listen-on-stdin --project=my-gcp-project --zone=xx-west1-b"'''
 groups:
   controller: labels['slurm_instance_role'] == 'controller'

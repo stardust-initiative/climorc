@@ -13,7 +13,7 @@ runner = CliRunner()
 
 
 def test_suggest_tasks_default_h4d():
-    # euw4 (the default cluster) now defaults to the h4d partition; the AMD
+    # alpha (the default cluster) now defaults to the h4d partition; the AMD
     # -march=znver3 build runs on h4d/c2d, not Intel h3 (#91).
     result = runner.invoke(app, ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17"])
     assert result.exit_code == 0
@@ -65,10 +65,10 @@ def test_suggest_tasks_rejects_a_partition_the_cluster_lacks(tmp_path, monkeypat
         "prefix: acme\n"
         "gcp:\n"
         "  project: acme-cloud\n"
-        "  default_cluster: usc1\n"
+        "  default_cluster: beta\n"
         "  clusters:\n"
-        "    usc1:\n"
-        "      zone: us-central1-b\n"
+        "    beta:\n"
+        "      zone: xx-east1-b\n"
         "      shape: h4d\n"
     )
     monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(reg))
@@ -76,7 +76,7 @@ def test_suggest_tasks_rejects_a_partition_the_cluster_lacks(tmp_path, monkeypat
 
     importlib.reload(climorc_config)
     try:
-        result = runner.invoke(app, ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17", "-c", "usc1", "-p", "h3"])
+        result = runner.invoke(app, ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17", "-c", "beta", "-p", "h3"])
         assert result.exit_code != 0
         # h4d is the only partition of that shape, and the error should say so.
         assert "h3" in str(result.output) + str(result.exception)
@@ -95,20 +95,20 @@ def test_suggest_tasks_with_nodes():
 
 
 def test_suggest_tasks_with_cluster_flag():
-    """--cluster euw4 should work and use h4d defaults."""
+    """--cluster alpha should work and use h4d defaults."""
     result = runner.invoke(
         app,
-        ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17", "--cluster", "euw4"],
+        ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17", "--cluster", "alpha"],
     )
     assert result.exit_code == 0
     assert "h4d-standard-192" in result.output
 
 
 def test_suggest_tasks_with_usc1_cluster_flag():
-    """--cluster usc1 should work and use h4d defaults."""
+    """--cluster beta should work and use h4d defaults."""
     result = runner.invoke(
         app,
-        ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17", "--cluster", "usc1"],
+        ["gcp", "cesm", "suggest-tasks", "B1850", "f19_g17", "--cluster", "beta"],
     )
     assert result.exit_code == 0
     assert "h4d-standard-192" in result.output

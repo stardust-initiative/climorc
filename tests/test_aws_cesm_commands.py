@@ -105,9 +105,9 @@ def test_ssh_accepts_a_full_cluster_name(mocker):
     )
     mocker.patch("climorc.aws.cesm.ssm_start_session")
 
-    result = runner.invoke(app, ["aws", "cesm", "ssh", "--cluster", "cesm-eun1b-prod", "--profile", "test-profile"])
+    result = runner.invoke(app, ["aws", "cesm", "ssh", "--cluster", "cesm-xxn1b-prod", "--profile", "test-profile"])
     assert result.exit_code == 0
-    mock_get_id.assert_called_once_with("cesm-eun1b-prod", "eu-north-1", "test-profile")
+    mock_get_id.assert_called_once_with("cesm-xxn1b-prod", "xx-north-1", "test-profile")
 
 
 def test_ssh_ssm_plugin_missing(mocker):
@@ -174,7 +174,7 @@ def test_status_success(mocker):
                 "instanceId": "i-abc123",
                 "state": "running",
             },
-            "region": "eu-north-1",
+            "region": "xx-north-1",
             "version": "3.9.0",
         },
     )
@@ -205,7 +205,7 @@ def test_status_no_jobs(mocker):
                 "instanceId": "i-abc123",
                 "state": "running",
             },
-            "region": "eu-north-1",
+            "region": "xx-north-1",
             "version": "3.9.0",
         },
     )
@@ -247,10 +247,10 @@ def test_ssh_with_cluster_flag(mocker):
 
     # Explicit --profile keeps the assertion independent of the (org-specific,
     # empty-by-default) AWS_DEFAULT_PROFILE; this test is about cluster resolution.
-    result = runner.invoke(app, ["aws", "cesm", "ssh", "--cluster", "eun1", "--profile", "test-profile"])
+    result = runner.invoke(app, ["aws", "cesm", "ssh", "--cluster", "delta", "--profile", "test-profile"])
     assert result.exit_code == 0
-    # Verify it resolved "eun1" to "cesm-eun1b-prod" region "eu-north-1"
-    mock_get_id.assert_called_once_with("cesm-eun1b-prod", "eu-north-1", "test-profile")
+    # Verify it resolved "delta" to "cesm-xxn1b-prod" region "xx-north-1"
+    mock_get_id.assert_called_once_with("cesm-xxn1b-prod", "xx-north-1", "test-profile")
 
 
 def test_status_with_cluster_flag(mocker):
@@ -265,7 +265,7 @@ def test_status_with_cluster_flag(mocker):
                 "instanceId": "i-abc123",
                 "state": "running",
             },
-            "region": "eu-north-1",
+            "region": "xx-north-1",
             "version": "3.9.0",
         },
     )
@@ -275,9 +275,9 @@ def test_status_with_cluster_flag(mocker):
         return_value=make_subprocess_result(stdout="No jobs running\n"),
     )
 
-    result = runner.invoke(app, ["aws", "cesm", "status", "--cluster", "eun1"])
+    result = runner.invoke(app, ["aws", "cesm", "status", "--cluster", "delta"])
     assert result.exit_code == 0
-    assert "cesm-eun1b-prod" in result.output
+    assert "cesm-xxn1b-prod" in result.output
 
 
 def test_ssh_cluster_name_overrides_cluster_flag(mocker):
@@ -291,7 +291,7 @@ def test_ssh_cluster_name_overrides_cluster_flag(mocker):
 
     result = runner.invoke(
         app,
-        ["aws", "cesm", "ssh", "--cluster", "eun1", "--cluster-name", "custom-cluster", "--profile", "test-profile"],
+        ["aws", "cesm", "ssh", "--cluster", "delta", "--cluster-name", "custom-cluster", "--profile", "test-profile"],
     )
     assert result.exit_code == 0
-    mock_get_id.assert_called_once_with("custom-cluster", "eu-north-1", "test-profile")
+    mock_get_id.assert_called_once_with("custom-cluster", "xx-north-1", "test-profile")

@@ -6,13 +6,13 @@ import pytest
 
 
 class TestIsProd:
-    @pytest.mark.parametrize("alias", ["eun1", "euw4", "usc1"])
+    @pytest.mark.parametrize("alias", ["delta", "alpha", "beta"])
     def test_prod_aliases(self, alias):
         from climorc.common.lifecycle import is_prod
 
         assert is_prod(alias) is True
 
-    @pytest.mark.parametrize("alias", ["eun1-dev", "euw4-dev", "usc1-dev"])
+    @pytest.mark.parametrize("alias", ["delta-dev", "alpha-dev", "beta-dev"])
     def test_dev_aliases(self, alias):
         from climorc.common.lifecycle import is_prod
 

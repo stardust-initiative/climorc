@@ -630,4 +630,4 @@ def test_list_buckets(mocker):
     result = runner.invoke(app, ["aws", "ws", "list-buckets"])
     assert result.exit_code == 0
     assert "myorg-cesm-data" in result.output
-    assert "eun1-dev" in result.output
+    assert "delta-dev" in result.output

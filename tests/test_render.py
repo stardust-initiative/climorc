@@ -21,7 +21,7 @@ from climorc.utils.paths import tool_root
 
 REPO = tool_root()
 FIXTURE = yaml.safe_load((REPO / "tests" / "data" / "clusters-fixture.yaml").read_text())
-PREFIX = FIXTURE["prefix"]
+PREFIX = FIXTURE.get("prefix", "myorg")
 SNAPSHOTS = REPO / "tests" / "snapshots"
 SYMLINKS = SNAPSHOTS / "symlinks.txt"
 

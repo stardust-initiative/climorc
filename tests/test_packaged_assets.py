@@ -24,7 +24,7 @@ from climorc.utils.paths import tool_root
 
 REPO = tool_root()
 FIXTURE = yaml.safe_load((REPO / "tests" / "data" / "clusters-fixture.yaml").read_text())
-PREFIX = FIXTURE["prefix"]
+PREFIX = FIXTURE.get("prefix", "myorg")
 
 #: Directories a registry entry can name a file *inside* (``extra_files:``,
 #: ``patches:``). The renderer resolves the name against the tool tree and raises when

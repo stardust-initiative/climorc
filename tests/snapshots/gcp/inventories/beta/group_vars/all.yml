@@ -8,8 +8,8 @@ gcp_project: '{{ lookup(''env'', ''CLIMORC_GCP_PROJECT'') | default('''', true) 
 gcp_region: xx-east1
 gcp_zone: xx-east1-b
 environment_tier: prod
-cesm_input_bucket: gs://acme-model-data-xxe1/input
-cesm_output_bucket: gs://acme-model-data-xxe1
+cesm_input_bucket: gs://myorg-model-data-xxe1/input
+cesm_output_bucket: gs://myorg-model-data-xxe1
 config_machines_src: '{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_machines_h4d.xml'
 mach_base: gcp-cluster-toolkit
 cime_machines_template: '{{ playbook_dir }}/../templates/cime/config_machines.xml.j2'

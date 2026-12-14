@@ -296,11 +296,11 @@ def test_configure_passes_the_clusters_own_mods(mocker, cloud, alias, other, aut
 
 
 def test_configure_falls_back_to_env_with_a_warning(mocker, legacy):
-    """The suite's registry (the example) declares no cesm_mods: .env still works."""
+    """The suite's registry (the fixture) declares no cesm_mods: .env still works."""
     legacy(mods_repo="git@github.com:acme/m.git")
     mocker.patch("climorc.gcp.cluster.check_gcp_authentication")
     run = mocker.patch("climorc.gcp.cluster.run")
-    result = runner.invoke(app, ["gcp", "cluster", "configure", "euw4"])
+    result = runner.invoke(app, ["gcp", "cluster", "configure", "alpha"])
     assert result.exit_code == 0, result.output
     assert run.call_args.kwargs["env"]["CLIMORC_CESM_MODS_REPO"] == "git@github.com:acme/m.git"
     assert "Deprecated" in result.output

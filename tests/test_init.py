@@ -113,8 +113,8 @@ def test_add_to_registry_creates_the_directory(tmp_path):
     from climorc import discovery
 
     target = tmp_path / "new" / "clusters.yaml"
-    discovery.add_to_registry(target, "gcp", "euw4", {"zone": "europe-west4-b"})
-    assert yaml.safe_load(target.read_text())["gcp"]["clusters"]["euw4"] == {"zone": "europe-west4-b"}
+    discovery.add_to_registry(target, "gcp", "alpha", {"zone": "xx-west1-b"})
+    assert yaml.safe_load(target.read_text())["gcp"]["clusters"]["alpha"] == {"zone": "xx-west1-b"}
 
 
 def test_doctor_sees_config_in_the_user_dir(tmp_path, monkeypatch):

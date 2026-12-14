@@ -10,8 +10,15 @@ import yaml
 from pydantic_settings import BaseSettings
 from typer.testing import CliRunner
 
-import climorc.config as config
-from climorc.app import app
+# The suite's registry is the fictional fixture the render snapshot uses, not the
+# shipped example: tests must not depend on what an example file happens to contain.
+# Set before climorc is imported, because the registry is read at import and CLI
+# option defaults (`--cluster`, `--zone`, ...) are bound from it then.
+_FIXTURE_REGISTRY = pathlib.Path(__file__).resolve().parent / "data" / "clusters-fixture.yaml"
+os.environ["CLIMORC_CLUSTERS_FILE"] = str(_FIXTURE_REGISTRY)
+
+import climorc.config as config  # noqa: E402
+from climorc.app import app  # noqa: E402
 
 # The singleton the CLI modules bound at import (`from climorc.config import
 # settings`). Captured here before any test calls importlib.reload(config),
@@ -62,8 +69,8 @@ def hermetic_settings(monkeypatch, tmp_path_factory):
     # the search path, and would answer for every test that expects none.
     monkeypatch.setenv("CLIMORC_CONFIG_DIR", str(tmp_path_factory.mktemp("user-config")))
 
-    # Pin the registry to the tracked example, so the suite does not depend on whether
-    # a real `clusters.yaml` happens to exist beside it. Discovery is
+    # Pin the registry to the fixture, so the suite does not depend on whether a real
+    # `clusters.yaml` happens to exist beside it. Discovery is
     # CLIMORC_CLUSTERS_FILE -> clusters.yaml -> clusters.yaml.example, and it runs at
     # MODULE IMPORT (`_CLUSTERS = _load_clusters()`), so setting the env var here would
     # be too late -- the module-level dict is patched instead. Without this, adding a
@@ -71,8 +78,7 @@ def hermetic_settings(monkeypatch, tmp_path_factory):
     # mention the registry. Tests wanting a different registry set the env var and
     # reload config themselves.
     _root = pathlib.Path(__file__).resolve().parents[1]
-    _example = _root / "clusters.yaml.example"
-    monkeypatch.setattr(config, "_CLUSTERS", yaml.safe_load(_example.read_text()) or {})
+    monkeypatch.setattr(config, "_CLUSTERS", yaml.safe_load(_FIXTURE_REGISTRY.read_text()) or {})
 
     # Same reasoning, same mechanism, for the bucket-sync registry: it resolves
     # CLIMORC_BUCKET_SYNC_FILE -> bucket-sync.yaml -> bucket-sync.yaml.example at import,

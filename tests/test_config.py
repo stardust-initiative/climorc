@@ -18,7 +18,7 @@ class TestBuiltInDefaults:
         assert s.default_profile == ""
         assert s.default_ssh_user == "ubuntu"
         assert s.default_key_name == "myorg-cesm-parallelcluster"
-        assert s.default_cluster_name == "cesm-eun1b-prod"
+        assert s.default_cluster_name == "cesm-xxn1b-prod"
         assert s.ws_instance_type == "t3.xlarge"
         assert s.ws_tag_key == "Domain"
         assert s.ws_tag_value == "Workstation"
@@ -26,25 +26,25 @@ class TestBuiltInDefaults:
         assert s.iam_instance_profile == "ParallelClusterS3Access"
         assert s.s3_bucket == "myorg-cesm-data"
         assert s.tasks_per_node == 192
-        assert s.default_cluster == "eun1"
+        assert s.default_cluster == "delta"
 
     def test_aws_cluster_config_eun1(self):
         from climorc.config import AWSSettings
 
         s = AWSSettings(_env_file=None)
-        cfg = s.get_cluster_config("eun1")
-        assert cfg["region"] == "eu-north-1"
-        assert cfg["cluster_name"] == "cesm-eun1b-prod"
+        cfg = s.get_cluster_config("delta")
+        assert cfg["region"] == "xx-north-1"
+        assert cfg["cluster_name"] == "cesm-xxn1b-prod"
         assert cfg["s3_bucket"] == "myorg-cesm-data"
         assert cfg["tasks_per_node"] == 192
-        assert cfg["compute_az"] == "eu-north-1b"
+        assert cfg["compute_az"] == "xx-north-1b"
 
     def test_aws_cluster_config_default(self):
         from climorc.config import AWSSettings
 
         s = AWSSettings(_env_file=None)
-        cfg = s.get_cluster_config()  # no arg = default_cluster = "eun1"
-        assert cfg["cluster_name"] == "cesm-eun1b-prod"
+        cfg = s.get_cluster_config()  # no arg = default_cluster = "delta"
+        assert cfg["cluster_name"] == "cesm-xxn1b-prod"
 
     def test_aws_cluster_config_unknown_alias(self):
         from climorc.config import AWSSettings
@@ -62,8 +62,9 @@ class TestBuiltInDefaults:
         assert s.default_boot_disk_size == 2000
         # Account-specific: no built-in default (set via CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT).
         assert s.default_service_account == ""
-        # GCP project for admin ops: empty default (falls back to `gcloud config`).
-        assert s.project == ""
+        # GCP project for admin ops: the registry's `gcp.project` (no built-in default;
+        # with none, get_gcp_project_id falls back to `gcloud config`).
+        assert s.project == "my-gcp-project"
         assert s.ws_service_account_id == "cesm-analysis-ws-euw4b"
         # Workstation SA is resolved per launch zone (matched by region); usc1 gets
         # its own SA from any of its zones, and an unmapped region falls back to euw4b.
@@ -77,38 +78,38 @@ class TestBuiltInDefaults:
         assert s.gcs_bucket == "myorg-model-data-euw4"
         assert s.h3_tasks_per_node == 88
         assert s.c2d_tasks_per_node == 112
-        assert s.default_cluster == "euw4"
+        assert s.default_cluster == "alpha"
 
     def test_gcp_cluster_config_euw4(self):
         from climorc.config import GCPSettings
 
         s = GCPSettings(_env_file=None)
-        cfg = s.get_cluster_config("euw4")
-        assert cfg["zone"] == "europe-west4-b"
-        assert cfg["region"] == "europe-west4"
-        assert cfg["cluster_name"] == "cesm-euw4b"
+        cfg = s.get_cluster_config("alpha")
+        assert cfg["zone"] == "xx-west1-b"
+        assert cfg["region"] == "xx-west1"
+        assert cfg["cluster_name"] == "cesm-xxw1b"
         assert cfg["tasks_per_node"] == 192
-        assert cfg["gcs_bucket"] == "myorg-model-data-euw4"
+        assert cfg["gcs_bucket"] == "myorg-model-data-xxw1"
         assert cfg["default_partition"] == "h4d"
 
     def test_gcp_cluster_config_usc1(self):
         from climorc.config import GCPSettings
 
         s = GCPSettings(_env_file=None)
-        cfg = s.get_cluster_config("usc1")
-        assert cfg["zone"] == "us-central1-b"
-        assert cfg["region"] == "us-central1"
-        assert cfg["cluster_name"] == "cesm-usc1b"
+        cfg = s.get_cluster_config("beta")
+        assert cfg["zone"] == "xx-east1-b"
+        assert cfg["region"] == "xx-east1"
+        assert cfg["cluster_name"] == "cesm-xxe1b"
         assert cfg["tasks_per_node"] == 192
-        assert cfg["gcs_bucket"] == "myorg-model-data-usc1"
+        assert cfg["gcs_bucket"] == "myorg-model-data-xxe1"
         assert cfg["default_partition"] == "h4d"
 
     def test_gcp_cluster_config_default(self):
         from climorc.config import GCPSettings
 
         s = GCPSettings(_env_file=None)
-        cfg = s.get_cluster_config()  # no arg = default_cluster = "euw4"
-        assert cfg["cluster_name"] == "cesm-euw4b"
+        cfg = s.get_cluster_config()  # no arg = default_cluster = "alpha"
+        assert cfg["cluster_name"] == "cesm-xxw1b"
 
     def test_gcp_cluster_config_unknown_alias(self):
         from climorc.config import GCPSettings
@@ -309,9 +310,9 @@ class TestBridgeBackwardCompatibility:
         assert isinstance(AWS_WS_TAG_VALUE, str) and AWS_WS_TAG_VALUE
 
         # Test cluster config retrieval via bridge
-        cfg = get_cluster_config("eun1")
-        assert cfg["cluster_name"] == "cesm-eun1b-prod"
-        assert cfg["region"] == "eu-north-1"
+        cfg = get_cluster_config("delta")
+        assert cfg["cluster_name"] == "cesm-xxn1b-prod"
+        assert cfg["region"] == "xx-north-1"
 
     def test_gcp_bridge_constants(self):
         from climorc.gcp import (
@@ -334,9 +335,9 @@ class TestBridgeBackwardCompatibility:
         assert isinstance(GCP_C2D_TASKS_PER_NODE, int) and GCP_C2D_TASKS_PER_NODE > 0
 
         # Test cluster config retrieval via bridge
-        cfg = get_cluster_config("euw4")
-        assert cfg["cluster_name"] == "cesm-euw4b"
-        assert cfg["zone"] == "europe-west4-b"
+        cfg = get_cluster_config("alpha")
+        assert cfg["cluster_name"] == "cesm-xxw1b"
+        assert cfg["zone"] == "xx-west1-b"
 
 
 class TestPrefixNaming:
@@ -355,9 +356,9 @@ class TestPrefixNaming:
         g = GCPSettings(_env_file=None, prefix="acme")
         assert a.s3_bucket == "acme-cesm-data"
         assert a.default_key_name == "acme-cesm-parallelcluster"
-        assert a.get_cluster_config("eun1-dev")["s3_bucket"] == "acme-model-data-eun1-dev"
+        assert a.get_cluster_config("delta-dev")["s3_bucket"] == "acme-model-data-xxn1-dev"
         assert g.gcs_bucket == "acme-model-data-euw4"
-        assert g.get_cluster_config("usc1")["gcs_bucket"] == "acme-model-data-usc1"
+        assert g.get_cluster_config("beta")["gcs_bucket"] == "acme-model-data-xxe1"
 
     def test_prefix_from_env_var(self, monkeypatch):
         monkeypatch.setenv("CLIMORC_PREFIX", "acme")
@@ -434,13 +435,13 @@ class TestClusterRegistry:
         """
         from climorc.config import AWSSettings, GCPSettings
 
-        acfg = AWSSettings(_env_file=None).get_cluster_config("eun1")
-        assert acfg["cluster_name"] == "cesm-eun1b-prod"
-        assert acfg["region"] == "eu-north-1"
+        acfg = AWSSettings(_env_file=None).get_cluster_config("delta")
+        assert acfg["cluster_name"] == "cesm-xxn1b-prod"
+        assert acfg["region"] == "xx-north-1"
 
-        gcfg = GCPSettings(_env_file=None).get_cluster_config("euw4-dev")
-        assert gcfg["cluster_name"] == "cesm-euw4b-dev"
-        assert gcfg["zone"] == "europe-west4-b"
+        gcfg = GCPSettings(_env_file=None).get_cluster_config("alpha-dev")
+        assert gcfg["cluster_name"] == "cesm-xxw1b-dev"
+        assert gcfg["zone"] == "xx-west1-b"
         assert gcfg["partitions"]
 
     def test_every_example_entry_renders_a_deployment_root_and_inventory(self, tmp_path, monkeypatch):
@@ -467,12 +468,12 @@ class TestClusterRegistry:
         reg = tmp_path / "c.yaml"
         reg.write_text(
             "gcp:\n"
-            "  default_cluster: euw4\n"
+            "  default_cluster: alpha\n"
             "  image_family: my-custom-family\n"
             "  clusters:\n"
-            "    euw4:\n"
-            "      zone: europe-west4-b\n"
-            "      region: europe-west4\n"
+            "    alpha:\n"
+            "      zone: xx-west1-b\n"
+            "      region: xx-west1\n"
             "      cluster_name: c\n"
             '      bucket: "{prefix}-b"\n'
             "      tasks_per_node: 1\n"
@@ -485,7 +486,7 @@ class TestClusterRegistry:
             settings = cfg.GCPSettings(_env_file=None)
             assert settings.image_family == "my-custom-family"
             # ...and it reaches the clusters, not just `image list` (#238).
-            assert settings.cluster_configs["euw4"]["image_family"] == "my-custom-family"
+            assert settings.cluster_configs["alpha"]["image_family"] == "my-custom-family"
         finally:
             monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
             importlib.reload(cfg)  # restore the default registry for other tests
@@ -496,7 +497,7 @@ class TestClusterRegistry:
 
         reg = tmp_path / "c.yaml"
         reg.write_text(
-            "gcp:\n  default_cluster: euw4\n  clusters:\n    euw4:\n"
+            "gcp:\n  default_cluster: alpha\n  clusters:\n    alpha:\n"
             "      zone: z\n      region: r\n      cluster_name: c\n"
             '      bucket: "{prefix}-b"\n      tasks_per_node: 1\n'
         )
@@ -550,10 +551,10 @@ class TestClusterRegistry:
         from climorc.config import CostSettings
 
         clusters = CostSettings(_env_file=None).clusters
-        assert clusters["cesm-eun1b-prod"] == {"cloud": "aws", "region": "eu-north-1"}
-        assert clusters["cesm-eun1b-dev"] == {"cloud": "aws", "region": "eu-north-1"}
-        assert clusters["cesm-usc1b"] == {"cloud": "gcp", "region": "us-central1"}
-        assert clusters["cesm-euw4b-dev"] == {"cloud": "gcp", "region": "europe-west4"}
+        assert clusters["cesm-xxn1b-prod"] == {"cloud": "aws", "region": "xx-north-1"}
+        assert clusters["cesm-xxn1b-dev"] == {"cloud": "aws", "region": "xx-north-1"}
+        assert clusters["cesm-xxe1b"] == {"cloud": "gcp", "region": "xx-east1"}
+        assert clusters["cesm-xxw1b-dev"] == {"cloud": "gcp", "region": "xx-west1"}
         # No historical aliases by default — see TestCostHistoricalClusters for the
         # retained-alias path, which is now opt-in via the environment.
         assert "cesm-cluster" not in clusters
@@ -571,7 +572,7 @@ class TestClusterRegistry:
             assert a.cluster_configs == {}
             assert cfg.CostSettings(_env_file=None).clusters == cfg.CostSettings(_env_file=None).historical_clusters
             with pytest.raises(ClimorcError, match="No clusters are configured"):
-                a.get_cluster_config("eun1")
+                a.get_cluster_config("delta")
         finally:
             monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
             importlib.reload(cfg)  # restore the default registry for other tests
@@ -746,13 +747,13 @@ class TestDefaultCluster:
 aws:
   default_cluster: {value}
   clusters:
-    eun1:
-      region: eu-north-1
-      cluster_name: cesm-eun1b-prod
+    delta:
+      region: xx-north-1
+      cluster_name: cesm-xxn1b-prod
       s3_bucket: "{{prefix}}-cesm-data"
-    eun1-dev:
-      region: eu-north-1
-      cluster_name: cesm-eun1b-dev
+    delta-dev:
+      region: xx-north-1
+      cluster_name: cesm-xxn1b-dev
       s3_bucket: "{{prefix}}-dev"
 """
 
@@ -779,23 +780,23 @@ aws:
         importlib.reload(cfg)
 
     def test_selects_the_cluster_by_alias(self, registry):
-        cfg = registry("eun1-dev")
-        assert cfg.AWSSettings(_env_file=None).get_cluster_config()["cluster_name"] == "cesm-eun1b-dev"
+        cfg = registry("delta-dev")
+        assert cfg.AWSSettings(_env_file=None).get_cluster_config()["cluster_name"] == "cesm-xxn1b-dev"
 
     def test_accepts_a_full_cluster_name(self, registry):
-        cfg = registry("cesm-eun1b-dev")
-        assert cfg.AWSSettings(_env_file=None).get_cluster_config()["cluster_name"] == "cesm-eun1b-dev"
+        cfg = registry("cesm-xxn1b-dev")
+        assert cfg.AWSSettings(_env_file=None).get_cluster_config()["cluster_name"] == "cesm-xxn1b-dev"
 
     def test_lookup_by_alias_or_cluster_name(self, registry):
-        aws = registry("eun1").AWSSettings(_env_file=None)
-        assert aws.get_cluster_config("eun1-dev")["cluster_name"] == "cesm-eun1b-dev"
-        assert aws.get_cluster_config("cesm-eun1b-dev")["cluster_name"] == "cesm-eun1b-dev"
+        aws = registry("delta").AWSSettings(_env_file=None)
+        assert aws.get_cluster_config("delta-dev")["cluster_name"] == "cesm-xxn1b-dev"
+        assert aws.get_cluster_config("cesm-xxn1b-dev")["cluster_name"] == "cesm-xxn1b-dev"
 
     def test_unknown_cluster_error_lists_both_spellings(self, registry):
-        cfg = registry("eun1")
+        cfg = registry("delta")
         with pytest.raises(ClimorcError) as exc:
             cfg.AWSSettings(_env_file=None).get_cluster_config("nope")
-        assert "eun1 (cesm-eun1b-prod)" in str(exc.value)
+        assert "delta (cesm-xxn1b-prod)" in str(exc.value)
 
 
 class TestCostHistoricalClusters:
@@ -817,10 +818,10 @@ class TestCostHistoricalClusters:
 
         monkeypatch.setenv(
             "CLIMORC_COST_HISTORICAL_CLUSTERS",
-            '{"old-name": {"cloud": "aws", "region": "eu-north-1"}}',
+            '{"old-name": {"cloud": "aws", "region": "xx-north-1"}}',
         )
         assert config.CostSettings(_env_file=None).historical_clusters == {
-            "old-name": {"cloud": "aws", "region": "eu-north-1"}
+            "old-name": {"cloud": "aws", "region": "xx-north-1"}
         }
 
 

@@ -82,7 +82,7 @@ def test_list_success(mocker):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.ws.gcp_list_workstation_instances",
-        return_value="test-ws   europe-west4-b   RUNNING   e2-standard-4   35.1.2.3\n",
+        return_value="test-ws   xx-west1-b   RUNNING   e2-standard-4   35.1.2.3\n",
     )
 
     result = runner.invoke(app, ["gcp", "ws", "list"])
@@ -407,8 +407,8 @@ def test_launch_does_not_mount_dev_buckets(mocker):
     result = runner.invoke(app, ["gcp", "ws", "launch", "test-ws"])
     assert result.exit_code == 0
     script = captured_script["content"]
-    assert "myorg-model-data-euw4-dev" not in script
-    assert "myorg-model-data-usc1-dev" not in script
+    assert "myorg-model-data-xxw1-dev" not in script
+    assert "myorg-model-data-xxe1-dev" not in script
     # Only one gcsfuse mount is present (the default bucket).
     assert script.count("gcsfuse --implicit-dirs") == 1
 
@@ -457,13 +457,13 @@ def test_mount_bucket_success(mocker):
 
     mocker.patch("climorc.gcp.ws.gcp_ssh_command_result", side_effect=fake_ssh)
 
-    result = runner.invoke(app, ["gcp", "ws", "mount", "myorg-model-data-euw4"])
+    result = runner.invoke(app, ["gcp", "ws", "mount", "myorg-model-data-xxw1"])
     assert result.exit_code == 0
     assert captured["machine"] == "testuser-ws"
     script = _decode_remote_script(captured["command"])
     # Required mount → fatal on failure, mounts via gcsfuse, persists in fstab.
     assert "gcsfuse --implicit-dirs" in script
-    assert "myorg-model-data-euw4" in script
+    assert "myorg-model-data-xxw1" in script
     assert "exit 1" in script
     assert "/etc/fstab" in script
 
@@ -524,8 +524,8 @@ def test_list_buckets(mocker):
     result = runner.invoke(app, ["gcp", "ws", "list-buckets"])
     assert result.exit_code == 0
     # Default (US prod) is listed and marked; dev buckets are discoverable too.
-    assert "myorg-model-data-usc1" in result.output
-    assert "euw4-dev" in result.output
+    assert "myorg-model-data-xxe1" in result.output
+    assert "alpha-dev" in result.output
 
 
 # --- ssh --controller ---
@@ -536,7 +536,7 @@ def test_ssh_controller(mocker):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.ws.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.ws.gcp_iap_ssh")
 
@@ -551,13 +551,13 @@ def test_ssh_controller_with_cluster_flag(mocker):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mock_find = mocker.patch(
         "climorc.gcp.ws.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.ws.gcp_iap_ssh")
 
-    result = runner.invoke(app, ["gcp", "ws", "ssh", "--controller", "--cluster", "euw4"])
+    result = runner.invoke(app, ["gcp", "ws", "ssh", "--controller", "--cluster", "alpha"])
     assert result.exit_code == 0
-    mock_find.assert_called_once_with("cesm-euw4b", "test-project")
+    mock_find.assert_called_once_with("cesm-xxw1b", "test-project")
 
 
 # --- code --controller ---
@@ -568,7 +568,7 @@ def test_code_controller(mocker):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.ws.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.ws.gcp_refresh_ssh_key")
     mocker.patch("climorc.gcp.ws.gcp_get_instance_internal_ip", return_value="10.0.0.2")
@@ -589,7 +589,7 @@ def test_download_controller(mocker):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.ws.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.ws.gcp_iap_scp_download")
 
@@ -609,7 +609,7 @@ def test_upload_controller(mocker, tmp_path):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.ws.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.ws.gcp_iap_ssh_command")
     mocker.patch("climorc.gcp.ws.gcp_iap_scp_upload")
@@ -629,7 +629,7 @@ def test_upload_dir_strips_trailing_slash(mocker, tmp_path):
     mocker.patch("climorc.gcp.ws.get_gcp_project_id", return_value="test-project")
     mocker.patch(
         "climorc.gcp.ws.gcp_find_cluster_controller",
-        return_value=("controller-1", "europe-west4-b"),
+        return_value=("controller-1", "xx-west1-b"),
     )
     mocker.patch("climorc.gcp.ws.gcp_iap_ssh_command")
     mock_scp = mocker.patch("climorc.gcp.ws.gcp_iap_scp_upload")

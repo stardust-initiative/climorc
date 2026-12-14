@@ -49,13 +49,13 @@ def test_instance_for_partition():
 
 def test_build_records_computes_node_seconds_unpriced():
     recs = cost.build_records(
-        cost.parse_sacct(SACCT), cloud="gcp", cluster="cesm-euw4b", inserted_at="2026-06-25T00:00:00Z"
+        cost.parse_sacct(SACCT), cloud="gcp", cluster="cesm-xxw1b", inserted_at="2026-06-25T00:00:00Z"
     )
     assert len(recs) == 2
     # job 1001: 2 nodes * 3600s = 7200 node-seconds
     assert recs[0].node_seconds == 7200
     assert recs[0].instance_type == "h4d-standard-192"
-    assert recs[0].cluster == "cesm-euw4b"
+    assert recs[0].cluster == "cesm-xxw1b"
     # no price fields — v_job_costs prices these
     assert not hasattr(recs[0], "est_cost")
 
@@ -76,11 +76,11 @@ def test_records_to_jsonl_roundtrip():
 def test_cli_list():
     result = runner.invoke(app, ["cost", "list"])
     assert result.exit_code == 0
-    assert "cesm-usc1b" in result.output
+    assert "cesm-xxe1b" in result.output
 
 
 def test_cli_backfill_dry_run_stdin():
-    result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-usc1b", "--dry-run"], input=SACCT)
+    result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-xxe1b", "--dry-run"], input=SACCT)
     assert result.exit_code == 0
     assert "2 jobs" in result.output
     assert "nothing written" in result.output.lower()
@@ -92,7 +92,7 @@ def test_cli_backfill_infers_cloud_and_inserts_gcp(monkeypatch):
 
     monkeypatch.setattr(climorc.cost.settings.cost, "gcp_project", "testproj")
     with patch("climorc.cost.bq_insert") as ins:
-        result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-usc1b"], input=SACCT)
+        result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-xxe1b"], input=SACCT)
     assert result.exit_code == 0
     ins.assert_called_once()
     table, jsonl = ins.call_args.args
@@ -103,13 +103,13 @@ def test_cli_backfill_infers_cloud_and_inserts_gcp(monkeypatch):
 def test_cli_backfill_gcp_needs_project_or_table():
     # No built-in gcp_project default and no --gcp-table → clear error, not a
     # malformed ':cost_monitoring.job_costs' table id.
-    result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-usc1b"], input=SACCT)
+    result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-xxe1b"], input=SACCT)
     assert result.exit_code != 0
     assert "CLIMORC_COST_GCP_PROJECT" in result.output or "--gcp-table" in result.output
 
 
 def test_cli_backfill_aws_needs_s3_uri():
-    result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-eun1b-prod"], input=SACCT)
+    result = runner.invoke(app, ["cost", "backfill", "--cluster", "cesm-xxn1b-prod"], input=SACCT)
     assert result.exit_code != 0
 
 
@@ -139,10 +139,10 @@ def test_cluster_map_works_for_short_form_entries(tmp_path, monkeypatch):
         "prefix": "acme",
         "gcp": {
             "project": "proj",
-            "default_cluster": "euw4",
-            "clusters": {"euw4": {"zone": "europe-west4-b", "partitions": {"h4d": {"default": True}}}},
+            "default_cluster": "alpha",
+            "clusters": {"alpha": {"zone": "xx-west1-b", "partitions": {"h4d": {"default": True}}}},
         },
-        "aws": {"default_cluster": "eun1", "clusters": {"eun1": {"zone": "eu-north-1b"}}},
+        "aws": {"default_cluster": "delta", "clusters": {"delta": {"zone": "xx-north-1b"}}},
     }
     path = tmp_path / "clusters.yaml"
     path.write_text(_yaml.safe_dump(registry_doc))
@@ -151,8 +151,8 @@ def test_cluster_map_works_for_short_form_entries(tmp_path, monkeypatch):
     importlib.reload(cfgmod)
     try:
         mapping = cfgmod.settings.cost.clusters
-        assert mapping["cesm-euw4b"] == {"cloud": "gcp", "region": "europe-west4"}
-        assert mapping["cesm-eun1b-prod"]["region"] == "eu-north-1"
+        assert mapping["cesm-xxw1b"] == {"cloud": "gcp", "region": "xx-west1"}
+        assert mapping["cesm-xxn1b-prod"]["region"] == "xx-north-1"
     finally:
         monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
         importlib.reload(cfgmod)

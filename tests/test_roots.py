@@ -1,5 +1,6 @@
 """Hand-applied Terraform roots rendered into the workspace (climorc.roots, climorc tf)."""
 
+import re
 from unittest.mock import patch
 
 import pytest
@@ -230,7 +231,7 @@ def test_cluster_cost_root_renders_with_its_own_dir_state_and_identity(config_ro
     assert f"-backend-config={dep / 'climorc.backend.hcl'}" in terraform_init_cmd(dep)
     # The cluster's identity comes from clusters.yaml, not from tfvars.
     auto = (dep / "climorc.auto.tfvars").read_text()
-    assert f'cluster = "{cfg["cluster_name"]}"' in auto.replace("  ", " ")
+    assert f'cluster = "{cfg["cluster_name"]}"' in re.sub(r" +", " ", auto)
 
 
 def test_two_clusters_never_share_a_render_or_state(config_root):

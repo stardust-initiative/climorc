@@ -6,10 +6,10 @@ cluster_name: cesm-xxn1b-prod
 aws_region: xx-north-1
 aws_profile: '{{ lookup(''env'', ''CLIMORC_AWS_DEFAULT_PROFILE'') | default('''', true) }}'
 environment_tier: prod
-ansible_aws_ssm_bucket_name: acme-cesm-data
+ansible_aws_ssm_bucket_name: myorg-cesm-data
 ansible_aws_ssm_profile: '{{ lookup(''env'', ''CLIMORC_AWS_DEFAULT_PROFILE'') | default(omit, true) }}'
-cesm_input_bucket: s3://acme-cesm-data/cesm-input
-cesm_output_bucket: s3://acme-cesm-data
+cesm_input_bucket: s3://myorg-cesm-data/cesm-input
+cesm_output_bucket: s3://myorg-cesm-data
 cluster_partitions:
 - name: production
   machine_type: hpc7a.96xlarge

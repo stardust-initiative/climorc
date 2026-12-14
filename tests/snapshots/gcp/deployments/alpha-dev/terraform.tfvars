@@ -1,10 +1,10 @@
-project_id                       = "acme-hpc"
+project_id                       = "my-gcp-project"
 region                           = "xx-west1"
 zone                             = "xx-west1-b"
 environment                      = "dev"
 deployment_name                  = "cesm-xxw1b-dev"
 network_name                     = "cesm-vpc-dev"
-gcs_data_bucket                  = "acme-model-data-xxw1-dev"
+gcs_data_bucket                  = "myorg-model-data-xxw1-dev"
 create_vpc                       = true
 service_account_name             = "cesm-xxw1b-dev"
 workstation_service_account_name = "cesm-analysis-ws-xxw1b-dev"
