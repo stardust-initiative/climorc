@@ -232,11 +232,10 @@ providers (AWS/GCP), unless an insane abstraction would be required:
 
 - **Naming**: resource/bucket/secret names follow the same pattern across clouds and envs
   (e.g. `{deployment_name}-scripts-checksums`, `{prefix}-model-data-{region}{-dev}`).
-- **Per-region config files**: when a shared config differs by region (e.g.
-  `config_batch_*.xml` because partition lists differ), suffix the filename with the
-  regional code that matches bucket/deployment names (`euw4`, `usc1`, `eun1`); each
-  deployment symlinks an unsuffixed `configs/config_batch.xml` to it. AWS has a single
-  region today and uses an unsuffixed file — suffix it when a second AWS region lands.
+- **No per-region config files**: anything that differs between clusters is derived
+  from the cluster's `clusters.yaml` entry at render time. On GCP the CIME XML
+  (including `config_batch.xml`) is rendered from the partition list, so its queues
+  follow the cluster rather than a file per region.
 - **Terraform**: deployments use symlinked shared templates (`deployment-main.tf`), not
   duplicated files. Per-deployment differences belong in `terraform.tfvars`.
 - **Packer**: consistent naming (`cesm-slurm.pkr.hcl` on both clouds).
@@ -342,7 +341,7 @@ so future deploys match.
    setup, and the local copy wins).
 3. Update the repo: the blueprint templates `gcp/terraform/cesm-hpc/blueprints/{multi,h4d}.yaml`
    (`is_default`, or the cluster's `partitions:` default in `clusters.yaml`),
-   `gcp/terraform/cesm-hpc/configs/config_batch_<region>.xml` (`default`), `climorc/config.py`
+   `climorc/config.py`
    (`cluster_tasks_per_node`), and the suggest-tasks help text in `climorc/gcp/cesm.py`.
 
 ### CESM Versions (side-by-side 2.1.5 + 2.2.0)

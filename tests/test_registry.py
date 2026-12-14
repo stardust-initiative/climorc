@@ -35,7 +35,7 @@ def test_gcp_entry_derives_names_buckets_and_backends():
     assert cfg["gcluster_backend_prefix"] == "gcp/cesm-hpc-gcluster/euw4b"
     assert cfg["slurm_label"] == "cesmeuw4b"
     assert cfg["subnetwork_name"] == "cesm-euw4b-controller-subnet"
-    assert cfg["config_batch"] == "config_batch_euw4.xml"
+    assert cfg["config_batch"] is None  # rendered from the partitions, not a file
     assert cfg["environment"] == "prod"
 
 

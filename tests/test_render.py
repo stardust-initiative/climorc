@@ -269,65 +269,44 @@ def test_aws_unknown_instance_type_keeps_a_usable_tasks_per_node():
     assert cfg["tasks_per_node"] == 96
 
 
-# --- a new region renders without dangling artefacts (#232 family) --------- #
+# --- the CIME batch XML: rendered on GCP, a file only when named ------------ #
 
 
-def test_a_cluster_in_a_new_region_renders_no_dangling_symlinks(tmp_path, monkeypatch):
-    """us-east1 has no config_batch_use1.xml, and nobody had created one.
+def _gcp(entry: dict) -> dict:
+    return registry.normalize_gcp("c-dev", {"zone": "xx-west1-b", **entry}, prefix="p", project="proj")
 
-    The renderer symlinked to it anyway, so a fresh region got a link pointing at
-    nothing. Inert today only because GCP renders its CIME XML from templates -- but a
-    dangling link in a rendered root is exactly the artefact nothing was checking.
-    """
-    from climorc import registry, workspace
 
-    monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path))
-    cfg = registry.normalize_gcp(
-        "use1-dev",
-        {"zone": "us-east1-b", "partitions": {"h4d": {"default": True}}},
-        prefix="p",
-        project="proj",
-    )
-    assert cfg["config_batch"] == "config_batch_use1.xml"  # derived, and absent
+def test_a_gcp_cluster_names_no_batch_file_and_renders_no_link(tmp_path):
+    """GCP renders config_batch.xml from the partitions, so a derived cluster neither
+    derives a file name nor links one -- in particular, no link pointing at nothing."""
+    cfg = _gcp({"partitions": {"h4d": {"default": True}}})
+    assert cfg["config_batch"] is None
 
     dep = workspace.render_deployment(cfg, prefix="p")
-    dangling = [p for p in dep.rglob("*") if p.is_symlink() and not p.exists()]
-    assert dangling == [], f"dangling symlinks in a rendered root: {dangling}"
+    assert not (dep / "configs" / "config_batch.xml").exists()
+    assert [p for p in dep.rglob("*") if p.is_symlink() and not p.exists()] == []
 
-
-def test_a_new_region_omits_config_batch_src_rather_than_pointing_at_nothing(tmp_path, monkeypatch):
-    from climorc import registry, workspace
-
-    monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path))
-    cfg = registry.normalize_gcp(
-        "use1-dev",
-        {"zone": "us-east1-b", "partitions": {"h4d": {"default": True}}},
-        prefix="p",
-        project="proj",
-    )
     gv = workspace._gcp_group_vars(cfg)
     assert "config_batch_src" not in gv
-    # The rendered path is what GCP actually uses, and it must still be driven.
-    assert gv["cluster_partitions"]
+    assert gv["cluster_partitions"], "the rendered path is what GCP uses, and must be driven"
 
 
-def test_a_known_region_still_gets_its_regional_config(tmp_path, monkeypatch):
-    """The omission must be scoped to 'the file is absent', not applied to everyone."""
-    from climorc import registry, workspace
+def test_a_named_batch_file_is_linked_and_passed_to_the_copy_path(tmp_path, monkeypatch):
+    """The escape hatch: an entry may name its own file for the role's verbatim copy."""
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    (configs / "my_batch.xml").write_text("<config_batch/>")
+    monkeypatch.setattr(workspace, "_gcp_configs_dir", lambda: configs)
 
-    monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path))
-    cfg = registry.normalize_gcp(
-        "euw4-dev",
-        {"zone": "europe-west4-b", "partitions": {"h4d": {"default": True}, "h3": {}, "c2d": {}}},
-        prefix="p",
-        project="proj",
-    )
-    gv = workspace._gcp_group_vars(cfg)
-    assert gv["config_batch_src"].endswith("config_batch_euw4.xml")
+    cfg = _gcp({"partitions": {"h4d": {"default": True}}, "config_batch": "my_batch.xml"})
+    assert workspace._gcp_group_vars(cfg)["config_batch_src"].endswith("/my_batch.xml")
 
+
+def test_a_named_but_missing_gcp_batch_file_is_not_linked():
+    cfg = _gcp({"partitions": {"h4d": {"default": True}}, "config_batch": "nope.xml"})
     dep = workspace.render_deployment(cfg, prefix="p")
-    link = dep / "configs" / "config_batch.xml"
-    assert link.is_symlink() and link.exists()
+    assert not (dep / "configs" / "config_batch.xml").is_symlink()
+    assert "config_batch_src" not in workspace._gcp_group_vars(cfg)
 
 
 # --- the shipped example must be what we tell people to write -------------- #

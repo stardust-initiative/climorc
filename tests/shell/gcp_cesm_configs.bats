@@ -144,15 +144,10 @@ setup() {
     done
 }
 
-@test "EU clusters default to h4d, not h3 (znver3 build target)" {
-    # The EU batch config and blueprints must default to h4d — h3 (Intel) would
-    # SIGILL on the AMD -march=znver3 build (#91). AMD nodes (h4d/c2d) run it.
-    local batch="${REPO_ROOT}/gcp/terraform/cesm-hpc/configs/config_batch_euw4.xml"
-    run grep -E '<queue[^>]*default="true">h4d</queue>' "$batch"
-    assert_success
-    run grep -E 'default="true">h3</queue>' "$batch"
-    assert_failure
-    # A multi-partition blueprint (the default shape) sets h4d as the default
+@test "multi-partition clusters default to h4d, not h3 (znver3 build target)" {
+    # h3 (Intel) would SIGILL on the AMD -march=znver3 build (#91); AMD nodes
+    # (h4d/c2d) run it. The batch XML's default queue is rendered from the same
+    # partition list (tests/test_cime_templates.py). A multi-partition blueprint (the default shape) sets h4d as the default
     # Slurm partition. Checked on the rendered snapshot of the fixture clusters.
     for alias in alpha alpha-dev; do
         local bp="${REPO_ROOT}/tests/snapshots/gcp/deployments/${alias}/blueprints/cesm-slurm.yaml"
@@ -223,19 +218,6 @@ setup() {
     # -lnetcdff must appear for BOTH machines (gcp-cluster-toolkit + cesm22).
     run grep -c -- "-lnetcdff -lnetcdf" "${COMPILERS}"
     [ "${output}" -eq 2 ]
-}
-
-@test "both GCP batch configs define queues for the cesm22 machine (#159)" {
-    # CIME keys batch config by machine name; without a gcp-cluster-toolkit-cesm22
-    # batch_system block, create_newcase --mach gcp-cluster-toolkit-cesm22 fails
-    # with "No queues found".
-    for f in "${CONFIG_DIR}/config_batch_usc1.xml" "${CONFIG_DIR}/config_batch_euw4.xml"; do
-        assert_file_exists "$f"
-        run python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1])" "$f"
-        assert_success
-        run grep -E '<batch_system MACH="gcp-cluster-toolkit-cesm22" type="slurm">' "$f"
-        assert_success
-    done
 }
 
 @test "cesm22 machine keeps the Cloud RDMA mpirun wrapper and pinned CMake (#91)" {

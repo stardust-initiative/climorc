@@ -294,15 +294,11 @@ def render_blueprint(cfg: dict) -> dict:
 def _link_shared_config(link: Path, target: Path, *, required: bool, cloud: str) -> bool:
     """Link a shared CESM config, refusing to leave a DANGLING symlink behind.
 
-    The per-region ``config_batch_<code>.xml`` files only exist for regions that have
-    been given one (e.g. euw4, usc1). A cluster in a new region derives a name that is
-    not there, and the renderer used to create the symlink anyway -- silently, pointing
-    at nothing (#232's family: the rendered artefact is not what the tests check).
-
-    On GCP that link is inert: every cluster declares partitions, so the cesm-cime-config
-    role renders the CIME XML from templates per (CESM version x partition) and never
-    reads this file (#224/#225). A dangling link is still a trap, so it is simply not
-    created. On AWS the role *copies* this file, so its absence is fatal and says so.
+    On AWS the role *copies* the batch file, so its absence is fatal and says so. On
+    GCP the cesm-cime-config role renders the CIME XML from templates per (CESM version
+    x partition) and only reads a file an entry names with ``config_batch:``; one that
+    is named but missing is skipped rather than linked, since a dangling link in a
+    rendered root is exactly the artefact nothing checks (#232's family).
     """
     if (link.parent / target).exists():
         _link(link, target)
@@ -333,12 +329,16 @@ def render_deployment(cfg: dict, *, prefix: str) -> Path:
 
     # CESM XML configs are shared, but each root exposes them under fixed names so the
     # Terraform (and the Ansible that follows) need not know which regional variant.
-    _link_shared_config(
-        dep / "configs" / "config_batch.xml",
-        Path(f"../../../configs/{cfg['config_batch']}"),
-        required=cloud == "aws",
-        cloud=cloud,
-    )
+    batch_link = dep / "configs" / "config_batch.xml"
+    if cfg.get("config_batch"):
+        _link_shared_config(
+            batch_link,
+            Path(f"../../../configs/{cfg['config_batch']}"),
+            required=cloud == "aws",
+            cloud=cloud,
+        )
+    elif batch_link.is_symlink() or batch_link.exists():
+        batch_link.unlink()
     if cloud == "gcp":
         _link(dep / "configs" / "config_machines.xml", Path(f"../../../configs/{cfg['config_machines']}"))
         _link(dep / "deploy.sh", Path("../../deploy.sh"))
@@ -549,13 +549,12 @@ def _gcp_group_vars(cfg: dict) -> dict:
         "environment_tier": cfg["environment"],
         "cesm_input_bucket": f"gs://{bucket}/input",
         "cesm_output_bucket": f"gs://{bucket}",
-        # Only meaningful on the role's COPIED path, which GCP never takes (it renders
-        # the CIME XML from templates because `cluster_partitions` is always set). Kept
-        # for a cluster whose regional file exists, omitted rather than pointed at a
-        # file that is not there -- a new region derives a name nobody has created yet.
+        # Only meaningful on the role's COPIED path, which a derived cluster never takes
+        # (it renders the CIME XML because `cluster_partitions` is always set). Passed
+        # only for an entry that names an existing file with `config_batch:`.
         **(
             {"config_batch_src": f"{configs}/{cfg['config_batch']}"}
-            if (_gcp_configs_dir() / cfg["config_batch"]).exists()
+            if cfg.get("config_batch") and (_gcp_configs_dir() / cfg["config_batch"]).exists()
             else {}
         ),
         "config_machines_src": f"{configs}/{cfg['config_machines']}",

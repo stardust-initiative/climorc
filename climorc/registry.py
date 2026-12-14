@@ -447,7 +447,9 @@ def normalize_gcp(
         "slurm_label": entry.get("slurm_label") or f"cesm{code}{zone_letter}{'d' if dev else ''}",
         "backend_prefix": entry.get("backend_prefix") or f"gcp/cesm-hpc/{ident}",
         "gcluster_backend_prefix": entry.get("gcluster_backend_prefix") or f"gcp/cesm-hpc-gcluster/{ident}",
-        "config_batch": entry.get("config_batch") or f"config_batch_{code}.xml",
+        # GCP renders its CIME batch XML from the partition list, so there is no file to
+        # derive. Only an entry that wants the role's verbatim-copy path names one.
+        "config_batch": entry.get("config_batch"),
         "config_machines": entry.get("config_machines") or "config_machines_h4d.xml",
         "tfvars": entry.get("tfvars") or {},
         # Escape hatch to the cluster layer, mirroring `tfvars` for the base-infra

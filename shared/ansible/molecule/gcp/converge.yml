@@ -11,10 +11,6 @@
       - moltest
     cesm_input_bucket: "gs://molecule-test-input"
     cesm_output_bucket: "gs://molecule-test-output"
-    # GCP has no unsuffixed config_batch.xml (per-region: euw4/usc1). Point the
-    # molecule run at a real one so cesm-cime-config installs successfully
-    # instead of failing on a missing source file.
-    config_batch_src: "{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_batch_euw4.xml"
     # Drive the RENDERED CIME branch, which is what every GCP cluster takes. Without
     # these the role falls back to its copy: branch and the GCP templates are never
     # executed -- the scenario went green while exercising none of them, which is how

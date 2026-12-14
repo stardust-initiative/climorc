@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `gcp/terraform/cesm-hpc/configs/config_batch_{euw4,usc1}.xml`, and the per-region
+  `config_batch_<code>.xml` name GCP clusters derived. GCP renders its CIME batch XML from
+  the cluster's partitions, so these files were only read by the role's verbatim-copy
+  path, which no derived cluster takes. An entry that wants that path names its own file
+  with `config_batch:`.
+
 - `CLIMORC_GCP_GCS_BUCKET` (`settings.gcp.gcs_bucket`): nothing read it. Each cluster's
   bucket comes from `clusters.yaml`.
 
