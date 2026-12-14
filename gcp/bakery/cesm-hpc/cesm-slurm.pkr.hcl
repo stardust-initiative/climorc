@@ -31,8 +31,7 @@ variable "project_id" {
 
 variable "zone" {
   type        = string
-  default     = "europe-west4-b"
-  description = "GCP zone to build the image in"
+  description = "GCP zone to build the image in (required; `climorc gcp image build` passes it)"
 }
 
 variable "machine_type" {

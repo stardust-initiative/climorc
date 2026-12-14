@@ -184,18 +184,26 @@ load_config() {
     PROJECT_ID="${PROJECT_ID:-}"
     TFSTATE_BUCKET="${TFSTATE_BUCKET:-}"
     CESM_DATA_BUCKET="${CESM_DATA_BUCKET:-}"
-    REGION="${REGION:-europe-west4}"
-    ZONE="${ZONE:-europe-west4-b}"
+    REGION="${REGION:-}"
+    ZONE="${ZONE:-}"
     DEPLOYMENT_NAME="${DEPLOYMENT_NAME:-cesm-cluster}"
     DEPLOYMENT_DIR="${GCLUSTER_OUT_DIR}/${DEPLOYMENT_NAME}"
 
-    # Validate required settings
+    # Validate required settings (climorc renders all three into terraform.tfvars)
     if [ -z "${PROJECT_ID}" ]; then
         log_error "PROJECT_ID is required"
         echo ""
         echo "Set it via:"
         echo "  export PROJECT_ID=your-project-id"
         echo "  or add 'project_id = \"your-project-id\"' to terraform.tfvars"
+        exit 1
+    fi
+    if [ -z "${REGION}" ] || [ -z "${ZONE}" ]; then
+        log_error "REGION and ZONE are required (there is no default region)"
+        echo ""
+        echo "Set them via:"
+        echo "  export REGION=<region> ZONE=<zone>"
+        echo "  or add 'region'/'zone' to terraform.tfvars"
         exit 1
     fi
     if [ -z "${TFSTATE_BUCKET}" ]; then
@@ -540,8 +548,8 @@ Commands:
 Configuration:
   Environment variables or terraform.tfvars:
     PROJECT_ID       GCP project ID (required)
-    REGION           GCP region (default: europe-west4)
-    ZONE             GCP zone (default: europe-west4-b)
+    REGION           GCP region (required)
+    ZONE             GCP zone (required)
     DEPLOYMENT_NAME  Cluster name (default: cesm-cluster)
 
 Examples:

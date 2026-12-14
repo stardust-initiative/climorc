@@ -37,10 +37,10 @@ EOF
     printf 'blueprint_name: test\n' > "${DEP}/blueprints/cesm-slurm.yaml"
     cat > "${DEP}/terraform.tfvars" <<'EOF'
 project_id      = "test-project"
-region          = "us-central1"
-zone            = "us-central1-b"
-deployment_name = "cesm-usc1b-dev"
-gcs_data_bucket = "test-model-data-usc1-dev"
+region          = "xx-east1"
+zone            = "xx-east1-b"
+deployment_name = "cesm-xxe1b-dev"
+gcs_data_bucket = "test-model-data-xxe1-dev"
 EOF
 
     # Optional per-root backend override. climorc normally exports TFSTATE_BUCKET
@@ -117,7 +117,7 @@ EOF
 
     run cat "${CALLS}"
     assert_output --partial "--vars tfstate_bucket=test-tfstate"
-    assert_output --partial "--vars cesm_data_bucket=test-model-data-usc1-dev"
+    assert_output --partial "--vars cesm_data_bucket=test-model-data-xxe1-dev"
 }
 
 @test "deploy.sh falls back to backend.hcl when TFSTATE_BUCKET is unset" {
@@ -161,7 +161,7 @@ EOF
 
 # Materialize the slurm_files scripts the way `gcluster create` would.
 _make_slurm_gcp_scripts() {
-    SCRIPTS="${DEP}/gcluster-out/cesm-usc1b-dev/_modules/embedded/community/modules/scheduler/schedmd-slurm-gcp-v6-controller/modules/slurm_files/scripts"
+    SCRIPTS="${DEP}/gcluster-out/cesm-xxe1b-dev/_modules/embedded/community/modules/scheduler/schedmd-slurm-gcp-v6-controller/modules/slurm_files/scripts"
     mkdir -p "${SCRIPTS}"
 
     cat > "${SCRIPTS}/util.py" <<'EOF'
@@ -312,11 +312,11 @@ esac
 exit 0
 EOF
     chmod +x "${STUB}/gcluster" "${STUB}/gcloud"
-    mkdir -p "${DEP}/gcluster-out/cesm-usc1b-dev"
+    mkdir -p "${DEP}/gcluster-out/cesm-xxe1b-dev"
 }
 
 @test "deploy.sh destroy fails when gcluster destroy fails, and skips the sweep" {
-    _destroy_stubs 17 "gs://cesm-usc1b-dev-startup-scripts-1/"
+    _destroy_stubs 17 "gs://cesm-xxe1b-dev-startup-scripts-1/"
     cd "${DEP}"
     FORCE=true run ./deploy.sh destroy
     [ "$status" -eq 17 ]
@@ -328,7 +328,7 @@ EOF
 }
 
 @test "deploy.sh destroy succeeds and sweeps leftover ephemeral buckets" {
-    _destroy_stubs 0 "gs://cesm-usc1b-dev-startup-scripts-1/ gs://slurm-cesmusc1bdev1/"
+    _destroy_stubs 0 "gs://cesm-xxe1b-dev-startup-scripts-1/ gs://slurm-cesmxxe1bdev1/"
     cd "${DEP}"
     FORCE=true run ./deploy.sh destroy
     assert_success
@@ -336,18 +336,18 @@ EOF
     assert_output --partial "Ephemeral bucket sweep complete"
     run grep -c "^storage rm --recursive" "${GCALLS}"
     assert_output "2"
-    run grep -c "labels.ghpc_deployment=cesm-usc1b-dev" "${GCALLS}"
+    run grep -c "labels.ghpc_deployment=cesm-xxe1b-dev" "${GCALLS}"
     assert_output "1"
 }
 
 @test "deploy.sh destroy reports a bucket the sweep could not remove" {
-    _destroy_stubs 0 "gs://cesm-usc1b-dev-startup-scripts-1/ gs://slurm-cesmusc1bdev1/" \
-        "gs://slurm-cesmusc1bdev1/"
+    _destroy_stubs 0 "gs://cesm-xxe1b-dev-startup-scripts-1/ gs://slurm-cesmxxe1bdev1/" \
+        "gs://slurm-cesmxxe1bdev1/"
     cd "${DEP}"
     FORCE=true run ./deploy.sh destroy
     assert_failure
     assert_output --partial "Cluster destroyed"
-    assert_output --partial "Could not remove: gs://slurm-cesmusc1bdev1/"
+    assert_output --partial "Could not remove: gs://slurm-cesmxxe1bdev1/"
     refute_output --partial "Ephemeral bucket sweep complete"
 }
 
@@ -365,22 +365,22 @@ EOF
 }
 
 @test "deploy.sh sweep refuses while VMs of the deployment still exist" {
-    _destroy_stubs 0 "gs://slurm-cesmusc1bdev1/" "" "cesmusc1bdev-controller"
+    _destroy_stubs 0 "gs://slurm-cesmxxe1bdev1/" "" "cesmxxe1bdev-controller"
     cd "${DEP}"
     FORCE=true run ./deploy.sh sweep
     assert_failure
     assert_output --partial "Refusing to sweep"
-    assert_output --partial "cesmusc1bdev-controller"
+    assert_output --partial "cesmxxe1bdev-controller"
     run grep -c "^storage rm" "${GCALLS}"
     assert_output "0"
 }
 
 @test "deploy.sh sweep removes orphaned buckets once no VMs remain" {
-    _destroy_stubs 0 "gs://slurm-cesmusc1bdev1/"
+    _destroy_stubs 0 "gs://slurm-cesmxxe1bdev1/"
     cd "${DEP}"
     FORCE=true run ./deploy.sh sweep
     assert_success
     assert_output --partial "Ephemeral bucket sweep complete"
-    run grep -c "^storage rm --recursive gs://slurm-cesmusc1bdev1/" "${GCALLS}"
+    run grep -c "^storage rm --recursive gs://slurm-cesmxxe1bdev1/" "${GCALLS}"
     assert_output "1"
 }

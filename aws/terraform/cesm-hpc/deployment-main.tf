@@ -81,7 +81,6 @@ data "aws_availability_zones" "available" {
 variable "aws_region" {
   description = "AWS region to deploy resources"
   type        = string
-  default     = "eu-north-1"
 
   validation {
     condition = contains([
@@ -176,7 +175,6 @@ variable "s3_input_bucket" {
 variable "compute_availability_zone" {
   description = "Availability zone for compute nodes"
   type        = string
-  default     = "eu-north-1b"
 }
 
 variable "create_vpc" {

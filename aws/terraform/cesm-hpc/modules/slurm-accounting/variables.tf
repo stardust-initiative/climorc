@@ -43,9 +43,9 @@ variable "db_subnet_cidr" {
 }
 
 variable "db_subnet_az" {
-  description = "AZ for the dedicated 2nd-AZ DB subnet (must differ from the private subnets' AZ)."
+  description = "AZ for the dedicated 2nd-AZ DB subnet (must differ from the private subnets' AZ). Empty: the region's first standard AZ other than the private subnet's."
   type        = string
-  default     = "eu-north-1a"
+  default     = ""
 }
 
 variable "private_route_table_id" {

@@ -8,10 +8,13 @@
 #
 # Usage (via SSM from local machine):
 #   climorc aws cesm ssh
-#   sudo bash /tmp/setup-headnode-e2e.sh
+#   sudo CLUSTER_NAME=<cluster_name> bash /tmp/setup-headnode-e2e.sh
 # =============================================================================
 
 set -euo pipefail
+
+# Required up front, before anything is installed: the name metrics are labelled with.
+: "${CLUSTER_NAME:?set CLUSTER_NAME to the name of this cluster, e.g. cesm-<code><zone>-<env>}"
 
 echo "=== E2E Observability Setup ==="
 
@@ -111,7 +114,13 @@ CRON
 
 echo "[4/5] Configuring ClickHouse credentials..."
 
-AWS_REGION=$(curl -sf --connect-timeout 2 http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null || echo "eu-north-1")
+# The instance's own region (IMDSv2, else v1); AWS_REGION in the env wins.
+IMDS_TOKEN=$(curl -sf -X PUT --connect-timeout 2 -H "X-aws-ec2-metadata-token-ttl-seconds: 60" \
+  http://169.254.169.254/latest/api/token 2>/dev/null || true)
+IMDS_REGION=$(curl -sf --connect-timeout 2 ${IMDS_TOKEN:+-H "X-aws-ec2-metadata-token: ${IMDS_TOKEN}"} \
+  http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null || true)
+AWS_REGION="${AWS_REGION:-${IMDS_REGION}}"
+: "${AWS_REGION:?no region from instance metadata; set AWS_REGION}"
 CH_CREDS=$(aws secretsmanager get-secret-value \
   --secret-id clickhouse-credentials \
   --region "$AWS_REGION" \
@@ -131,7 +140,7 @@ cat > /etc/default/otelcol <<EOF
 CLICKHOUSE_ENDPOINT=${CLICKHOUSE_ENDPOINT}
 CLICKHOUSE_USER=${CLICKHOUSE_USER}
 CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
-CLUSTER_NAME=cesm-eun1b-prod
+CLUSTER_NAME=${CLUSTER_NAME}
 EOF
 chmod 600 /etc/default/otelcol
 

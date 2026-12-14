@@ -40,9 +40,8 @@ variable "aws_credentials_secret_id" {
 # -----------------------------------------------------------------------------
 
 variable "aws_region" {
-  description = "AWS region for the source S3 bucket"
+  description = "AWS region for the source S3 bucket. `climorc tf` fills it from clusters.yaml (the default AWS cluster's region)."
   type        = string
-  default     = "eu-north-1"
 }
 
 variable "aws_profile" {

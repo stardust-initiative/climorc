@@ -260,3 +260,33 @@ def test_operator_backend_hcl_still_wins_over_the_generated_prefix(tmp_path):
     assert cmd.index(f"-backend-config={tmp_path / 'climorc.backend.hcl'}") < cmd.index(
         f"-backend-config={tmp_path / 'backend.hcl'}"
     )
+
+
+# --- fixed roots take their region inputs from clusters.yaml -------------------- #
+
+
+def _auto(dep) -> str:
+    path = dep / "climorc.auto.tfvars"
+    return path.read_text() if path.exists() else ""
+
+
+def test_bucket_sync_takes_its_aws_region_from_the_default_aws_cluster(config_root):
+    auto = _auto(roots.render_root("bucket-sync"))
+    assert re.search(r'^aws_region\s+= "xx-north-1"$', auto, re.MULTILINE), auto
+    assert re.search(r'^project_id\s+= "my-gcp-project"$', auto, re.MULTILINE), auto
+
+
+def test_workstations_cover_every_gcp_cluster_region(config_root):
+    auto = _auto(roots.render_root("gcp-workstations"))
+    assert '"xx-east1",' in auto and '"xx-west1",' in auto, auto
+
+
+def test_an_operator_tfvars_value_is_not_overridden_by_a_derived_one(config_root):
+    """*.auto.tfvars load after terraform.tfvars, so writing both would silently win."""
+    inputs = config_root / "terraform" / "bucket-sync"
+    inputs.mkdir(parents=True)
+    (inputs / "terraform.tfvars").write_text('aws_region = "zz-south-9"\n')
+
+    auto = _auto(roots.render_root("bucket-sync"))
+    assert "aws_region" not in auto
+    assert "project_id" in auto, "keys the operator leaves unset are still filled"

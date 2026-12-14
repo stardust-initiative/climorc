@@ -106,7 +106,14 @@ def hermetic_settings(monkeypatch, tmp_path_factory):
         for name, field in type(target).model_fields.items():
             cls = field.annotation
             if isinstance(cls, type) and issubclass(cls, BaseSettings):
-                monkeypatch.setattr(target, name, cls(_env_file=None))
+                # `default_cluster`'s default is bound when config is (re)imported. A test
+                # that reloads config to "restore" it re-reads whatever registry discovery
+                # finds then (the shipped example), so pass the pinned registry's value;
+                # the region/zone/bucket defaults are derived from it at construction.
+                kwargs = {}
+                if "default_cluster" in cls.model_fields:
+                    kwargs["default_cluster"] = config._cloud_default_cluster(name)
+                monkeypatch.setattr(target, name, cls(_env_file=None, **kwargs))
 
 
 @pytest.fixture

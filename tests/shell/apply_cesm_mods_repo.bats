@@ -48,6 +48,9 @@ echo "fake-private-key"
 EOF
     chmod +x "${STUB_BIN}"/*
     export PATH="${STUB_BIN}:${PATH}"
+    # Metadata is stubbed unreachable, so the region comes from the environment, as
+    # it would for a hand-run outside EC2. (There is no fallback region.)
+    export AWS_REGION="xx-north-1"
 
     # Hermetic git. Under a git hook (pre-commit runs this suite from one) git
     # exports GIT_DIR / GIT_INDEX_FILE etc. pointing at the REAL repo; left set,
@@ -229,6 +232,14 @@ origin_of_clone() {
     apply_mods
     assert_success
     [ "$(secret_calls)" = "aws:cesm-github-deploy-key" ]
+}
+
+@test "AWS with no region (no env, no metadata) fails clearly instead of guessing one" {
+    unset AWS_REGION
+    apply_mods
+    assert_failure
+    assert_output --partial "AWS region unknown"
+    [ -z "$(secret_calls)" ]
 }
 
 @test "GCP: the resolved secret is what Secret Manager is asked for" {

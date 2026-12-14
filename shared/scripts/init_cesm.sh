@@ -13,10 +13,9 @@
 # Idempotent: re-running skips the CESM clone if it's already installed.
 #
 # Usage: init_cesm.sh [bucket_name]
-#   bucket_name: Cloud storage bucket (without s3:// or gs:// prefix). Normally
-#   passed by the deployment; the fallbacks below are placeholders ({prefix}=myorg).
-#     AWS default: myorg-cesm-data
-#     GCP default: $GCS_SCRIPTS_BUCKET or myorg-model-data-euw4
+#   bucket_name: Cloud storage bucket (without s3:// or gs:// prefix), passed by the
+#   deployment (AWS: the OnNodeConfigured arg; GCP: $1 or $GCS_SCRIPTS_BUCKET). There
+#   is no fallback bucket or region: without one the S3 mount is skipped, loudly.
 #
 # NOTE: This script intentionally does NOT use set -e, so that cluster creation
 # succeeds even if CESM setup has issues. CESM can be set up manually later.
@@ -43,11 +42,15 @@ CLOUD_PROVIDER=$(detect_cloud_provider)
 # Configuration
 # ======================================================================
 if [[ "$CLOUD_PROVIDER" == "aws" ]]; then
-    BUCKET="${1:-myorg-cesm-data}"
-    AWS_REGION=$(curl -sf --connect-timeout 2 http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null || echo "eu-north-1")
+    BUCKET="${1:-}"
+    # The instance's own region, from instance metadata (IMDSv2, else v1).
+    IMDS_TOKEN=$(curl -sf -X PUT --connect-timeout 2 -H "X-aws-ec2-metadata-token-ttl-seconds: 60" \
+        http://169.254.169.254/latest/api/token 2>/dev/null || true)
+    AWS_REGION=$(curl -sf --connect-timeout 2 ${IMDS_TOKEN:+-H "X-aws-ec2-metadata-token: ${IMDS_TOKEN}"} \
+        http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null || true)
     CESM_MACHINE="aws-pcluster"
 elif [[ "$CLOUD_PROVIDER" == "gcp" ]]; then
-    BUCKET="${1:-${GCS_SCRIPTS_BUCKET:-myorg-model-data-euw4}}"
+    BUCKET="${1:-${GCS_SCRIPTS_BUCKET:-}}"
     CESM_MACHINE="gcp-cluster-toolkit"
 else
     echo "[$(date)] ERROR: Could not detect cloud provider (aws or gcp)."
@@ -275,9 +278,11 @@ if [[ "$CLOUD_PROVIDER" == "aws" ]]; then
             echo "[$(date)] Using IAM role: $IAM_ROLE"
         fi
 
-        echo "[$(date)] Using region: $AWS_REGION"
+        echo "[$(date)] Using region: ${AWS_REGION:-<unknown>}"
 
-        if s3fs "$BUCKET" "$S3_MOUNT_POINT" \
+        if [ -z "$BUCKET" ] || [ -z "$AWS_REGION" ]; then
+            echo "[$(date)] WARNING: no bucket argument or no region from instance metadata; skipping the S3 mount."
+        elif s3fs "$BUCKET" "$S3_MOUNT_POINT" \
             -o iam_role="$IAM_ROLE" \
             -o url="https://s3.${AWS_REGION}.amazonaws.com" \
             -o endpoint="$AWS_REGION" \

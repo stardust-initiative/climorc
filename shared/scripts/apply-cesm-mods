@@ -56,8 +56,13 @@ CAM_RESTORE_LIB="${CAM_RESTORE_LIB:-$(dirname "${BASH_SOURCE[0]:-$0}")/lib_cam_r
 # shellcheck source=lib_cam_restore.sh
 # shellcheck disable=SC1090,SC1091
 . "$CAM_RESTORE_LIB"
-if [ "${CLOUD_PROVIDER}" = "aws" ]; then
-    AWS_REGION="${AWS_REGION:-eu-north-1}"
+if [ "${CLOUD_PROVIDER}" = "aws" ] && [ -z "${AWS_REGION:-}" ]; then
+    # The instance's own region, from instance metadata (IMDSv2, else v1). There is
+    # no fallback region: a wrong one would fail later, and less clearly.
+    _imds_token=$(curl -sf -X PUT --connect-timeout 2 -H "X-aws-ec2-metadata-token-ttl-seconds: 60" \
+        http://169.254.169.254/latest/api/token 2>/dev/null || true)
+    AWS_REGION=$(curl -sf --connect-timeout 2 ${_imds_token:+-H "X-aws-ec2-metadata-token: ${_imds_token}"} \
+        http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null || true)
 fi
 
 # -----------------------------------------------------------------------------
@@ -339,6 +344,10 @@ echo "Mods repo: $REPO_URL (deploy key secret: $SECRET_NAME)"
 # -----------------------------------------------------------------------------
 
 setup_git_ssh_aws() {
+    if [ -z "${AWS_REGION:-}" ]; then
+        echo "ERROR: AWS region unknown (no instance metadata); set AWS_REGION." >&2
+        return 1
+    fi
     echo "Fetching deploy key from AWS Secrets Manager..."
     aws secretsmanager get-secret-value \
         --secret-id "$SECRET_NAME" \

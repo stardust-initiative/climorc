@@ -17,7 +17,7 @@ project_id = "my-gcp-project"
 aws_profile = ""
 
 # Optional (defaults shown):
-# aws_region                = "eu-north-1"   # region of the S3 source buckets
+# aws_region                = "<region>"     # S3 source buckets' region; climorc fills it from clusters.yaml
 # schedule_hours            = 3              # fallback interval (bucket-sync.yaml interval_hours wins)
 # gcs_data_bucket           = ""             # empty composes from bucket-sync.yaml dest_bucket
 # aws_credentials_secret_id = "cesm-s3-sync-aws-credentials"

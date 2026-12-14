@@ -35,6 +35,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Templates and scripts no longer default to a region. Each value is now required or
+  derived from where it runs:
+  - Terraform `region`/`zone`/`aws_region`/`compute_availability_zone` are required;
+    climorc renders them.
+  - The Packer `aws_region` and `zone` are required; `climorc … image build` passes them.
+  - `deploy.sh` needs REGION/ZONE from env or tfvars.
+  - bucket-sync's `aws_region` and the workstations' `regions` are filled by
+    `climorc tf` from clusters.yaml. An operator's own tfvars still win; the derived
+    value is written only for keys they leave unset.
+  - Node scripts (`init_cesm.sh`, `apply-cesm-mods`, the observability e2e scripts)
+    read the region from instance metadata (IMDSv2), and the e2e scripts require the
+    cluster name.
+  - The account bootstrap takes `aws_region` (the Identity Center region) instead of
+    pinning `us-east-1`.
+
 - No setting defaults to a particular region. The AWS default region, the GCP default
   zone, a workstation's default bucket and its service account are read from
   `clusters.yaml`. The region and zone come from the default cluster. The service
@@ -56,6 +71,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migrated, so move it first if you ever applied one.
 
 ### Fixed
+
+- The AWS Slurm accounting database could only be created in eu-north-1: its second-AZ
+  subnet defaulted to `eu-north-1a` and nothing overrode it. It is now the region's
+  first standard AZ other than the cluster's private subnet (`db_subnet_az` still
+  overrides).
 
 - `climorc doctor` checks that Application Default Credentials can read the Terraform
   state bucket. Fresh ADC for the wrong Google account used to pass doctor, then fail

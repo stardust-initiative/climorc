@@ -17,7 +17,7 @@
 # Drives {prefix}-* composition. climorc exports TF_VAR_prefix from CLIMORC_PREFIX
 # for the deployment roots; set it explicitly here if you apply this root by hand.
 prefix       = "myorg"
-aws_region   = "us-east-1"
+aws_region   = "<region>"
 aws_profile  = ""  # Leave empty to use default profile
 environment  = "dev"
 project_name = "cesm-hpc"

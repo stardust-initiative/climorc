@@ -42,7 +42,7 @@ provisioner:
     group_vars:
       all:
         deployment_name: molecule-aws
-        aws_region: eu-north-1
+        aws_region: xx-north-1
         aws_profile: myorg
         environment_tier: test
   playbooks:

@@ -48,7 +48,7 @@ tfvar() {
 
 BUCKET="$(tfvar s3_data_bucket)"
 REGION="$(tfvar aws_region)"
-REGION="${REGION:-eu-north-1}"
+[ -n "${REGION}" ] || { echo "ERROR: no aws_region in ${TFVARS}" >&2; exit 1; }
 
 TF=(terraform -chdir="${DIR}")
 STORAGE="module.cluster.module.storage"

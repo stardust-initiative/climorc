@@ -31,11 +31,30 @@ resource "aws_secretsmanager_secret_version" "db" {
 
 # RDS subnet groups require ≥2 AZs. The cluster's private subnets are single-AZ (HPC
 # placement), so add a small dedicated private DB subnet in a second AZ and pair it
-# with an existing one.
+# with an existing one. The second AZ is the region's first standard AZ that is not
+# the private subnet's, unless `db_subnet_az` names one.
+data "aws_subnet" "private" {
+  id = var.private_subnet_ids[0]
+}
+
+data "aws_availability_zones" "standard" {
+  state = "available"
+  filter {
+    name   = "opt-in-status"
+    values = ["opt-in-not-required"]
+  }
+}
+
+locals {
+  db_subnet_az = var.db_subnet_az != "" ? var.db_subnet_az : [
+    for az in sort(data.aws_availability_zones.standard.names) : az if az != data.aws_subnet.private.availability_zone
+  ][0]
+}
+
 resource "aws_subnet" "db_second_az" {
   vpc_id            = var.vpc_id
   cidr_block        = var.db_subnet_cidr
-  availability_zone = var.db_subnet_az
+  availability_zone = local.db_subnet_az
   tags              = merge(var.tags, { Name = "${var.name_prefix}-slurm-accounting-db" })
 }
 

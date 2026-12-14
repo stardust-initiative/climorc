@@ -45,12 +45,12 @@ jobs:
         run: |
           cd aws/bakery/cesm-hpc
           packer init cesm-slurm.pkr.hcl
-          packer validate cesm-slurm.pkr.hcl
+          packer validate -var 'aws_region=validation' cesm-slurm.pkr.hcl
       - name: Packer validate (GCP CESM Slurm)
         run: |
           cd gcp/bakery/cesm-hpc
           packer init cesm-slurm.pkr.hcl
-          packer validate -var 'project_id=validation' cesm-slurm.pkr.hcl
+          packer validate -var 'project_id=validation' -var 'zone=validation' cesm-slurm.pkr.hcl
 
       # Terraform: render cluster roots from the fictional test registry and validate
       # those -- the same roots `cluster deploy` would apply, rather than copies

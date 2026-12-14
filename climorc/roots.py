@@ -55,6 +55,8 @@ CLUSTER_TEMPLATE = "cluster"
 
 _SOURCE_RE = re.compile(r'^\s*source\s*=\s*"(\.{1,2}/[^"]+)"', re.MULTILINE)
 _BACKEND_RE = re.compile(r'^\s*backend\s+"(\w+)"', re.MULTILINE)
+#: Top-level ``key =`` assignments in a tfvars file (comments and nested keys excluded).
+_TFVAR_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*=", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -62,8 +64,9 @@ class Root:
     """A hand-applied Terraform root: its name and where it lives in climorc's tree.
 
     A root made from a per-cluster template also carries ``instance`` (the cluster alias:
-    its render directory and state prefix) and ``auto`` (values climorc fills from the
-    cluster's config, written only for variables the root declares).
+    its render directory and state prefix). ``auto`` holds values climorc fills from its
+    configuration, written only for variables the root declares and the operator's own
+    inputs do not set.
     """
 
     name: str
@@ -71,7 +74,7 @@ class Root:
     summary: str
     instance: str | None = None
     state_prefix: str | None = None
-    auto: tuple[tuple[str, str], ...] = ()
+    auto: tuple[tuple[str, object], ...] = ()
 
     @property
     def source(self) -> Path:
@@ -102,10 +105,36 @@ class Root:
         return any(pattern.search(tf.read_text()) for tf in self.tf_files())
 
 
-_FIXED = (
-    Root("bucket-sync", "bucket-sync", "cross-cloud Storage Transfer jobs (from bucket-sync.yaml)"),
-    Root("gcp-workstations", "gcp/terraform/workstations", "GCP analysis-workstation scaffolding"),
-)
+def _fixed() -> tuple[Root, ...]:
+    """The roots that are not per cluster, with what climorc can fill in for them.
+
+    Nothing here defaults to a region: bucket-sync's AWS side is the default AWS
+    cluster's region and profile, and the workstation scaffolding (Cloud NAT) covers
+    every region a GCP cluster is in.
+    """
+    import climorc.config
+
+    s = climorc.config.settings
+    try:
+        gcp_regions = tuple(sorted({c["region"] for c in s.gcp.cluster_configs.values() if c.get("region")}))
+    except Exception:  # noqa: BLE001 -- no or broken clusters.yaml: nothing to derive
+        gcp_regions = ()
+    sync = {"aws_region": s.aws.default_region, "aws_profile": s.aws.default_profile, "project_id": s.gcp.project}
+    ws = {"project_id": s.gcp.project, "regions": gcp_regions}
+    return (
+        Root(
+            "bucket-sync",
+            "bucket-sync",
+            "cross-cloud Storage Transfer jobs (from bucket-sync.yaml)",
+            auto=tuple((k, v) for k, v in sync.items() if v),
+        ),
+        Root(
+            "gcp-workstations",
+            "gcp/terraform/workstations",
+            "GCP analysis-workstation scaffolding",
+            auto=tuple((k, v) for k, v in ws.items() if v),
+        ),
+    )
 
 
 def _cluster_auto(cloud: str, cfg: dict) -> tuple[tuple[str, str], ...]:
@@ -136,7 +165,7 @@ def roots() -> dict[str, Root]:
     deployment is a template: it becomes ``<cloud>-cost-<alias>`` for each of that cloud's
     clusters in clusters.yaml, never a root of its own.
     """
-    found = {r.name: r for r in _FIXED}
+    found = {r.name: r for r in _fixed()}
     for cloud in ("aws", "gcp"):
         base = tool_root() / cloud / "cost-monitoring" / "deployments"
         if not base.is_dir():
@@ -272,7 +301,10 @@ def render_root(name: str) -> Path:
             f"Move {names} to {new_home}.[/yellow]"
         )
 
-    auto: dict = {k: v for k, v in root.auto if root.declares(k)}
+    # *.auto.tfvars load after terraform.tfvars, so a derived value would silently beat
+    # the operator's own: write only what their inputs leave unset.
+    given = {m.group(1) for path in files for m in _TFVAR_KEY_RE.finditer(path.read_text())}
+    auto: dict = {k: v for k, v in root.auto if root.declares(k) and k not in given}
     if root.declares("bucket_sync_file"):
         registry = bucket_sync_file()
         if registry:

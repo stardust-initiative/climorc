@@ -33,12 +33,12 @@ setup() {
     assert_failure
 }
 
-@test "init_cesm: bucket fallbacks are org-neutral placeholders (issue #152)" {
-    # No org-specific bucket name leaks into the tracked script; the [bucket_name]
-    # fallbacks use the neutral {prefix}=myorg placeholder (real bucket is arg $1).
-    run grep -E '\$\{1:-myorg-cesm-data\}' "${SCRIPT}"
-    assert_success
-    run grep -E 'myorg-model-data-euw4' "${SCRIPT}"
+@test "init_cesm: no fallback bucket or region (issue #152)" {
+    # The bucket is the deployment's argument and the region the instance's own;
+    # a built-in fallback would name somebody's bucket or region.
+    run grep -E 'model-data-|cesm-data|eu-north-1|europe-west4|us-central1' "${SCRIPT}"
+    assert_failure
+    run grep -E 'meta-data/placement/region' "${SCRIPT}"
     assert_success
 }
 

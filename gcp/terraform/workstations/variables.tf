@@ -4,7 +4,6 @@ variable "project_id" {
 }
 
 variable "regions" {
-  description = "Regions where workstations need Cloud NAT for internet access"
+  description = "Regions where workstations need Cloud NAT for internet access. `climorc tf` fills it from clusters.yaml (every region a GCP cluster is in)."
   type        = list(string)
-  default     = ["us-central1", "europe-west4"]
 }

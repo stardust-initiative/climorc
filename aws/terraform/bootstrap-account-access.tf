@@ -1,8 +1,13 @@
 # One-time access setup for a new AWS account. Applied by hand, not by climorc:
 # see docs/aws-account-bootstrap.md.
 
+variable "aws_region" {
+  description = "Region of the account's IAM Identity Center instance (Identity Center is regional; the IAM resources are global)."
+  type        = string
+}
+
 provider "aws" {
-  region = "us-east-1"
+  region = var.aws_region
 }
 
 variable "admin_email" {

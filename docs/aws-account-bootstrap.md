@@ -21,8 +21,7 @@ uses whatever AWS profile you give it (`CLIMORC_AWS_DEFAULT_PROFILE`).
 ## Before you run it
 
 1. **Enable IAM Identity Center** in the console. Terraform cannot create the
-   instance; it looks up the existing one. The provider is pinned to `us-east-1`, so
-   enable it there, or change `region` in the file to where yours lives.
+   instance; it looks up the existing one, in the region you set as `aws_region`.
 2. **Check for an existing GitHub OIDC provider.** An account has at most one per URL,
    and creating a second fails. If `aws iam list-open-id-connect-providers` lists
    `token.actions.githubusercontent.com`, import it after `init` (step 3 below):
@@ -54,6 +53,7 @@ climorc's tree:
 mkdir -p ~/acme-aws-bootstrap && cd ~/acme-aws-bootstrap
 cp <climorc checkout>/aws/terraform/bootstrap-account-access.tf .
 cat > terraform.tfvars <<'EOF'
+aws_region         = "<region of your Identity Center instance>"
 github_actions_sub = "repo:acme/infra:environment:production"
 admin_email        = "admin@example.com"
 admin_user_name    = "AdminOps"
@@ -85,7 +85,7 @@ terraform {
   backend "s3" {
     bucket = "acme-tfstate"
     key    = "aws/account-bootstrap/terraform.tfstate"
-    region = "eu-north-1"
+    region = "<the state bucket's region>"
   }
 }
 EOF

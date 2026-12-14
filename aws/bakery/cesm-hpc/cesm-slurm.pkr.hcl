@@ -24,8 +24,7 @@ packer {
 
 variable "aws_region" {
   type        = string
-  default     = "us-east-1"
-  description = "AWS region to build the AMI in"
+  description = "AWS region to build the AMI in (required; `climorc aws image build` passes it)"
 }
 
 variable "parallelcluster_version" {

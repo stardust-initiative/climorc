@@ -21,7 +21,6 @@ variable "project_id" {
 variable "region" {
   description = "GCP region to deploy resources"
   type        = string
-  default     = "europe-west4"
 
   # NOTE (#239): this is a checked-in copy of INVENTORY, and
   # climorc/machines.py deliberately refuses to hold one -- "a cache pretending to be
@@ -50,7 +49,6 @@ variable "region" {
 variable "zone" {
   description = "GCP zone to deploy resources (must be in the selected region)"
   type        = string
-  default     = "europe-west4-b"
 }
 
 variable "environment" {
@@ -87,7 +85,7 @@ variable "existing_network_name" {
 }
 
 variable "existing_subnet_prefix" {
-  description = "Prefix of existing subnet names when create_vpc = false (e.g. 'cesm-euw4b')"
+  description = "Prefix of existing subnet names when create_vpc = false (e.g. 'cesm-<code><zone>')"
   type        = string
   default     = ""
 }

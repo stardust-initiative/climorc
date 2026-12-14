@@ -8,10 +8,13 @@
 #
 # Usage:
 #   gcloud compute scp this-script.sh CONTROLLER:~/setup-e2e.sh ...
-#   gcloud compute ssh CONTROLLER ... --command "sudo bash ~/setup-e2e.sh"
+#   gcloud compute ssh CONTROLLER ... --command "sudo DEPLOYMENT_NAME=<deployment> bash ~/setup-e2e.sh"
 # =============================================================================
 
 set -euo pipefail
+
+# Required up front, before anything is installed: the name metrics are labelled with.
+: "${DEPLOYMENT_NAME:?set DEPLOYMENT_NAME to the deployment name of this cluster, e.g. cesm-<code><zone>-dev}"
 
 echo "=== E2E Observability Setup (GCP) ==="
 
@@ -73,7 +76,6 @@ EOF
 echo "[3/4] Configuring ClickHouse credentials..."
 
 GCP_PROJECT=$(curl -sf -H 'Metadata-Flavor: Google' http://169.254.169.254/computeMetadata/v1/project/project-id 2>/dev/null || echo "${CLIMORC_GCP_PROJECT:-}")
-DEPLOYMENT_NAME="${DEPLOYMENT_NAME:-cesm-euw4b-dev}"
 
 CH_CREDS=$(gcloud secrets versions access latest \
   --secret=clickhouse-credentials --project="$GCP_PROJECT" 2>/dev/null || echo "")

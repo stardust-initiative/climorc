@@ -44,8 +44,8 @@ provisioner:
       all:
         deployment_name: molecule-gcp
         gcp_project: molecule-test-project
-        gcp_region: europe-west4
-        gcp_zone: europe-west4-b
+        gcp_region: xx-west1
+        gcp_zone: xx-west1-b
         environment_tier: test
   playbooks:
     prepare: prepare.yml
