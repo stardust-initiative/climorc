@@ -76,9 +76,10 @@ Two rules for changing the renderer, both learned the hard way:
   a template edit only when the *architecture* differs, because a template is shared by
   every cluster of that shape.
 
-**Aliases** are defined by your `clusters.yaml` (an alias like `euw4` is the region
-code; `-dev` marks a dev cluster). `climorc clusters list` shows them, and the
-example registry `clusters.yaml.example` uses the same names as the docs.
+**Aliases** are defined by your `clusters.yaml` (an alias is any name; `-dev` marks a
+dev cluster). `climorc clusters list` shows them. `clusters.yaml.example` is a
+placeholder template that climorc never loads; the test suite's registry is the
+fictional `tests/data/clusters-fixture.yaml`.
 
 ## Issues & Branching
 

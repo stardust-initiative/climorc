@@ -16,6 +16,8 @@ from typer.testing import CliRunner
 # option defaults (`--cluster`, `--zone`, ...) are bound from it then.
 _FIXTURE_REGISTRY = pathlib.Path(__file__).resolve().parent / "data" / "clusters-fixture.yaml"
 os.environ["CLIMORC_CLUSTERS_FILE"] = str(_FIXTURE_REGISTRY)
+_FIXTURE_BUCKET_SYNC = _FIXTURE_REGISTRY.parent / "bucket-sync-fixture.yaml"
+os.environ["CLIMORC_BUCKET_SYNC_FILE"] = str(_FIXTURE_BUCKET_SYNC)
 
 import climorc.config as config  # noqa: E402
 from climorc.app import app  # noqa: E402
@@ -71,22 +73,18 @@ def hermetic_settings(monkeypatch, tmp_path_factory):
 
     # Pin the registry to the fixture, so the suite does not depend on whether a real
     # `clusters.yaml` happens to exist beside it. Discovery is
-    # CLIMORC_CLUSTERS_FILE -> clusters.yaml -> clusters.yaml.example, and it runs at
+    # CLIMORC_CLUSTERS_FILE -> clusters.yaml, and it runs at
     # MODULE IMPORT (`_CLUSTERS = _load_clusters()`), so setting the env var here would
     # be too late -- the module-level dict is patched instead. Without this, adding a
     # real clusters.yaml to the repo flips dozens of assertions in files that never
     # mention the registry. Tests wanting a different registry set the env var and
     # reload config themselves.
-    _root = pathlib.Path(__file__).resolve().parents[1]
     monkeypatch.setattr(config, "_CLUSTERS", yaml.safe_load(_FIXTURE_REGISTRY.read_text()) or {})
 
-    # Same reasoning, same mechanism, for the bucket-sync registry: it resolves
-    # CLIMORC_BUCKET_SYNC_FILE -> bucket-sync.yaml -> bucket-sync.yaml.example at import,
-    # and a real bucket-sync.yaml beside it carries the operator's own `project:` and job
-    # aliases -- which is exactly what test_sync_defaults and test_sync_jobs_property
-    # assert the *example* values of.
-    _bsync_example = _root / "bucket-sync.yaml.example"
-    monkeypatch.setattr(config, "_BUCKET_SYNC", yaml.safe_load(_bsync_example.read_text()) or {})
+    # Same for the bucket-sync registry: a real bucket-sync.yaml beside the checkout
+    # carries the operator's own `project:` and job names, which would flip the
+    # assertions made against the fixture's.
+    monkeypatch.setattr(config, "_BUCKET_SYNC", yaml.safe_load(_FIXTURE_BUCKET_SYNC.read_text()) or {})
 
     # Patch BOTH the captured singleton and whatever ``config.settings`` currently
     # points at. The registry tests call importlib.reload(config), which rebinds

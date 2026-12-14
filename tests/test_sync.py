@@ -13,11 +13,11 @@ runner = CliRunner()
 def test_list_shows_all_jobs():
     result = runner.invoke(app, ["bucket-sync", "list"])
     assert result.exit_code == 0
-    assert "aws-eun1b-prod" in result.output
-    assert "aws-eun1b-dev" in result.output
-    assert "gcp-usc1b-prod" in result.output
-    assert "gcp-usc1b-dev" in result.output
-    assert "gcp-euw4b-dev" in result.output
+    assert "aws-xxn1b-prod" in result.output
+    assert "aws-xxn1b-dev" in result.output
+    assert "gcp-xxe1b-prod" in result.output
+    assert "gcp-xxe1b-dev" in result.output
+    assert "gcp-xxw1b-dev" in result.output
 
 
 def test_run_unknown_job():
@@ -30,7 +30,7 @@ def test_run_unknown_job():
 @patch("climorc.sync._trigger_sync")
 @patch("climorc.sync.check_gcp_authentication")
 def test_run_triggers_sync(mock_auth, mock_trigger):
-    result = runner.invoke(app, ["bucket-sync", "run", "aws-eun1b-prod"])
+    result = runner.invoke(app, ["bucket-sync", "run", "aws-xxn1b-prod"])
     assert result.exit_code == 0
     assert "Sync triggered successfully" in result.output
     mock_trigger.assert_called_once()
@@ -41,7 +41,7 @@ def test_run_triggers_sync(mock_auth, mock_trigger):
 @patch("climorc.sync._has_active_operation", return_value=False)
 @patch("climorc.sync.check_gcp_authentication")
 def test_run_with_monitor(mock_auth, mock_active, mock_trigger, mock_monitor):
-    result = runner.invoke(app, ["bucket-sync", "run", "aws-eun1b-prod", "-m"])
+    result = runner.invoke(app, ["bucket-sync", "run", "aws-xxn1b-prod", "-m"])
     assert result.exit_code == 0
     mock_trigger.assert_called_once()
     mock_monitor.assert_called_once()
@@ -51,7 +51,7 @@ def test_run_with_monitor(mock_auth, mock_active, mock_trigger, mock_monitor):
 @patch("climorc.sync._has_active_operation", return_value=True)
 @patch("climorc.sync.check_gcp_authentication")
 def test_run_monitor_active_operation(mock_auth, mock_active, mock_monitor):
-    result = runner.invoke(app, ["bucket-sync", "run", "aws-eun1b-prod", "-m"])
+    result = runner.invoke(app, ["bucket-sync", "run", "aws-xxn1b-prod", "-m"])
     assert result.exit_code == 0
     assert "Active sync found" in result.output
     mock_monitor.assert_called_once()
@@ -71,17 +71,17 @@ def _fail(*_a, **_k):
     raise subprocess.CalledProcessError(1, "gcloud")
 
 
-@patch("climorc.sync._live_job_names", return_value=["transferJobs/myorg-gcp-usc1b-prod"])
+@patch("climorc.sync._live_job_names", return_value=["transferJobs/myorg-gcp-xxe1b-prod"])
 @patch("climorc.sync._trigger_sync", side_effect=_fail)
 @patch("climorc.sync.check_gcp_authentication")
 def test_run_failure_names_the_missing_job(mock_auth, mock_trigger, mock_live):
     """The job is absent while listing works => say so, and show what does exist."""
-    result = runner.invoke(app, ["bucket-sync", "run", "gcp-euw4b-dev"])
+    result = runner.invoke(app, ["bucket-sync", "run", "gcp-xxw1b-dev"])
     assert result.exit_code == 1
     assert "does not exist" in result.output
     assert "red herring" in result.output
     # The jobs that do exist are listed, so the real name is discoverable.
-    assert "transferJobs/myorg-gcp-usc1b-prod" in result.output
+    assert "transferJobs/myorg-gcp-xxe1b-prod" in result.output
     # And the remedy, not just the diagnosis: one command that works from wherever the
     # user is standing (the root is rendered with the registry path filled in).
     assert "climorc tf apply bucket-sync" in result.output
@@ -92,18 +92,18 @@ def test_run_failure_names_the_missing_job(mock_auth, mock_trigger, mock_live):
 @patch("climorc.sync.check_gcp_authentication")
 def test_run_failure_when_listing_also_fails_blames_credentials(mock_auth, mock_trigger, mock_live):
     """Listing failing too is the one case where the IAM/project story is real."""
-    result = runner.invoke(app, ["bucket-sync", "run", "gcp-euw4b-dev"])
+    result = runner.invoke(app, ["bucket-sync", "run", "gcp-xxw1b-dev"])
     assert result.exit_code == 1
     assert "credentials" in result.output
     assert "does not exist" not in result.output
 
 
-@patch("climorc.sync._live_job_names", return_value=["transferJobs/myorg-gcp-euw4b-dev"])
+@patch("climorc.sync._live_job_names", return_value=["transferJobs/myorg-gcp-xxw1b-dev"])
 @patch("climorc.sync._trigger_sync", side_effect=_fail)
 @patch("climorc.sync.check_gcp_authentication")
 def test_run_failure_of_an_existing_job_is_not_explained_away(mock_auth, mock_trigger, mock_live):
     """A job that does exist failed for some other reason — do not claim it is missing."""
-    result = runner.invoke(app, ["bucket-sync", "run", "gcp-euw4b-dev"])
+    result = runner.invoke(app, ["bucket-sync", "run", "gcp-xxw1b-dev"])
     assert result.exit_code == 1
     assert "does not exist" not in result.output
 
@@ -115,7 +115,7 @@ def test_run_without_a_project_fails_clearly(mock_auth, monkeypatch):
     import climorc.sync
 
     monkeypatch.setattr(climorc.sync.settings.sync, "gcp_project", "")
-    result = runner.invoke(app, ["bucket-sync", "run", "gcp-euw4b-dev"])
+    result = runner.invoke(app, ["bucket-sync", "run", "gcp-xxw1b-dev"])
     assert result.exit_code == 1
     assert "no GCP project configured" in result.output
 
@@ -123,7 +123,7 @@ def test_run_without_a_project_fails_clearly(mock_auth, monkeypatch):
 # --- list --check ---
 
 
-@patch("climorc.sync._live_job_names", return_value=["transferJobs/myorg-gcp-euw4b-dev"])
+@patch("climorc.sync._live_job_names", return_value=["transferJobs/myorg-gcp-xxw1b-dev"])
 @patch("climorc.sync.check_gcp_authentication")
 def test_list_check_marks_missing_jobs(mock_auth, mock_live):
     """Catch registry/live drift before a run fails with the misleading error."""

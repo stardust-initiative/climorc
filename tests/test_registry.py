@@ -401,13 +401,15 @@ def test_an_entry_that_opts_out_of_derivation_is_still_passed_through():
 
 
 def test_every_real_registry_entry_passes_validation():
-    """The shipped example must not be rejected by the rule it ships with."""
+    """A local clusters.yaml beside the checkout must pass the rules climorc ships.
+
+    (The shipped example is covered, filled in, by tests/test_examples.py.)"""
     from pathlib import Path
 
     import yaml as _yaml
 
     root = Path(__file__).resolve().parents[1]
-    for name in ("clusters.yaml.example", "clusters.yaml"):
+    for name in ("clusters.yaml",):
         path = root / name
         if not path.is_file():
             continue

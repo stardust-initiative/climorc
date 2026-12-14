@@ -143,12 +143,13 @@ matching feature unused):
 ## Deployment registries (`clusters.yaml`, `bucket-sync.yaml`)
 
 Your cluster and sync **topology** is yours, not the tool's, so it lives in
-external YAML rather than being hardcoded. Both are gitignored with a tracked
-`.example` template, and both fall back to the `.example` when no real file
-exists. Resolution: `$CLIMORC_CLUSTERS_FILE` → `clusters.yaml` in the config root
-→ `clusters.yaml.example` (and the analogous `$CLIMORC_BUCKET_SYNC_FILE` chain).
-See [Where the config root is](#where-the-config-root-is) — with `$CLIMORC_HOME`
-set, the `.example` fallback is skipped.
+external YAML rather than being hardcoded. climorc ships each as a placeholder
+`.example` template, which it never loads: with no registry there are no clusters.
+Resolution: `$CLIMORC_CLUSTERS_FILE` → `clusters.yaml` in the config root (and the
+analogous `$CLIMORC_BUCKET_SYNC_FILE` chain). See
+[Where the config root is](#where-the-config-root-is). `climorc init`,
+`climorc clusters add --write` and `climorc clusters discover --save` write
+`clusters.yaml` for you.
 
 ### `clusters.yaml`
 

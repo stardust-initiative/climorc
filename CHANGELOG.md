@@ -42,6 +42,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `clusters.yaml.example` and `bucket-sync.yaml.example` are placeholder
+  templates (`<zone>`, `<alias>`, ...), and climorc **never loads them**. Before, a
+  checkout with no registry silently ran against the example's clusters, which were
+  one organisation's real fleet. Now no registry means no clusters, and the error
+  points at `climorc init` / `clusters add` / `clusters discover`. Keep your
+  registries in your config root, or point `CLIMORC_CLUSTERS_FILE` /
+  `CLIMORC_BUCKET_SYNC_FILE` at them.
+- `climorc clusters discover` reads each running AWS cluster's compute type from
+  its ParallelCluster config, so discovered entries are complete.
+- The test suite runs against fictional registries (`tests/data/`). A filled-in
+  copy of each example is checked to load and render.
+
 - **Breaking:** an AWS cluster must name its `compute:` instance type. The default
   (`hpc7a.96xlarge`) is gone: which type to run is a capacity and cost choice. A type
   not in `climorc/machines.py` must also set `tasks_per_node:`; climorc no longer

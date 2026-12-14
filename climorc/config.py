@@ -83,16 +83,15 @@ def _prefix_field():
 # Deployment registry — the clusters/regions/buckets a user actually has.
 # -----------------------------------------------------------------------------
 # This is user-owned topology, NOT something to hardcode in an org-agnostic tool,
-# so it lives in an external YAML: ``clusters.yaml`` (gitignored), with
-# ``clusters.yaml.example`` shipped as the template. Resolution order:
-# ``$CLIMORC_CLUSTERS_FILE`` → ``clusters.yaml`` → ``clusters.yaml.example``
-# (so a fresh checkout works out of the box, and ``cp clusters.yaml.example
-# clusters.yaml`` lets you edit your own). Bucket values may contain the
+# so it lives in an external YAML: ``clusters.yaml`` in the config root, or
+# ``$CLIMORC_CLUSTERS_FILE``. ``clusters.yaml.example`` is a placeholder template for
+# a person to read and is never loaded: with no registry there are no clusters, and
+# ``climorc init`` / ``clusters add`` / ``clusters discover`` write one. Bucket values may contain the
 # ``{prefix}`` template, resolved against CLIMORC_PREFIX per settings instance.
 # The bucket-sync topology lives in a sibling ``bucket-sync.yaml`` (see below).
 def _load_clusters() -> dict:
     override = os.environ.get("CLIMORC_CLUSTERS_FILE")
-    path = Path(override) if override else (_find_config("clusters.yaml") or _find_config("clusters.yaml.example"))
+    path = Path(override) if override else _find_config("clusters.yaml")
     if not path or not path.is_file():
         return {}
     return yaml.safe_load(path.read_text()) or {}
@@ -155,9 +154,10 @@ def _find_cluster(configs: dict, wanted: str) -> dict:
     """
     if not configs:
         raise ClimorcError(
-            "No clusters are configured. Copy clusters.yaml.example to clusters.yaml in "
-            "your config directory, or point climorc at it with CLIMORC_HOME=<dir> "
-            "(or CLIMORC_CLUSTERS_FILE=<file>)."
+            "No clusters are configured. Run `climorc init`, then `climorc clusters add "
+            "<alias> --zone <zone> --write` (or `climorc clusters discover --save` for "
+            "running clusters), or point climorc at a registry with CLIMORC_HOME=<dir> "
+            "or CLIMORC_CLUSTERS_FILE=<file>."
         )
     if not wanted:
         raise ClimorcError(
@@ -197,8 +197,8 @@ def _cloud_image_family(cloud: str, fallback: str) -> str:
 # Bucket-sync registry — which cluster outputs sync to the central sink.
 # -----------------------------------------------------------------------------
 # Same story as the cluster registry: user-owned topology in an external YAML,
-# ``bucket-sync.yaml`` (gitignored) / ``bucket-sync.yaml.example``, resolution
-# ``$CLIMORC_BUCKET_SYNC_FILE`` → ``bucket-sync.yaml`` → ``bucket-sync.yaml.example``.
+# ``bucket-sync.yaml``, resolution ``$CLIMORC_BUCKET_SYNC_FILE`` → ``bucket-sync.yaml``.
+# ``bucket-sync.yaml.example`` is a template and is never loaded.
 # This same file also drives the bucket-sync Terraform (``bucket-sync/main.tf``
 # yamldecodes it), so the job definitions live in exactly one place. Transfer
 # jobs are given stable custom names (``transferJobs/{prefix}-{alias}``) by the
@@ -213,7 +213,7 @@ def bucket_sync_file() -> Path | None:
     override = os.environ.get("CLIMORC_BUCKET_SYNC_FILE")
     if override:
         return Path(override)
-    return _find_config("bucket-sync.yaml") or _find_config("bucket-sync.yaml.example")
+    return _find_config("bucket-sync.yaml")
 
 
 def _load_bucket_sync() -> dict:
@@ -501,9 +501,9 @@ class SyncSettings(BaseSettings):
         """Get config for a sync job alias."""
         if not self.sync_jobs:
             raise ValueError(
-                "No sync jobs are configured. Copy bucket-sync.yaml.example to bucket-sync.yaml "
-                "in your config directory, or point climorc at it with CLIMORC_HOME=<dir> "
-                "(or CLIMORC_BUCKET_SYNC_FILE=<file>)."
+                "No sync jobs are configured. Write bucket-sync.yaml in your config root "
+                "from climorc's bucket-sync.yaml.example, or point climorc at one with "
+                "CLIMORC_HOME=<dir> (or CLIMORC_BUCKET_SYNC_FILE=<file>)."
             )
         if alias not in self.sync_jobs:
             available = ", ".join(self.sync_jobs.keys())
@@ -541,7 +541,7 @@ class CostSettings(BaseSettings):
     # that does not exist in every fresh org's `climorc cost list`.
     #
     # Set CLIMORC_COST_HISTORICAL_CLUSTERS to JSON to retain your own, e.g.
-    #   {"old-name": {"cloud": "aws", "region": "eu-north-1"}}
+    #   {"<old-cluster-name>": {"cloud": "aws", "region": "<region>"}}
     historical_clusters: dict[str, dict] = {}
 
     @property

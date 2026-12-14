@@ -28,13 +28,15 @@ uv run pre-commit install
 climorc --help
 ```
 
-Configuration is via environment variables / a gitignored `.env`. Copy the
-template and set your org prefix:
+Configuration lives in a config root (`~/.config/climorc` by default):
 
 ```bash
-cp .env.example .env          # then set CLIMORC_PREFIX=<your-org>
-cp clusters.yaml.example clusters.yaml
+climorc init --prefix <your-org>        # config root: .env + clusters.yaml
+climorc clusters add <alias> -z <zone> --write
 ```
+
+The test suite needs none of this: it runs against the fictional registries in
+`tests/data/`.
 
 See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the full variable
 reference and where each value belongs (`.env` vs Terraform `*.tfvars` vs

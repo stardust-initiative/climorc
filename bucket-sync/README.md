@@ -20,10 +20,10 @@ GCP  gs://{prefix}-model-data-euw4-dev/...          ─┘
 ## Topology lives in `bucket-sync.yaml`
 
 The sync jobs are **your topology, not the tool's**, so they live in an external registry:
-`bucket-sync.yaml` (gitignored) with `bucket-sync.yaml.example` shipped as the template
-(repo root). Resolution: `$CLIMORC_BUCKET_SYNC_FILE` → `bucket-sync.yaml` →
-`bucket-sync.yaml.example`. Copy the example, set `CLIMORC_PREFIX` (so `{prefix}-*` buckets
-resolve to your real names) and `project`, and edit the `jobs:` map for your clusters.
+`bucket-sync.yaml` in your config root, with `bucket-sync.yaml.example` (climorc's root)
+shipped as a placeholder template that is never loaded. Resolution:
+`$CLIMORC_BUCKET_SYNC_FILE` → `bucket-sync.yaml`. Write yours from the example: `project`,
+`dest_bucket`, and one job per cluster bucket (`climorc clusters show <alias>` prints each).
 
 This **one file drives both sides** so job definitions live in exactly one place:
 

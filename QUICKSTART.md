@@ -137,33 +137,25 @@ climorc gcp deploy-key create --file cesm-deploy-key   # → GCP Secret Manager
 
 ---
 
-## 4. Configure the repo (one-time, 3 files)
+## 4. Configure climorc (one-time)
 
-> This guide configures climorc in place, inside the checkout. To keep your
-> configuration out of it instead (`~/.config/climorc`, or a config repo a team
-> shares), run `climorc init` and see [docs/config-repo.md](docs/config-repo.md).
-
-Copy the three global templates and set your prefix. Everything here is
-gitignored — nothing org-specific is ever committed.
+Your configuration lives in a config root, outside the checkout:
+`~/.config/climorc` by default, or a directory you name (for a config repo a team
+shares, see [docs/config-repo.md](docs/config-repo.md)). Nothing org-specific is
+ever committed to climorc.
 
 ```bash
-cp .env.example .env                       # CLI runtime config (CLIMORC_*)
-cp clusters.yaml.example clusters.yaml     # cluster registry (CLI)
-cp bucket-sync.yaml.example bucket-sync.yaml   # sync topology (CLI + Terraform)
+climorc init --prefix acme --gcp-project acme-cesm   # writes .env, .env.local, clusters.yaml
 ```
 
-Now set the prefix (and cloud identifiers) in each:
-
-- **`.env`** — uncomment `CLIMORC_PREFIX=acme`. Set `CLIMORC_AWS_DEFAULT_PROFILE=acme`
-  if you use a named profile, and `CLIMORC_GCP_PROJECT=acme-cesm` for image builds.
-  `.env` is the single home for the admin knobs the CLI injects into
-  ansible/gcluster/packer. The default `clusters.yaml`/`bucket-sync.yaml` already
-  describe exactly the fleet this guide deploys, so you can leave them as-is and
-  let `{prefix}` resolve to your names.
-- **`clusters.yaml`** — keep as-is to mirror this repo's clusters, or edit
-  regions/names. (`{prefix}` resolves from `CLIMORC_PREFIX`.)
-- **`bucket-sync.yaml`** — set `project:` to `acme-cesm`; the `jobs:` map already
-  matches the fleet below.
+- **`clusters.yaml`** starts with only your prefix and project. Clusters are added
+  in step 6, one `climorc clusters add` per cluster, composed from what the zone
+  actually offers. `clusters.yaml.example` shows the shape and every option.
+- **`.env`** holds the admin knobs, all commented out. Set
+  `CLIMORC_AWS_DEFAULT_PROFILE=acme` if you use a named AWS profile. Region and
+  zone defaults come from your default cluster in `clusters.yaml`.
+- **`bucket-sync.yaml`** is only needed for step 7. Write it from
+  `bucket-sync.yaml.example` once your clusters exist.
 
 Reference: [docs/CONFIGURATION.md](docs/CONFIGURATION.md) documents every
 variable and the four surfaces; `.env.example` documents every `CLIMORC_*`.
@@ -232,7 +224,7 @@ block; see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 Per [docs/cluster-create.md](docs/cluster-create.md), SSH in and check:
 
 ```bash
-climorc gcp cesm ssh --cluster euw4   # or: climorc aws cesm ssh --cluster eun1 / --cluster euw4-dev
+climorc gcp cesm ssh --cluster <alias>   # or: climorc aws cesm ssh --cluster <alias>
 # on the head node / controller:
 sinfo                                 # partitions present, default marked with *
 df -h /shared && mount | grep -i lustre       # shared Lustre mounted
@@ -248,13 +240,14 @@ Status any time from your laptop: `climorc {aws,gcp} cesm status`.
 ## 7. Configure bucket-sync
 
 bucket-sync creates Google Storage Transfer jobs that pull each cluster's
-`output/runs/` into the central GCS EU bucket (`acme-model-data-euw4`). It's
+`output/runs/` into one central GCS bucket (`dest_bucket:` in bucket-sync.yaml). It's
 created by `climorc tf apply bucket-sync`; `climorc bucket-sync` only
 triggers/monitors the jobs it creates. Run it **after** the clusters exist,
 since it reads their source buckets. Full doc: [bucket-sync/README.md](bucket-sync/README.md).
 
 ```bash
-# bucket-sync.yaml (repo root) is already copied from step 4 — confirm project + jobs.
+# bucket-sync.yaml: from bucket-sync.yaml.example, one job per cluster bucket
+# (`climorc clusters show <alias>` prints each bucket).
 mkdir -p terraform/bucket-sync        # in your config root
 cat > terraform/bucket-sync/terraform.tfvars <<'TFVARS'
 prefix      = "acme"
@@ -326,18 +319,13 @@ follow [docs/cluster-teardown.md](docs/cluster-teardown.md).
 The complete editing footprint for the fleet above — this is the "how much work
 is onboarding" answer:
 
-| # | File (gitignored) | From template | Set |
+| # | File (gitignored) | Written by | Set |
 |---|---|---|---|
-| 1 | `.env` | `.env.example` | `CLIMORC_PREFIX`, AWS profile, GCP project |
-| 2 | `clusters.yaml` | `clusters.yaml.example` | (keep defaults, or edit regions) |
-| 3 | `bucket-sync.yaml` | `bucket-sync.yaml.example` | `project:`, `jobs:` |
-| 4 | `gcp/.../europe-west4-b-prod/terraform.tfvars` | `.example` | project, buckets, SAs |
-| 5 | `aws/.../eu-north-1b-prod/terraform.tfvars` | `.example` | role ARN, AMI id, buckets, secrets |
-| 6 | `gcp/.../europe-west4-b-dev/terraform.tfvars` | `.example` | project, buckets, SAs |
-| 7 | `bucket-sync/terraform.tfvars` | `.example` | prefix, project, profile |
+| 1 | `.env` | `climorc init` | AWS profile, any admin knob |
+| 2 | `clusters.yaml` | `climorc init`, then `climorc clusters add` per cluster | an AWS entry's `tfvars:` (role ARN, AMI id, secrets) |
+| 3 | `bucket-sync.yaml` | you, from `bucket-sync.yaml.example` | `project:`, `dest_bucket:`, `jobs:` |
+| 4 | `terraform/bucket-sync/terraform.tfvars` | you, from the root's `.example` | prefix, project, profile |
 
 Plus one-time, outside the repo: cloud auth, two state buckets, and the deploy
-key stored in both secret managers. Files 1–3 are shared by everything; the rest
-scale with the number of deployments (roughly a tfvars + a backend line per
-cluster). The pattern is always the same — copy the `.example`, set the prefix,
-fill the account IDs.
+key stored in both secret managers. A new cluster is one more `clusters add`; its
+Terraform root, blueprint and inventory are rendered, never copied.

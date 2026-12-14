@@ -34,10 +34,12 @@ CLUSTERS_HEADER = """\
 # Your clusters. Nothing is defined yet; add one of:
 #
 #   climorc clusters discover --save                    # import clusters that are running
-#   climorc clusters add euw4 --zone europe-west4-b --write
+#   climorc gcp partitions list -z <zone>               # what a zone offers
+#   climorc clusters add <alias> --zone <zone> --write   # compose an entry from it
 #
-# `climorc clusters show <alias>` prints everything derived from an entry. The full
-# schema is in docs/CONFIGURATION.md.
+# `climorc clusters show <alias>` prints everything derived from an entry. Every
+# option is shown in climorc's clusters.yaml.example; the full schema is in
+# docs/CONFIGURATION.md.
 """
 
 GITIGNORE = """\

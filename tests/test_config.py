@@ -132,23 +132,23 @@ class TestBuiltInDefaults:
 
         s = SyncSettings(_env_file=None, prefix="myorg")
         jobs = s.sync_jobs
-        assert "aws-eun1b-prod" in jobs
-        assert "aws-eun1b-dev" in jobs
-        assert "gcp-usc1b-prod" in jobs
-        assert "gcp-usc1b-dev" in jobs
-        assert "gcp-euw4b-dev" in jobs
-        assert len(jobs) == 5
+        assert "aws-xxn1b-prod" in jobs
+        assert "aws-xxn1b-dev" in jobs
+        assert "gcp-xxe1b-prod" in jobs
+        assert "gcp-xxe1b-dev" in jobs
+        assert "gcp-xxw1b-dev" in jobs
+        assert len(jobs) == 6
         for job in jobs.values():
             assert "job_name" in job
             assert "description" in job
         # Job name is derived from the alias (stable custom name), no GCP IDs.
-        assert jobs["aws-eun1b-prod"]["job_name"] == "transferJobs/myorg-aws-eun1b-prod"
+        assert jobs["aws-xxn1b-prod"]["job_name"] == "transferJobs/myorg-aws-xxn1b-prod"
 
     def test_get_sync_job(self):
         from climorc.config import SyncSettings
 
         s = SyncSettings(_env_file=None)
-        job = s.get_sync_job("aws-eun1b-prod")
+        job = s.get_sync_job("aws-xxn1b-prod")
         assert "job_name" in job
         assert "description" in job
 
@@ -443,7 +443,7 @@ class TestPrefixNaming:
         from climorc.config import SyncSettings
 
         s = SyncSettings(_env_file=None, prefix="acme")
-        assert "acme-cesm-data" in s.get_sync_job("aws-eun1b-prod")["description"]
+        assert "acme-cesm-data" in s.get_sync_job("aws-xxn1b-prod")["description"]
 
     def test_default_prefix_leaves_no_org_name(self):
         """With no prefix set, every derived name uses the neutral placeholder."""
@@ -457,23 +457,6 @@ class TestPrefixNaming:
 
 class TestClusterRegistry:
     """Cluster topology comes from an external YAML registry, not config.py (#152)."""
-
-    def test_example_registry_is_valid_and_prefix_templated(self):
-        from pathlib import Path
-
-        import yaml
-
-        root = Path(__file__).resolve().parents[1]
-        reg = yaml.safe_load((root / "clusters.yaml.example").read_text())
-        assert set(reg["aws"]["clusters"]) == {"eun1", "eun1-dev"}
-        assert set(reg["gcp"]["clusters"]) == {"euw4", "usc1", "euw4-dev", "usc1-dev"}
-        # Buckets are {prefix}-templated (no literal org name in the tree). The key is
-        # `bucket:` -- `s3_bucket`/`gcs_bucket` are the NORMALIZED names climorc
-        # produces, and writing one in a registry is the #240 typo.
-        assert reg["aws"]["clusters"]["eun1"]["bucket"] == "{prefix}-cesm-data"
-        # GCP image family lives at the cloud level (sibling of default_cluster).
-        assert reg["gcp"]["image_family"] == "cesm-slurm-rocky9"
-        assert "prefix" not in reg  # an org sets CLIMORC_PREFIX; the example names none
 
     def test_registry_surfaces_the_lifecycle_paths_the_admin_cli_needs(self):
         """The admin CLI needs a deployment root and an inventory for every cluster.
@@ -660,28 +643,6 @@ class TestBucketSyncRegistry:
     (job references, derived from the alias as stable custom transfer-job names).
     """
 
-    def test_example_registry_is_valid_and_prefix_templated(self):
-        from pathlib import Path
-
-        import yaml
-
-        root = Path(__file__).resolve().parents[1]
-        text = (root / "bucket-sync.yaml.example").read_text()
-        reg = yaml.safe_load(text)
-        assert set(reg["jobs"]) == {
-            "aws-eun1b-prod",
-            "aws-eun1b-dev",
-            "gcp-usc1b-prod",
-            "gcp-usc1b-dev",
-            "gcp-euw4b-dev",
-        }
-        assert reg["dest_bucket"] == "{prefix}-model-data-euw4"
-        assert reg["jobs"]["aws-eun1b-prod"]["source_bucket"] == "{prefix}-cesm-data"
-        assert reg["jobs"]["aws-eun1b-prod"]["cloud"] == "aws"
-        assert reg["jobs"]["gcp-usc1b-prod"]["cloud"] == "gcs"
-        # Buckets are templated, never literal.
-        assert all("{prefix}" in j["source_bucket"] for j in reg["jobs"].values())
-
     def test_sync_jobs_from_custom_file(self, tmp_path, monkeypatch):
         import importlib
 
@@ -730,9 +691,9 @@ class TestBucketSyncRegistry:
         import climorc.config as cfg
 
         root = Path(__file__).resolve().parents[1]
-        # The tracked example pair always; a local real pair too, when one sits beside
-        # the checkout.
-        pairs = [(root / "clusters.yaml.example", root / "bucket-sync.yaml.example")]
+        # The suite's fictional pair always; a local real pair too, when one sits
+        # beside the checkout.
+        pairs = [(root / "tests/data/clusters-fixture.yaml", root / "tests/data/bucket-sync-fixture.yaml")]
         real = (root / "clusters.yaml", root / "bucket-sync.yaml")
         if all(f.is_file() for f in real):
             pairs.append(real)
@@ -785,7 +746,7 @@ class TestBucketSyncRegistry:
             s = cfg.SyncSettings(_env_file=None)
             assert s.sync_jobs == {}
             with pytest.raises(ValueError, match="No sync jobs are configured"):
-                s.get_sync_job("aws-eun1b-prod")
+                s.get_sync_job("aws-xxn1b-prod")
         finally:
             monkeypatch.delenv("CLIMORC_BUCKET_SYNC_FILE", raising=False)
             importlib.reload(cfg)

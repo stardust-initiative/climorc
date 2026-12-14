@@ -46,8 +46,8 @@ def legacy(mocker):
 
 
 def _registry(mocker, top=None, **per_cluster):
-    """The example registry, with a top-level cesm_mods and per-cluster blocks."""
-    reg = yaml.safe_load((ROOT / "clusters.yaml.example").read_text())
+    """The fixture registry, with a top-level cesm_mods and per-cluster blocks."""
+    reg = yaml.safe_load((ROOT / "tests" / "data" / "clusters-fixture.yaml").read_text())
     if top is not None:
         reg["cesm_mods"] = top
     for alias, block in per_cluster.items():
@@ -191,12 +191,12 @@ def test_per_cluster_block_is_validated():
 
 
 def test_registry_override_reaches_only_its_cluster(mocker):
-    _registry(mocker, TOP, usc1_dev={"ref": "feature"})
+    _registry(mocker, TOP, beta_dev={"ref": "feature"})
     gcp = config.settings.gcp.cluster_configs
     aws = config.settings.aws.cluster_configs
-    assert gcp["usc1-dev"]["cesm_mods"]["ref"] == "feature"
+    assert gcp["beta-dev"]["cesm_mods"]["ref"] == "feature"
     for alias, cfg in {**gcp, **aws}.items():
-        if alias != "usc1-dev":
+        if alias != "beta-dev":
             assert cfg["cesm_mods"] == TOP, alias
 
 
@@ -273,8 +273,8 @@ def test_registry_and_matching_env_is_silent(legacy, capsys):
 @pytest.mark.parametrize(
     "cloud, alias, other, auth",
     [
-        ("gcp", "usc1-dev", "euw4", "climorc.gcp.cluster.check_gcp_authentication"),
-        ("aws", "eun1-dev", "eun1", "climorc.aws.cluster.check_aws_authentication"),
+        ("gcp", "beta-dev", "alpha", "climorc.gcp.cluster.check_gcp_authentication"),
+        ("aws", "delta-dev", "delta", "climorc.aws.cluster.check_aws_authentication"),
     ],
 )
 def test_configure_passes_the_clusters_own_mods(mocker, cloud, alias, other, auth):
@@ -312,8 +312,8 @@ def test_configure_falls_back_to_env_with_a_warning(mocker, legacy):
 
 
 def test_clusters_show_displays_the_resolved_block(mocker):
-    _registry(mocker, TOP, usc1_dev={"ref": "feature"})
-    result = runner.invoke(app, ["clusters", "show", "usc1-dev"])
+    _registry(mocker, TOP, beta_dev={"ref": "feature"})
+    result = runner.invoke(app, ["clusters", "show", "beta-dev"])
     assert result.exit_code == 0, result.output
     shown = yaml.safe_load(result.output)["cesm_mods"]
     assert shown["ref"] == "feature" and shown["gh_org"] == TOP["gh_org"]
@@ -345,10 +345,10 @@ def test_example_block_is_valid_and_complete(mocker):
     assert resolved["aliases"]["extra"]["secret"] == "extra-mods-deploy-key"
     assert "secret" not in resolved["aliases"]["main"]
     # And it works as a real registry block, merged under the documented override.
-    _registry(mocker, block, usc1_dev={"ref": "my-feature-branch"})
+    _registry(mocker, block, beta_dev={"ref": "my-feature-branch"})
     cfgs = config.settings.gcp.cluster_configs
-    assert cfgs["usc1-dev"]["cesm_mods"]["ref"] == "my-feature-branch"
-    assert cfgs["euw4"]["cesm_mods"]["ref"] == "main"
+    assert cfgs["beta-dev"]["cesm_mods"]["ref"] == "my-feature-branch"
+    assert cfgs["alpha"]["cesm_mods"]["ref"] == "main"
 
 
 def test_a_local_registrys_mods_are_valid():
