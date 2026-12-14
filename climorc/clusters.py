@@ -119,6 +119,34 @@ def render_cluster(
     raise typer.Exit(1)
 
 
+def _aws_running_compute_type(name: str, region: str) -> str:
+    """The instance type a running cluster's `production` queue uses, or ``""``.
+
+    Read from the cluster's own ParallelCluster configuration (``describe-cluster``
+    returns a presigned URL to it): an entry needs a `compute:`, and the type the cluster
+    was built with is the only correct one. Any failure yields ``""``, and the caller says so.
+    """
+    import urllib.request
+
+    result = subprocess.run(
+        [own_tool("pcluster"), "describe-cluster", "--cluster-name", name, "--region", region],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return ""
+    try:
+        url = json.loads(result.stdout)["clusterConfiguration"]["url"]
+        with urllib.request.urlopen(url, timeout=30) as resp:  # noqa: S310 -- an https URL from pcluster
+            conf = yaml.safe_load(resp.read())
+        queues = conf["Scheduling"]["SlurmQueues"]
+        queue = next((q for q in queues if q.get("Name") == "production"), queues[0])
+        return str(queue["ComputeResources"][0]["InstanceType"])
+    except Exception:  # noqa: BLE001 -- a config we cannot read just means "ask the operator"
+        return ""
+
+
 def _discover_aws(region: str) -> dict:
     """Registry entries for the ParallelCluster clusters running in a region."""
     result = subprocess.run(
@@ -138,6 +166,14 @@ def _discover_aws(region: str) -> dict:
         code, zone_letter = ident[:-1], ident[-1]
         alias = f"{code}-dev" if tier == "dev" else code
         entries[alias] = {"zone": f"{cluster['region']}{zone_letter}"}
+        compute = _aws_running_compute_type(name, cluster["region"])
+        if compute:
+            entries[alias]["compute"] = compute
+        else:
+            console.print(
+                f"[yellow]{name}: could not read its compute instance type. Add `compute:` "
+                f"to the '{alias}' entry before using it.[/yellow]"
+            )
     return entries
 
 

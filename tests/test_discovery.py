@@ -123,3 +123,64 @@ def test_everything_composed_survives_the_registry(offered):
     entry = discovery.gcp_entry("us-east1-b", parts)
     cfg = registry.normalize_gcp("probe", entry, prefix="p", project="proj")
     assert cfg["partitions"] == parts
+
+
+# --- `clusters discover` names a running AWS cluster's compute type ------------ #
+
+
+def _pcluster_stub(describe_ok=True):
+    import json as _json
+    import subprocess as _sp
+
+    def run(cmd, **_kw):
+        if "list-clusters" in cmd:
+            body = {"clusters": [{"clusterName": "cesm-xxn1b-prod", "region": "xx-north-1"}]}
+            return _sp.CompletedProcess(cmd, 0, _json.dumps(body), "")
+        if "describe-cluster" in cmd and describe_ok:
+            return _sp.CompletedProcess(cmd, 0, _json.dumps({"clusterConfiguration": {"url": "https://x/c.yaml"}}), "")
+        return _sp.CompletedProcess(cmd, 1, "", "denied")
+
+    return run
+
+
+class _Resp:
+    def __init__(self, body: bytes):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def test_discovered_aws_entry_carries_the_running_compute_type(monkeypatch):
+    import urllib.request
+
+    from climorc import clusters
+
+    conf = b"""Scheduling:
+  SlurmQueues:
+    - Name: production
+      ComputeResources:
+        - Name: hpc
+          InstanceType: hpc7a.48xlarge
+    - Name: other
+      ComputeResources:
+        - Name: o
+          InstanceType: hpc6a.48xlarge
+"""
+    monkeypatch.setattr(clusters.subprocess, "run", _pcluster_stub())
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=0: _Resp(conf))
+    assert clusters._discover_aws("xx-north-1") == {"xxn1": {"zone": "xx-north-1b", "compute": "hpc7a.48xlarge"}}
+
+
+def test_an_unreadable_aws_config_leaves_compute_for_the_operator(monkeypatch):
+    from climorc import clusters
+
+    monkeypatch.setattr(clusters.subprocess, "run", _pcluster_stub(describe_ok=False))
+    # No guessed type: the entry fails to load until the operator names one.
+    assert clusters._discover_aws("xx-north-1") == {"xxn1": {"zone": "xx-north-1b"}}
