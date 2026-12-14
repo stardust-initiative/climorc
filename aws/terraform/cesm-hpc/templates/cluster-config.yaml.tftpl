@@ -88,7 +88,8 @@ Scheduling:
           Efa:
             Enabled: true
           DisableSimultaneousMultithreading: true
-    - Name: hpc7a-48xl
+%{ for q in jsondecode(fallback_queues) ~}
+    - Name: ${q.name}
       CapacityType: ONDEMAND
       ComputeSettings:
         LocalStorage:
@@ -110,43 +111,14 @@ Scheduling:
           - BucketName: ${s3_data_bucket}
             EnableWriteAccess: true
       ComputeResources:
-        - Name: hpc7a-48xl
-          InstanceType: hpc7a.48xlarge
+        - Name: ${q.name}
+          InstanceType: ${q.instance_type}
           MinCount: 0
           MaxCount: 50
           Efa:
             Enabled: true
           DisableSimultaneousMultithreading: true
-    - Name: hpc6a-48xl
-      CapacityType: ONDEMAND
-      ComputeSettings:
-        LocalStorage:
-          RootVolume:
-            Size: ${compute_root_volume_size}
-            VolumeType: gp3
-            Encrypted: true
-      Networking:
-        SubnetIds:
-          - ${compute_subnet_id}
-        SecurityGroups:
-          - ${compute_security_group}
-        PlacementGroup:
-          Enabled: true
-      Iam:
-        AdditionalIamPolicies:
-          - Policy: ${s3_access_policy_arn}
-        S3Access:
-          - BucketName: ${s3_data_bucket}
-            EnableWriteAccess: true
-      ComputeResources:
-        - Name: hpc6a-48xl
-          InstanceType: hpc6a.48xlarge
-          MinCount: 0
-          MaxCount: 50
-          Efa:
-            Enabled: true
-          DisableSimultaneousMultithreading: true
-
+%{ endfor }
 SharedStorage:
   - Name: shared-storage
     StorageType: FsxLustre

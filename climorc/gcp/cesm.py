@@ -164,11 +164,8 @@ def gcp_cesm_suggest_tasks(
     Provides recommendations for processor layout based on the compset type
     (B=coupled, F=atm-only, I=land-only, etc.) and grid resolution.
 
-    Counts are **physical cores**, which is one MPI rank each:
-      - h4d: h4d-standard-192, 192 cores, AMD. The -march=znver3 build's home.
-      - h3:  h3-standard-88, 88 cores, Intel — the AMD build SIGILLs here, so it
-        needs an Intel-targeted rebuild (issue #91).
-      - c2d: c2d-highcpu-112, 112 vCPUs but **56 cores** (SMT on).
+    Counts are **physical cores**, one MPI rank each, per partition's machine family
+    in climorc/machines.py. On an SMT family that is half the vCPU count (#223).
 
     Pass --partition to size for a partition other than the cluster's default;
     without it the numbers describe the default partition only, which is wrong the
@@ -177,9 +174,8 @@ def gcp_cesm_suggest_tasks(
     Examples:
         climorc gcp cesm suggest-tasks B1850 f19_g17
         climorc gcp cesm suggest-tasks FHIST f09_g17 --nodes 4
-        climorc gcp cesm suggest-tasks B1850 f19_g17 -p h3     # 88 cores/node
-        climorc gcp cesm suggest-tasks B1850 f19_g17 -p c2d    # 56 cores/node
-        climorc gcp cesm suggest-tasks B1850 f19_g17 -c usc1   # use US cluster defaults
+        climorc gcp cesm suggest-tasks B1850 f19_g17 -p h3     # size for the h3 partition
+        climorc gcp cesm suggest-tasks B1850 f19_g17 -c <alias>  # another cluster's defaults
     """
     cfg = get_cluster_config(cluster)
 

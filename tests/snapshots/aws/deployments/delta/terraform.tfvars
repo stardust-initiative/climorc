@@ -4,6 +4,16 @@ project_name                  = "cesm-hpc"
 cluster_name                  = "cesm-xxn1b-prod"
 compute_availability_zone     = "xx-north-1b"
 compute_instance_type         = "hpc7a.96xlarge"
+fallback_queues               = [
+  {
+    "name" = "hpc7a-48xl"
+    "instance_type" = "hpc7a.48xlarge"
+  },
+  {
+    "name" = "hpc6a-48xl"
+    "instance_type" = "hpc6a.48xlarge"
+  },
+]
 compute_max_count             = 50
 key_name                      = "myorg-cesm-parallelcluster"
 s3_data_bucket                = "myorg-cesm-data"

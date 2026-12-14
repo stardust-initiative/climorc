@@ -150,6 +150,9 @@ def aws_tfvars(cfg: dict, *, prefix: str = "") -> dict:
         # emitted, so every AWS cluster had to restate its own AZ in `tfvars`.
         "compute_availability_zone": cfg["compute_az"],
         "compute_instance_type": cfg["compute_instance_type"],
+        # The queues beside `production`, from the same table CIME is rendered from, so
+        # the cluster and the case cannot disagree about them (#228).
+        "fallback_queues": [{"name": q, "instance_type": t} for q, t in machines.AWS_QUEUES.items() if t],
         "compute_max_count": cfg["compute_max_count"],
         "key_name": cfg["key_name"],
         "s3_data_bucket": cfg["s3_bucket"],
@@ -465,9 +468,7 @@ def _aws_partition_vars(cfg: dict) -> list[dict]:
     `rdma` is False for every entry: AWS uses EFA, which needs none of the ofi_rxm tuning
     the GCP templates gate on that flag, and the AWS templates do not reference it.
     """
-    from climorc.registry import DEFAULT_AWS_COMPUTE_INSTANCE_TYPE
-
-    compute = cfg.get("compute_instance_type") or DEFAULT_AWS_COMPUTE_INSTANCE_TYPE
+    compute = cfg["compute_instance_type"]
     out = []
     for queue, fixed_type in machines.AWS_QUEUES.items():
         instance_type = fixed_type or compute

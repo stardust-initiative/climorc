@@ -171,9 +171,17 @@ variable "enable_dcv" {
 # -----------------------------------------------------------------------------
 
 variable "compute_instance_type" {
-  description = "Instance type for compute nodes"
+  description = "Instance type for the `production` queue's compute nodes"
   type        = string
-  default     = "hpc7a.96xlarge"
+}
+
+variable "fallback_queues" {
+  description = "Extra Slurm queues beside `production`, in order: one compute resource each, 0-50 nodes, EFA."
+  type = list(object({
+    name          = string
+    instance_type = string
+  }))
+  default = []
 }
 
 variable "compute_min_count" {

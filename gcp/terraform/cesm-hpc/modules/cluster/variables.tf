@@ -21,29 +21,6 @@ variable "project_id" {
 variable "region" {
   description = "GCP region to deploy resources"
   type        = string
-
-  # NOTE (#239): this is a checked-in copy of INVENTORY, and
-  # climorc/machines.py deliberately refuses to hold one -- "a cache pretending to be
-  # truth, [which] fails silently when stale" (see #224). It went stale exactly that
-  # way: the list below was seeded from a launch blog post naming two regions, while
-  # the API already offered h4d in six, so a legitimate deployment in another region was
-  # rejected by Terraform after `climorc gcp partitions list` had confirmed h4d is
-  # offered there. Refreshed from
-  #   gcloud compute machine-types list --filter="name=h4d-standard-192" --format='value(zone)'
-  # The real fix is to stop asserting inventory here at all and let climorc's
-  # API-backed partition resolution own it; until then, refresh this when adding a
-  # region and expect it to lag.
-  validation {
-    condition = contains([
-      "asia-south1",
-      "asia-southeast1",
-      "europe-west4",
-      "us-central1",
-      "us-east1",
-      "us-west4",
-    ], var.region)
-    error_message = "Selected region does not offer h4d. Check `climorc gcp partitions list -z <zone>`; if h4d is offered there, this allowlist is stale -- refresh it from the API."
-  }
 }
 
 variable "zone" {
@@ -145,22 +122,6 @@ variable "controller_disk_size_gb" {
 # -----------------------------------------------------------------------------
 # Compute Node Configuration
 # -----------------------------------------------------------------------------
-
-variable "compute_machine_type" {
-  description = "Machine type for compute nodes"
-  type        = string
-  default     = "h4d-standard-192"
-
-  validation {
-    condition = contains([
-      "h4d-standard-192",
-      "h3-standard-88",
-      "c3-highcpu-176",
-      "c3-standard-176"
-    ], var.compute_machine_type)
-    error_message = "Compute machine type must be an HPC-optimized instance type."
-  }
-}
 
 variable "compute_min_count" {
   description = "Minimum number of compute nodes (set to 0 for cost savings)"

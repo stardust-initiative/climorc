@@ -53,6 +53,7 @@ aws:
   clusters:
     delta:
       zone: xx-north-1b
+      compute: hpc7a.96xlarge
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
       bucket: myorg-cesm-data
       tfvars:
@@ -69,6 +70,7 @@ aws:
         enable_slurm_accounting: true
     delta-dev:
       zone: xx-north-1b
+      compute: hpc7a.96xlarge
       # Dev stages SSM transfers through prod's bucket (one per account).
       ssm_bucket: myorg-cesm-data
       tfvars:

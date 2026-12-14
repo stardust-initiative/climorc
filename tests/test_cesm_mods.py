@@ -163,7 +163,9 @@ def test_normalize_attaches_cesm_mods_on_both_clouds():
     gcp = registry.normalize_gcp(
         "x", {"zone": "europe-west4-b", "cesm_mods": {"ref": "dev"}}, prefix="p", project="q", cesm_mods=TOP
     )
-    aws = registry.normalize_aws("y", {"zone": "eu-north-1b"}, prefix="p", profile="", cesm_mods=TOP)
+    aws = registry.normalize_aws(
+        "y", {"zone": "eu-north-1b", "compute": "hpc7a.96xlarge"}, prefix="p", profile="", cesm_mods=TOP
+    )
     assert gcp["cesm_mods"]["ref"] == "dev" and gcp["cesm_mods"]["gh_org"] == TOP["gh_org"]
     assert aws["cesm_mods"] == TOP
 

@@ -39,12 +39,9 @@ TASKS_PER_NODE = {p: f["cores"] for p, f in machines.GCP_FAMILIES.items()}
 #: The GCP machine type each partition is built from, same source.
 MACHINE_TYPES = {p: f["machine_type"] for p, f in machines.GCP_FAMILIES.items()}
 
-#: Physical cores per AWS compute instance type. An unlisted type falls back to the
-#: hpc7a.96xlarge figure and should be given an explicit ``tasks_per_node``.
+#: Physical cores per AWS compute instance type. A type not listed in
+#: ``machines.AWS_FAMILIES`` needs an explicit ``tasks_per_node``.
 AWS_TASKS_PER_NODE = {t: f["cores"] for t, f in machines.AWS_FAMILIES.items()}
-
-#: The AWS counterpart of h4d-standard-192: 192 physical cores with EFA.
-DEFAULT_AWS_COMPUTE_INSTANCE_TYPE = "hpc7a.96xlarge"
 
 #: Compute-node ceilings by environment, mirroring DEFAULT_MAX_NODES on GCP.
 DEFAULT_AWS_MAX_NODES = {"prod": 50, "dev": 5}
@@ -488,7 +485,22 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
     dev = _dev(entry, alias)
     ident = f"{code}{zone_letter}{'-dev' if dev else ''}"
     cluster_name = entry.get("cluster_name") or f"cesm-{code}{zone_letter}{'-dev' if dev else '-prod'}"
-    compute_type = entry.get("compute") or DEFAULT_AWS_COMPUTE_INSTANCE_TYPE
+    compute_type = entry.get("compute")
+    if not compute_type:
+        # No default: which type to run is a capacity and cost decision for the
+        # operator (or a capacity hunt), not something climorc should pick for them.
+        raise ClimorcError(
+            f"AWS cluster '{alias}' names no compute instance type. Set `compute:` "
+            f"(known types: {', '.join(machines.AWS_FAMILIES)})."
+        )
+    tasks_per_node = entry.get("tasks_per_node") or AWS_TASKS_PER_NODE.get(compute_type)
+    if not tasks_per_node:
+        # A guessed rank count is the #223 failure: CESM would place the wrong number of
+        # ranks on every node.
+        raise ClimorcError(
+            f"AWS cluster '{alias}': climorc does not know how many cores {compute_type} "
+            "has. Set `tasks_per_node:`, or add the type to machines.AWS_FAMILIES."
+        )
 
     cfg = {
         "alias": alias,
@@ -508,7 +520,7 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         or entry.get("bucket")
         or f"{prefix}-model-data-{code}{'-dev' if dev else ''}",
         "compute_instance_type": compute_type,
-        "tasks_per_node": entry.get("tasks_per_node") or AWS_TASKS_PER_NODE.get(compute_type, 192),
+        "tasks_per_node": tasks_per_node,
         "compute_max_count": entry.get("nodes") or DEFAULT_AWS_MAX_NODES["dev" if dev else "prod"],
         # Conventions, so a new cluster does not have to restate them. AGENTS.md
         # documents the secret name as {deployment_name}-scripts-checksums; the key

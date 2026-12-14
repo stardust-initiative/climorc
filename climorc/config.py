@@ -250,7 +250,6 @@ class AWSSettings(BaseSettings):
     # are analysis boxes, not tied to a cluster; mount others on demand via
     # `climorc aws ws mount`. Override with CLIMORC_AWS_WS_DEFAULT_BUCKET.
     ws_default_bucket: str | None = None
-    tasks_per_node: int = 192
     default_cluster: str = _cloud_default_cluster("aws")
 
     @model_validator(mode="after")
@@ -329,8 +328,6 @@ class GCPSettings(BaseSettings):
     # are analysis boxes, not tied to a cluster; mount others on demand via
     # `climorc gcp ws mount`. Override with CLIMORC_GCP_WS_DEFAULT_BUCKET.
     ws_default_bucket: str | None = None
-    h3_tasks_per_node: int = 88
-    c2d_tasks_per_node: int = 112
     default_cluster: str = _cloud_default_cluster("gcp")
 
     @model_validator(mode="after")
@@ -566,20 +563,16 @@ class CostSettings(BaseSettings):
 
     @property
     def partition_instance_types(self) -> dict:
-        """Slurm partition -> instance type, per cloud. Used to price a job from
-        its `sacct` partition. The AWS cluster template defines three queues, not
-        one; a partition missing here prices as `unknown` (#112). Mirrored by
-        `instance_for_partition` in shared/cost-monitoring/adapters/slurm/cost_epilog.sh
-        -- keep the two in step."""
+        """Slurm partition -> instance type, per cloud: what a job is priced by, from its
+        `sacct` partition. Derived from ``machines`` so it cannot disagree with what the
+        clusters are built from (#228).
+
+        AWS's `production` queue runs each cluster's own `compute:`, so it is not in
+        this map: ``cost.instance_for_partition`` resolves it per cluster. Mirrored by
+        `cost-epilog-env`, which writes COST_PARTITION_INSTANCE for the Slurm epilog."""
         return {
-            # Derived from the capability table rather than restated, so the queue list
-            # cannot disagree with the one CIME renders from (#228).
-            "aws": {q: (t or registry.DEFAULT_AWS_COMPUTE_INSTANCE_TYPE) for q, t in machines.AWS_QUEUES.items()},
-            "gcp": {
-                "h4d": "h4d-standard-192",
-                "h3": "h3-standard-88",
-                "c2d": "c2d-highcpu-112",
-            },
+            "aws": {q: t for q, t in machines.AWS_QUEUES.items() if t},
+            "gcp": {p: f["machine_type"] for p, f in machines.GCP_FAMILIES.items()},
         }
 
 

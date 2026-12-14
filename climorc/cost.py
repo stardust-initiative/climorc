@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 import typer
 
 from climorc.config import settings
+from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
 
 app = typer.Typer(help="Cost — manual per-job backfill into the native store (BigQuery / S3)")
@@ -96,9 +97,33 @@ def parse_sacct(output: str) -> list[dict]:
     return rows
 
 
-def instance_for_partition(cloud: str, partition: str) -> str:
-    """Map a Slurm partition to an instance type (fleet map in config)."""
+def _aws_production_type(cluster: str) -> str:
+    """The instance type AWS cluster ``cluster`` (its cluster_name) runs `production` on."""
+    try:
+        configs = settings.aws.cluster_configs.values()
+    except Exception:  # noqa: BLE001 -- no or broken registry: price it as unknown
+        return ""
+    return next((c.get("compute_instance_type", "") for c in configs if c.get("cluster_name") == cluster), "")
+
+
+def instance_for_partition(cloud: str, partition: str, cluster: str = "") -> str:
+    """Map a Slurm partition to an instance type, or ``unknown``.
+
+    AWS's `production` queue runs the cluster's own `compute:`, so it needs the cluster.
+    """
+    if cloud == "aws" and partition == "production":
+        return _aws_production_type(cluster) or "unknown"
     return settings.cost.partition_instance_types.get(cloud, {}).get(partition, "unknown")
+
+
+def partition_map(cloud: str, cluster: str = "") -> dict[str, str]:
+    """Every partition of a cluster and the type it runs, for the epilog's env."""
+    out = dict(settings.cost.partition_instance_types.get(cloud, {}))
+    if cloud == "aws":
+        production = _aws_production_type(cluster)
+        if production:
+            out = {"production": production, **out}
+    return out
 
 
 def build_records(rows: list[dict], *, cloud: str, cluster: str, inserted_at: str | None = None) -> list[JobRecord]:
@@ -114,7 +139,7 @@ def build_records(rows: list[dict], *, cloud: str, cluster: str, inserted_at: st
                 cluster=cluster,
                 cloud=cloud,
                 partition=row.get("partition", ""),
-                instance_type=instance_for_partition(cloud, row.get("partition", "")),
+                instance_type=instance_for_partition(cloud, row.get("partition", ""), cluster),
                 user=row.get("user", ""),
                 job_name=row.get("jobname", ""),
                 state=row.get("state", ""),
@@ -188,10 +213,28 @@ def list_config() -> None:
     console.print("\n[cyan]Partition → instance[/cyan]")
     for cloud, m in cost.partition_instance_types.items():
         console.print(f"  {cloud}: {m}")
+    console.print("  aws production: each cluster's `compute:`")
     console.print(
         "\n[dim]GCP target: bq insert <project>:cost_monitoring.job_costs · "
         "AWS target: s3://<bucket>/per-job/ (Athena job_costs)[/dim]"
     )
+
+
+@app.command("epilog-env")
+def epilog_env(
+    cluster: str = typer.Option(..., "--cluster", help="Cluster name, as `climorc cost list` shows it"),
+) -> None:
+    """Print the partition settings for the controller's /etc/default/cost-epilog.
+
+    The epilog has no built-in partition map: without COST_PARTITION_INSTANCE every job
+    prices as `unknown`. Add COST_BQ_TABLE (GCP) or COST_S3_URI (AWS) beside these.
+    """
+    meta = settings.cost.clusters.get(cluster)
+    if meta is None:
+        raise ClimorcError(f"no cluster named '{cluster}'. Known: {', '.join(settings.cost.clusters)}")
+    cloud = meta["cloud"]
+    pairs = ",".join(f"{p}={t}" for p, t in partition_map(cloud, cluster).items())
+    print(f"COST_CLOUD={cloud}\nCOST_CLUSTER={cluster}\nCOST_PARTITION_INSTANCE={pairs}")
 
 
 @app.command("backfill")

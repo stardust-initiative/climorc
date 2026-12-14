@@ -25,7 +25,6 @@ class TestBuiltInDefaults:
         assert s.ws_ebs_volume_size == 500
         assert s.iam_instance_profile == "ParallelClusterS3Access"
         assert s.s3_bucket == "myorg-cesm-data"
-        assert s.tasks_per_node == 192
         assert s.default_cluster == "delta"
 
     def test_aws_cluster_config_eun1(self):
@@ -72,8 +71,6 @@ class TestBuiltInDefaults:
         assert s.ws_boot_disk_size == "100GB"
         assert s.image_family == "cesm-slurm-rocky9"
         assert s.ws_default_bucket == "myorg-model-data-xxw1"  # the default cluster's
-        assert s.h3_tasks_per_node == 88
-        assert s.c2d_tasks_per_node == 112
         assert s.default_cluster == "alpha"
 
     def test_gcp_cluster_config_euw4(self):
@@ -237,13 +234,13 @@ class TestTypeValidation:
             AWSSettings()
 
     def test_int_coercion_from_string(self, monkeypatch):
-        monkeypatch.setenv("CLIMORC_GCP_H3_TASKS_PER_NODE", "100")
+        monkeypatch.setenv("CLIMORC_GCP_DEFAULT_BOOT_DISK_SIZE", "100")
 
         from climorc.config import GCPSettings
 
         s = GCPSettings()
-        assert s.h3_tasks_per_node == 100
-        assert isinstance(s.h3_tasks_per_node, int)
+        assert s.default_boot_disk_size == 100
+        assert isinstance(s.default_boot_disk_size, int)
 
 
 class TestDefaultsFromTheRegistry:
@@ -290,7 +287,9 @@ class TestDefaultsFromTheRegistry:
     def test_a_single_cluster_is_the_default_without_naming_it(self, monkeypatch):
         import climorc.config as config
 
-        monkeypatch.setattr(config, "_CLUSTERS", {"aws": {"clusters": {"only": {"zone": "xx-north-1c"}}}})
+        monkeypatch.setattr(
+            config, "_CLUSTERS", {"aws": {"clusters": {"only": {"zone": "xx-north-1c", "compute": "hpc7a.96xlarge"}}}}
+        )
         # default_cluster's field default is bound at import; this registry names none.
         assert config.AWSSettings(_env_file=None, default_cluster="").default_region == "xx-north-1"
 
@@ -371,13 +370,11 @@ class TestBridgeBackwardCompatibility:
 
     def test_gcp_bridge_constants(self):
         from climorc.gcp import (
-            GCP_C2D_TASKS_PER_NODE,
             GCP_DEFAULT_BOOT_DISK_SIZE,
             GCP_DEFAULT_MACHINE_TYPE,
             GCP_DEFAULT_SERVICE_ACCOUNT,
             GCP_DEFAULT_SSH_USER,
             GCP_DEFAULT_ZONE,
-            GCP_H3_TASKS_PER_NODE,
             get_cluster_config,
         )
 
@@ -386,8 +383,6 @@ class TestBridgeBackwardCompatibility:
         assert isinstance(GCP_DEFAULT_BOOT_DISK_SIZE, int) and GCP_DEFAULT_BOOT_DISK_SIZE > 0
         assert isinstance(GCP_DEFAULT_SERVICE_ACCOUNT, str)
         assert isinstance(GCP_DEFAULT_SSH_USER, str) and GCP_DEFAULT_SSH_USER
-        assert isinstance(GCP_H3_TASKS_PER_NODE, int) and GCP_H3_TASKS_PER_NODE > 0
-        assert isinstance(GCP_C2D_TASKS_PER_NODE, int) and GCP_C2D_TASKS_PER_NODE > 0
 
         # Test cluster config retrieval via bridge
         cfg = get_cluster_config("alpha")

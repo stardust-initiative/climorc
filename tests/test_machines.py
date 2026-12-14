@@ -2,7 +2,7 @@
 
 import yaml
 
-from climorc import machines, registry
+from climorc import machines, registry, workspace
 from climorc.exceptions import ClimorcError
 from climorc.utils.paths import tool_root
 
@@ -84,33 +84,28 @@ def test_intel_family_does_not_claim_the_amd_march():
 # --- AWS queues: one source, asserted against the template (#228) ---------- #
 
 
-def test_aws_queue_list_matches_the_parallelcluster_template():
-    """AWS_QUEUES and cluster-config.yaml.tftpl must name the same queues.
+def test_aws_template_hardcodes_no_instance_type():
+    """The template takes every queue's type as input: machines.py is the only source.
 
-    They disagreed before: the template defined three, the CIME machine file described
-    one, and every job on a 48xl queue was told it had 192 ranks per node on 96-core
-    hardware (#223/#225, on AWS). Pinning the two together is what stops that returning.
+    Before, the two fallback queues were literals in both the template and AWS_QUEUES,
+    and the CIME machine file described a third value for all of them (#223/#225/#228).
     """
     import re
 
     tpl = (tool_root() / "aws/terraform/cesm-hpc/templates/cluster-config.yaml.tftpl").read_text()
-    # Queue names sit at one indent under SlurmQueues; compute-resource names are deeper.
-    in_queues = tpl.split("SlurmQueues:", 1)[1]
-    names = re.findall(r"^    - Name: (\S+)", in_queues, re.M)
-    assert set(names) == set(machines.AWS_QUEUES), f"template has {names}, table has {list(machines.AWS_QUEUES)}"
+    literals = re.findall(r"InstanceType: (?!\$\{)(\S+)", tpl.split("SlurmQueues:", 1)[1])
+    assert literals == [], f"compute queues hardcode {literals}"
 
 
-def test_aws_fallback_queue_instance_types_match_the_template():
-    """The two fixed queues' instance types are hardcoded in both places; keep them equal."""
-    tpl = (tool_root() / "aws/terraform/cesm-hpc/templates/cluster-config.yaml.tftpl").read_text()
-    for queue, instance_type in machines.AWS_QUEUES.items():
-        if instance_type is None:
-            continue  # production resolves from the registry's `compute:`
-        assert f"InstanceType: {instance_type}" in tpl, f"{queue}: {instance_type} not in the template"
+def test_rendered_aws_queues_are_the_table():
+    """The rendered tfvars carry exactly AWS_QUEUES' fixed queues, in order."""
+    cfg = registry.normalize_aws("x", {"zone": "xx-north-1b", "compute": "hpc7a.96xlarge"}, prefix="p", profile="")
+    queues = workspace.aws_tfvars(cfg, prefix="p")["fallback_queues"]
+    assert [(q["name"], q["instance_type"]) for q in queues] == [(q, t) for q, t in machines.AWS_QUEUES.items() if t]
 
 
 def test_every_aws_queue_type_is_in_the_capability_table():
-    """A queue whose type is untabulated would silently price and size as hpc7a.96xlarge."""
+    """A queue whose type is untabulated could not be sized or priced."""
     for queue, instance_type in machines.AWS_QUEUES.items():
         if instance_type is None:
             continue

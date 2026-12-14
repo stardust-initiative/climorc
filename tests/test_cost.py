@@ -43,7 +43,10 @@ def test_parse_sacct_drops_steps():
 
 def test_instance_for_partition():
     assert cost.instance_for_partition("gcp", "h4d") == "h4d-standard-192"
-    assert cost.instance_for_partition("aws", "production") == "hpc7a.96xlarge"
+    # `production` runs each cluster's own `compute:`, so it resolves per cluster.
+    assert cost.instance_for_partition("aws", "production", "cesm-xxn1b-prod") == "hpc7a.96xlarge"
+    assert cost.instance_for_partition("aws", "production") == "unknown"
+    assert cost.instance_for_partition("aws", "hpc6a-48xl") == "hpc6a.48xlarge"
     assert cost.instance_for_partition("gcp", "nope") == "unknown"
 
 
@@ -142,7 +145,10 @@ def test_cluster_map_works_for_short_form_entries(tmp_path, monkeypatch):
             "default_cluster": "alpha",
             "clusters": {"alpha": {"zone": "xx-west1-b", "partitions": {"h4d": {"default": True}}}},
         },
-        "aws": {"default_cluster": "delta", "clusters": {"delta": {"zone": "xx-north-1b"}}},
+        "aws": {
+            "default_cluster": "delta",
+            "clusters": {"delta": {"zone": "xx-north-1b", "compute": "hpc7a.96xlarge"}},
+        },
     }
     path = tmp_path / "clusters.yaml"
     path.write_text(_yaml.safe_dump(registry_doc))
@@ -156,3 +162,11 @@ def test_cluster_map_works_for_short_form_entries(tmp_path, monkeypatch):
     finally:
         monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
         importlib.reload(cfgmod)
+
+
+def test_epilog_env_names_every_partition_of_the_cluster(capsys):
+    cost.epilog_env(cluster="cesm-xxn1b-prod")
+    out = capsys.readouterr().out
+    assert "COST_CLOUD=aws\n" in out
+    line = next(ln for ln in out.splitlines() if ln.startswith("COST_PARTITION_INSTANCE="))
+    assert line.split("=", 1)[1] == "production=hpc7a.96xlarge,hpc7a-48xl=hpc7a.48xlarge,hpc6a-48xl=hpc6a.48xlarge"

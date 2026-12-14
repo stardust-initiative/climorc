@@ -81,18 +81,6 @@ data "aws_availability_zones" "available" {
 variable "aws_region" {
   description = "AWS region to deploy resources"
   type        = string
-
-  validation {
-    condition = contains([
-      "us-east-1",
-      "us-east-2",
-      "us-west-2",
-      "eu-north-1",
-      "eu-west-1",
-      "ap-northeast-1"
-    ], var.aws_region)
-    error_message = "Selected region does not support hpc6a.48xlarge instances."
-  }
 }
 
 variable "aws_profile" {
@@ -191,12 +179,19 @@ variable "existing_vpc_name" {
 
 variable "compute_instance_type" {
   description = <<-EOT
-    Instance type for the `production` compute queue. Defaults to hpc7a.96xlarge:
-    192 physical cores + EFA, the AWS counterpart of GCP's h4d-standard-192, which is
-    what `tasks_per_node = 192` assumes. Change it and change tasks-per-node with it.
+    Instance type for the `production` compute queue: the cluster's `compute:` in
+    clusters.yaml. Change it and change tasks-per-node with it.
   EOT
   type        = string
-  default     = "hpc7a.96xlarge"
+}
+
+variable "fallback_queues" {
+  description = "Extra Slurm queues beside `production`, in order. climorc renders them from climorc/machines.py (AWS_QUEUES)."
+  type = list(object({
+    name          = string
+    instance_type = string
+  }))
+  default = []
 }
 
 variable "head_node_instance_type" {
@@ -368,6 +363,7 @@ module "cluster" {
 
   # Sizing
   compute_instance_type   = var.compute_instance_type
+  fallback_queues         = var.fallback_queues
   head_node_instance_type = var.head_node_instance_type
   compute_max_count       = var.compute_max_count
 

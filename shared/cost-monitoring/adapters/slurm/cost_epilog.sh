@@ -19,7 +19,7 @@
 #   COST_CLOUD=aws|gcp                 COST_CLUSTER=<name>
 #   GCP: COST_BQ_TABLE=project:dataset.job_costs
 #   AWS: COST_S3_URI=s3://bucket/per-job          (uses the instance role)
-#   COST_PARTITION_INSTANCE="h4d=h4d-standard-192,c2d=c2d-highcpu-112,…"
+#   COST_PARTITION_INSTANCE="<partition>=<instance type>,…"  (`climorc cost epilog-env`)
 #       fleet-specific partition→instance map (falls back to a built-in default)
 # =============================================================================
 set -uo pipefail
@@ -43,7 +43,9 @@ EOF
     echo $(((10#${days} * 86400) + (10#${hh:-0} * 3600) + (10#${mm:-0} * 60) + 10#${ss:-0}))
 }
 
-# Partition -> instance type. Fleet map from $COST_PARTITION_INSTANCE, else default.
+# Partition -> instance type, from $COST_PARTITION_INSTANCE (`climorc cost epilog-env`
+# prints it). There is no built-in map: a type guessed here would price a job on the
+# wrong hardware, so an unmapped partition is `unknown`.
 instance_for_partition() {
     local part="$1" map="${COST_PARTITION_INSTANCE:-}" kv
     if [ -n "${map}" ]; then
@@ -55,15 +57,7 @@ instance_for_partition() {
             }
         done
     fi
-    case "${part}" in
-        h4d) echo "h4d-standard-192" ;;
-        h3) echo "h3-standard-88" ;;
-        c2d) echo "c2d-highcpu-112" ;;
-        production | queue1 | compute) echo "hpc7a.96xlarge" ;;
-        hpc7a-48xl) echo "hpc7a.48xlarge" ;;
-        hpc6a-48xl) echo "hpc6a.48xlarge" ;;
-        *) echo "unknown" ;;
-    esac
+    echo "unknown"
 }
 
 # Build the per-job JSON line from positional fields.

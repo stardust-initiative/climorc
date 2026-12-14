@@ -68,7 +68,7 @@ head_node_root_volume_size = 100
 # Compute Node Configuration
 # -----------------------------------------------------------------------------
 
-compute_instance_type    = "hpc6a.48xlarge"
+compute_instance_type    = "<instance type>" # the cluster's `compute:` in clusters.yaml
 compute_root_volume_size = 50
 
 # Auto-scaling configuration

@@ -11,7 +11,9 @@ def gcp(alias="euw4", **entry):
 
 
 def aws(alias="eun1", **entry):
-    return registry.normalize_aws(alias, {"zone": "eu-north-1b", **entry}, prefix="acme", profile="acme")
+    return registry.normalize_aws(
+        alias, {"zone": "eu-north-1b", "compute": "hpc7a.96xlarge", **entry}, prefix="acme", profile="acme"
+    )
 
 
 @pytest.mark.parametrize(

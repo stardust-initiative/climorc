@@ -132,17 +132,6 @@ def gcp_family(partition: str) -> dict:
         raise ClimorcError(f"unknown GCP machine family '{partition}' (have: {', '.join(GCP_FAMILIES)})") from None
 
 
-def aws_family(instance_type: str) -> dict:
-    """Capabilities of an AWS compute instance type.
-
-    Unlisted types fall back to the hpc7a.96xlarge figures, matching the pre-existing
-    ``AWS_TASKS_PER_NODE`` behaviour: an operator naming an untabulated type should give
-    an explicit ``tasks_per_node``, and failing the whole render would be worse than
-    deriving a documented default.
-    """
-    return AWS_FAMILIES.get(instance_type, AWS_FAMILIES["hpc7a.96xlarge"])
-
-
 def cores(partition: str) -> int:
     """Physical cores per node -- what CESM wants for NTASKS."""
     return gcp_family(partition)["cores"]

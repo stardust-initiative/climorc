@@ -14,13 +14,13 @@ setup() {
     [ "$(elapsed_to_seconds 2-01:01:01)" -eq $((2 * 86400 + 3661)) ]
 }
 
-@test "instance_for_partition: built-in default map" {
-    [ "$(instance_for_partition h4d)" = "h4d-standard-192" ]
-    [ "$(instance_for_partition compute)" = "hpc7a.96xlarge" ]
-    [ "$(instance_for_partition nope)" = "unknown" ]
+@test "instance_for_partition: no built-in map, so unmapped is unknown" {
+    unset COST_PARTITION_INSTANCE
+    [ "$(instance_for_partition h4d)" = "unknown" ]
+    [ "$(instance_for_partition production)" = "unknown" ]
 }
 
-@test "instance_for_partition: env override wins" {
+@test "instance_for_partition: reads the env map" {
     # read by the sourced function, not locally — silence the false "unused"
     # shellcheck disable=SC2034
     export COST_PARTITION_INSTANCE="h4d=custom-192,gpu=a3-highgpu-8g"

@@ -184,7 +184,7 @@ aws:
 | Ansible inventory + `group_vars` | rendered from the entry |
 | tasks per node | **Physical cores** of the default partition (GCP: h4d 192, h3 88, c2d 56) or the compute instance type (AWS: hpc7a.96xlarge 192, .48xlarge 96). c2d-highcpu-112 is 112 vCPUs over 56 cores — CESM wants one rank per core |
 | node ceilings | GCP prod 50/20/20, dev 5/5/5. AWS prod 50, dev 5 |
-| AWS compute instance type | `hpc7a.96xlarge` — 192 cores + EFA, the counterpart of GCP's `h4d-standard-192`. Set `compute:` to change it; tasks-per-node follows |
+| AWS compute instance type | **Required**: set `compute:`. There is no default, because which type to run is a capacity and cost choice. Tasks-per-node follows from `climorc/machines.py`; for a type not listed there, also set `tasks_per_node:` |
 | AWS availability zone, project name, key pair, checksums secret | from `zone` and the naming conventions |
 
 Every one of those accepts an explicit override (`cluster_name:`, `bucket:`,

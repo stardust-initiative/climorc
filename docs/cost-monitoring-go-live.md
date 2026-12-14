@@ -47,8 +47,10 @@ project (GCP) or region and profile (AWS). The rest goes in
 Then install the **Slurm adapter** emitter on the controller:
 ```bash
 sudo install -m0755 shared/cost-monitoring/adapters/slurm/cost_epilog.sh /usr/local/sbin/cost_epilog.sh
-# /etc/default/cost-epilog:  COST_CLOUD=gcp  COST_CLUSTER=<name>  COST_BQ_TABLE=<project>:cost_monitoring.job_costs
-#   (AWS: COST_CLOUD=aws  COST_S3_URI=s3://<bucket>/per-job)
+# /etc/default/cost-epilog: start from `climorc cost epilog-env --cluster <name>`
+#   (COST_CLOUD, COST_CLUSTER and COST_PARTITION_INSTANCE, the partition -> instance
+#   type map; without it every job prices as `unknown`), then add the sink:
+#   COST_BQ_TABLE=<project>:cost_monitoring.job_costs   (AWS: COST_S3_URI=s3://<bucket>/per-job)
 # slurm.conf: EpilogSlurmctld=/usr/local/sbin/cost_epilog.sh  → scontrol reconfigure
 ```
 

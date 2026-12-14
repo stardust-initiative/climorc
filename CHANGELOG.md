@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Terraform allowlists: the AWS region list (claimed hpc6a support) and the GCP h4d
+  region list; GCP's unused `compute_machine_type` variable and its own type list.
+  They were checked-in inventory, and they went stale (#239).
+- The dead settings `CLIMORC_AWS_TASKS_PER_NODE`, `CLIMORC_GCP_H3_TASKS_PER_NODE` and
+  `CLIMORC_GCP_C2D_TASKS_PER_NODE`. Nothing read them, and the c2d value (112) was the
+  vCPU count, not the 56 cores (#223).
+
 - The `moved.tf` state-migration blocks: `{aws,gcp}/terraform/cesm-hpc/extras/moved.tf` and
   `modules/cluster/moved.tf`. They moved resources from a pre-module layout that only
   one organisation's state ever had. **Before upgrading, remove `extra_files: [moved.tf]`
@@ -34,6 +41,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must point at a copy in the config root (`climorc clusters render` produces one).
 
 ### Changed
+
+- **Breaking:** an AWS cluster must name its `compute:` instance type. The default
+  (`hpc7a.96xlarge`) is gone: which type to run is a capacity and cost choice. A type
+  not in `climorc/machines.py` must also set `tasks_per_node:`; climorc no longer
+  guesses 192.
+- `climorc/machines.py` is the only place instance types are defined. The AWS
+  template's two fallback queues are now rendered from `AWS_QUEUES` (the
+  `fallback_queues` input; the ParallelCluster config is byte-identical). The cost
+  partition map is derived from the same table, and AWS `production` resolves per
+  cluster.
+- The Slurm cost epilog has no built-in partition map, so an unmapped partition
+  prices as `unknown`. `climorc cost epilog-env --cluster <name>` prints the
+  `/etc/default/cost-epilog` lines, including COST_PARTITION_INSTANCE. **Add it to
+  any controller running the epilog**, or new jobs price as `unknown`.
 
 - Templates and scripts no longer default to a region. Each value is now required or
   derived from where it runs:

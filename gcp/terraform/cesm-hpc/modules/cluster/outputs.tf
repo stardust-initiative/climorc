@@ -152,7 +152,6 @@ output "cluster_details" {
     deployment_name      = var.deployment_name
     region               = var.region
     controller_type      = var.controller_machine_type
-    compute_type         = var.compute_machine_type
     max_nodes            = var.compute_max_count
     storage_capacity_gib = var.shared_storage_capacity_gib
     storage_mount        = var.shared_storage_mount_path

@@ -68,18 +68,20 @@ locals {
     compute_subnet_id             = module.networking.private_subnet_id
     compute_security_group        = module.security_groups.compute_node_security_group_id
     compute_instance_type         = var.compute_instance_type
-    compute_min_count             = var.compute_min_count
-    compute_max_count             = var.compute_max_count
-    compute_root_volume_size      = var.compute_root_volume_size
-    fsx_file_system_id            = local.fsx_file_system_id
-    fsx_storage_capacity          = var.fsx_storage_capacity
-    fsx_deployment_type           = var.fsx_deployment_type
-    fsx_per_unit_throughput       = var.fsx_per_unit_throughput
-    fsx_import_path               = local.fsx_import_path
-    fsx_export_path               = local.fsx_export_path
-    project_name                  = var.project_name
-    environment                   = var.environment
-    cluster_name                  = var.cluster_name
+    # JSON: the pcluster module takes template_vars as map(string).
+    fallback_queues          = jsonencode(var.fallback_queues)
+    compute_min_count        = var.compute_min_count
+    compute_max_count        = var.compute_max_count
+    compute_root_volume_size = var.compute_root_volume_size
+    fsx_file_system_id       = local.fsx_file_system_id
+    fsx_storage_capacity     = var.fsx_storage_capacity
+    fsx_deployment_type      = var.fsx_deployment_type
+    fsx_per_unit_throughput  = var.fsx_per_unit_throughput
+    fsx_import_path          = local.fsx_import_path
+    fsx_export_path          = local.fsx_export_path
+    project_name             = var.project_name
+    environment              = var.environment
+    cluster_name             = var.cluster_name
     # Slurm accounting (gated; the Database block is emitted only when enabled, which
     # requires a compute-fleet stop). DB infra is created by module.slurm_accounting.
     enable_slurm_accounting  = var.enable_slurm_accounting

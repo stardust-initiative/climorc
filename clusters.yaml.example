@@ -101,6 +101,7 @@ aws:
   clusters:
     eun1:
       zone: eu-north-1b
+      compute: hpc7a.96xlarge
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
       bucket: "{prefix}-cesm-data"
       # Genuinely account-specific — these cannot be derived and must be yours.
@@ -118,6 +119,7 @@ aws:
         enable_slurm_accounting: true
     eun1-dev:
       zone: eu-north-1b
+      compute: hpc7a.96xlarge
       # Dev stages SSM transfers through prod's bucket (one per account).
       ssm_bucket: "{prefix}-cesm-data"
       tfvars:
