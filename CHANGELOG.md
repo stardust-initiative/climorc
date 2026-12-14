@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Removed
 
 - Terraform allowlists: the AWS region list (claimed hpc6a support) and the GCP h4d
