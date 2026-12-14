@@ -208,11 +208,10 @@ bucket-sync.yaml
 # Account/org-specific inputs — real values stay local; ship *.example.
 # Real per-deployment tfvars carry account IDs / AMIs / project names.
 terraform.tfvars
+# ...except the render snapshot's, which are fictional and are the test's expected output.
+!tests/snapshots/**/terraform.tfvars
 
 # Terraform partial-backend config: the state bucket (and AWS profile) that the
 # tracked backend.tf deliberately omits. Ship backend.hcl.example, never this.
 backend.hcl
 
-# GCP dynamic-inventory files carry the literal GCP project (the gcp_compute
-# plugin cannot template it). Real values are gitignored; ship the .example.
-gcp/ansible/inventories/*/gcp_compute.yml

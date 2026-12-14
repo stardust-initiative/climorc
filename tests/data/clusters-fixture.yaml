@@ -1,0 +1,89 @@
+# A fictional registry that exercises every form the renderer supports.
+#
+# tests/test_render.py renders every cluster below and compares the result,
+# file by file, with tests/snapshots/. Nothing here is a real organisation, project
+# or region: the zones follow the cloud's naming format (which the renderer parses)
+# but name no region that exists, so the fixture can never be mistaken for, or drift
+# toward, anyone's real infrastructure.
+#
+# After an intended change to rendering, refresh the snapshot and review its diff:
+#
+#     UPDATE_SNAPSHOTS=1 uv run pytest tests/test_render.py
+
+prefix: acme
+
+gcp:
+  project: acme-hpc
+  default_cluster: alpha
+  clusters:
+    # The default shape, everything derived from the zone.
+    alpha:
+      zone: xx-west1-b
+      network: cesm-vpc-alpha
+    alpha-dev:
+      zone: xx-west1-b
+      network: cesm-vpc-dev
+    # A named shape, a controller override and an opt-in vendored patch.
+    beta:
+      zone: xx-east1-b
+      network: cesm-vpc-beta
+      shape: h4d
+      controller: n2-standard-8
+      patches: [slurm-gcp-topology-no-restart.patch]
+    beta-dev:
+      zone: xx-east1-b
+      network: cesm-vpc-beta-dev
+      shape: h4d
+      controller: n2-standard-8
+      # Overrides the derived name, e.g. to adopt an existing filesystem.
+      lustre_name: cesm-lustre-beta-dev
+      patches: [slurm-gcp-topology-no-restart.patch]
+    # A second cluster in an existing region, declaring `partitions:` directly rather
+    # than a shape. Its bucket is named because the derived one would collide (#230).
+    gamma:
+      zone: xx-east1-a
+      network: cesm-vpc-gamma
+      bucket: acme-model-data-gamma
+      partitions: {h4d: {default: true}, h3: {}, c2d: {}}
+      controller: n2-standard-8
+      patches: [slurm-gcp-topology-no-restart.patch]
+
+aws:
+  default_cluster: delta
+  clusters:
+    delta:
+      zone: xx-north-1b
+      # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
+      bucket: acme-cesm-data
+      tfvars:
+        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>
+        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
+        compute_root_volume_size: 100
+        enable_guardduty: true
+        manage_fsx_externally: true
+        deploy_pcluster_ui: false
+        secret_names:
+          - cesm-github-deploy-key
+          - extra-mods-deploy-key
+        create_accounting_db: true
+        enable_slurm_accounting: true
+    delta-dev:
+      zone: xx-north-1b
+      # Dev stages SSM transfers through prod's bucket (one per account).
+      ssm_bucket: acme-cesm-data
+      tfvars:
+        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>
+        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
+        compute_root_volume_size: 100
+        s3_input_bucket: acme-cesm-data
+        manage_fsx_externally: true
+        fsx_storage_capacity: 1200
+        head_node_instance_type: t3.xlarge
+        create_vpc: true
+        create_key_pair: false
+        create_ssm_document: false
+        analysis_workstation_role_name: ParallelClusterS3Access-dev
+        secret_names:
+          - cesm-github-deploy-key
+        enable_guardduty: false
+        deploy_pcluster_ui: false

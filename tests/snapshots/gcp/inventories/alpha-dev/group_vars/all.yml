@@ -1,0 +1,41 @@
+---
+# Rendered by climorc from the 'alpha-dev' registry entry. Edits are overwritten.
+prefix: '{{ lookup(''env'', ''CLIMORC_PREFIX'') | default(''myorg'', true) }}'
+ansible_user: '{{ lookup(''pipe'', ''gcloud compute os-login describe-profile --format="value(posixAccounts[0].username)"'') }}'
+deployment_name: alpha-dev
+cluster_name: cesmxxw1bd
+gcp_project: '{{ lookup(''env'', ''CLIMORC_GCP_PROJECT'') | default('''', true) }}'
+gcp_region: xx-west1
+gcp_zone: xx-west1-b
+environment_tier: dev
+cesm_input_bucket: gs://acme-model-data-xxw1-dev/input
+cesm_output_bucket: gs://acme-model-data-xxw1-dev
+config_machines_src: '{{ playbook_dir }}/../../terraform/cesm-hpc/configs/config_machines_h4d.xml'
+mach_base: gcp-cluster-toolkit
+cime_machines_template: '{{ playbook_dir }}/../templates/cime/config_machines.xml.j2'
+cluster_partitions:
+- name: h4d
+  machine_type: h4d-standard-192
+  cores: 192
+  rdma: true
+  march: znver3
+  mtune: znver3
+  max_nodes: 5
+  default: true
+- name: h3
+  machine_type: h3-standard-88
+  cores: 88
+  rdma: false
+  march: x86-64-v3
+  mtune: generic
+  max_nodes: 5
+  default: false
+- name: c2d
+  machine_type: c2d-highcpu-112
+  cores: 56
+  rdma: false
+  march: znver3
+  mtune: znver3
+  max_nodes: 5
+  default: false
+ansible_ssh_common_args: '''-o ProxyCommand="gcloud compute start-iap-tunnel %h 22 --listen-on-stdin --project={{ gcp_project }} --zone={{ gcp_zone }}"'''

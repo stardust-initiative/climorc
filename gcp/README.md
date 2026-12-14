@@ -135,7 +135,8 @@ on the existing generated dir — do **not** regenerate a live deployment with
 remote state and recreating live resources.
 
 ```bash
-cd gcp/terraform/cesm-hpc/deployments/<deployment>/gcluster-out/<deployment_name>/primary
+# The rendered root; `climorc clusters render <alias>` prints its path.
+cd ~/.cache/climorc/workspace/gcp/deployments/<alias>/gcluster-out/<deployment_name>/primary
 
 # 0. Back up the local state (it is the only copy of live state).
 cp terraform.tfstate /tmp/<deployment_name>.tfstate.bak

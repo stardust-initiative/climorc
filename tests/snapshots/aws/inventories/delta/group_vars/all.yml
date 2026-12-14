@@ -1,0 +1,39 @@
+---
+# Rendered by climorc from the 'delta' registry entry. Edits are overwritten.
+prefix: '{{ lookup(''env'', ''CLIMORC_PREFIX'') | default(''myorg'', true) }}'
+deployment_name: delta-prod
+cluster_name: cesm-xxn1b-prod
+aws_region: xx-north-1
+aws_profile: '{{ lookup(''env'', ''CLIMORC_AWS_DEFAULT_PROFILE'') | default('''', true) }}'
+environment_tier: prod
+ansible_aws_ssm_bucket_name: acme-cesm-data
+ansible_aws_ssm_profile: '{{ lookup(''env'', ''CLIMORC_AWS_DEFAULT_PROFILE'') | default(omit, true) }}'
+cesm_input_bucket: s3://acme-cesm-data/cesm-input
+cesm_output_bucket: s3://acme-cesm-data
+cluster_partitions:
+- name: production
+  machine_type: hpc7a.96xlarge
+  cores: 192
+  rdma: false
+  march: znver3
+  mtune: znver3
+  max_nodes: 50
+  default: true
+- name: hpc7a-48xl
+  machine_type: hpc7a.48xlarge
+  cores: 96
+  rdma: false
+  march: znver3
+  mtune: znver3
+  max_nodes: 50
+  default: false
+- name: hpc6a-48xl
+  machine_type: hpc6a.48xlarge
+  cores: 96
+  rdma: false
+  march: znver3
+  mtune: znver3
+  max_nodes: 50
+  default: false
+mach_base: aws-pcluster
+cime_machines_template: '{{ playbook_dir }}/../templates/cime/config_machines.xml.j2'

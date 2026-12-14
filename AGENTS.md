@@ -52,25 +52,24 @@ have a remote backend (the workspace is a cache), and its `.tf` files must be in
 pyproject's `force-include`; tests fail otherwise. The AWS account bootstrap
 (`aws/terraform/bootstrap-account-access.tf`) is deliberately not one of them: it
 grants account-wide admin and is run once by hand (docs/aws-account-bootstrap.md).
-`tests/test_render_matches_repo.py` renders the example registry
-`tests/data/clusters-minimal.yaml` and pins the output against the deployment
-directories checked in under `terraform/cesm-hpc/deployments/` and
-`ansible/inventories/` — treat those as the golden copies of what the renderer must
-produce. They are test fixtures built from neutral placeholders (`myorg`,
-`my-gcp-project`), not real deployments. An entry that names a
-`deployment_dir`/`ansible_inventory` is used as written instead (the older schema).
+`tests/test_render.py` renders the fictional registry `tests/data/clusters-fixture.yaml`
+(made-up org, project and zones, covering every form the renderer supports) and
+compares every file and symlink with `tests/snapshots/`. The repo carries no
+per-cluster deployment directories or inventories: every root is rendered from
+`clusters.yaml`. An entry that names a `deployment_dir`/`ansible_inventory` is used as
+written instead (the older schema).
 
-> **The checked-in roots are golden copies, not a second source of truth.** A change
-> to a blueprint or a deployment template must be made in **both** the template and
-> the committed copies, or the equivalence test fails. That is deliberate: it makes
-> every change to rendered infrastructure visible in review.
+> **The snapshot makes every change to rendered infrastructure visible in review.**
+> After an intended change to a template or the renderer, refresh it with
+> `UPDATE_SNAPSHOTS=1 uv run pytest tests/test_render.py` and review
+> `git diff tests/snapshots` as part of the change. An unintended change fails the test.
 
 Two rules for changing the renderer, both learned the hard way:
 
 - **The renderer is a schema for the deployment directory.** Anything a root needs has
   to be taught to `render_deployment`, and forgetting is *silent* — the cluster comes
-  up missing it and nothing errors. `test_rendered_root_carries_every_tracked_file`
-  fails if the renderer omits a file a committed root tracks; keep it passing.
+  up missing it and nothing errors. Add the file to the fixture's coverage so the
+  snapshot records it.
 - **Prefer a generic hook to a new branch.** `tfvars:` (Terraform inputs),
   `blueprint_vars:` (gcluster vars), `extra_files:` (`moved.tf` and friends) and
   `patches:` (vendored slurm-gcp fixes) already cover per-cluster variation. Reach for

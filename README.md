@@ -320,13 +320,10 @@ climorc/
 └── pyproject.toml           # Package configuration
 ```
 
-> **On `terraform/cesm-hpc/deployments/`**: the directories in there
-> (`eu-north-1b-*`, `europe-west4-b-*`, `us-central1-b-*`) are **reference
-> deployments** — a worked, known-good fleet, not a structure you are expected to
-> adopt. Deploy the subset you want, delete the rest, or copy the nearest one to
-> add your own region ([docs/new-deployment.md](docs/new-deployment.md)). What
-> `climorc` actually addresses is the **alias** in `clusters.yaml`; the directory
-> name is only a label.
+> **No deployment directories ship in this repo.** Every cluster's Terraform root
+> and Ansible inventory is rendered from its entry in `clusters.yaml` into the
+> workspace (`~/.cache/climorc/workspace`). `climorc clusters add -z <zone>` writes an
+> entry from what the zone offers; `climorc clusters render <alias>` shows the result.
 
 ## Development
 

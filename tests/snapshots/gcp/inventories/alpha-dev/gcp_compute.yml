@@ -1,0 +1,20 @@
+---
+# Rendered by climorc from the 'alpha-dev' registry entry. Edits are overwritten.
+plugin: google.cloud.gcp_compute
+projects:
+- acme-hpc
+zones:
+- xx-west1-b
+filters:
+- labels.slurm_cluster_name = cesmxxw1bd
+- labels.slurm_instance_role = controller
+- status = RUNNING
+auth_kind: application
+hostnames:
+- name
+compose:
+  ansible_host: name
+  ansible_python_interpreter: '''/usr/bin/python3.11'''
+  ansible_ssh_common_args: '''-o ProxyCommand="gcloud compute start-iap-tunnel %h 22 --listen-on-stdin --project=acme-hpc --zone=xx-west1-b"'''
+groups:
+  controller: labels['slurm_instance_role'] == 'controller'

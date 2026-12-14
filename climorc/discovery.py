@@ -7,8 +7,8 @@ between "two lines of YAML" and "read the configuration reference first".
 
 Resolution happens ONCE, here, and the answer is written down. Rendering never queries:
 a blueprint that changed shape because a cloud added a machine family would produce
-surprise `terraform plan` diffs on an unrelated run and break the render-matches-repo
-guarantee. This is the lockfile pattern (#224).
+surprise `terraform plan` diffs on an unrelated run and break the render
+snapshot. This is the lockfile pattern (#224).
 """
 
 from pathlib import Path

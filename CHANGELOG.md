@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The example deployment directories (`{aws,gcp}/terraform/cesm-hpc/deployments/*`) and
+  Ansible inventories (`{aws,gcp}/ansible/inventories/*`). Nothing read them at runtime:
+  every cluster is rendered from `clusters.yaml`. They were the test suite's golden
+  copies, named after one organisation's regions. Tests now render a fictional
+  registry (`tests/data/clusters-fixture.yaml`) and compare it with a snapshot
+  (`tests/snapshots/`), and CI validates rendered roots instead. A `clusters.yaml`
+  entry that sets `deployment_dir`/`ansible_inventory` to one of the removed paths
+  must point at a copy in the config root (`climorc clusters render` produces one).
+
 ### Changed
 
 - Per-cluster cost roots come from clusters.yaml. climorc used to ship one directory per

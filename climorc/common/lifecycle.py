@@ -133,7 +133,7 @@ def ansible_playbook_cmd(inventory: Path, hosts: str | None = None) -> list[str]
     # An org's CIME templates, when it ships any, reach the role as an extra-var rather
     # than a committed group_var: the path is absolute and machine-specific, so writing
     # it into a rendered inventory would make that inventory unportable and break the
-    # render-matches-repo comparison. Absent, the role uses climorc's own templates.
+    # render snapshot. Absent, the role uses climorc's own templates.
     org_templates = org_cesm_templates_dir()
     if org_templates:
         argv += ["-e", f"cime_templates_dir={org_templates}"]

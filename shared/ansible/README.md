@@ -37,22 +37,21 @@ shared/ansible/                 # cloud-agnostic — the bulk of the logic
 aws/ansible/                    # AWS specifics
 ├── ansible.cfg
 ├── playbooks/site.yml          # the controller play (role list below)
-├── inventories/<cluster>/      # eun1-dev, eun1-prod
-│   ├── aws_ec2.yml             # dynamic inventory (EC2 plugin, filters the controller)
-│   └── group_vars/all.yml      # cluster-specific vars
 └── roles/
     ├── aws-packages            # install observability packages (.deb, Ubuntu)
     └── aws-secrets             # render /etc/default/otelcol from AWS Secrets Manager
 
 gcp/ansible/                    # GCP specifics — same shape, distro-flipped
 ├── playbooks/site.yml
-├── inventories/<cluster>/      # euw4-dev, euw4-prod, usc1-dev, usc1-prod
-│   ├── gcp_compute.yml         # dynamic inventory (Compute plugin)
-│   └── group_vars/all.yml
 └── roles/
     ├── gcp-packages            # install observability packages (.rpm, Rocky)
     └── gcp-secrets             # render /etc/default/otelcol from GCP Secret Manager
 ```
+
+Inventories are not in the repo: each cluster's dynamic inventory (`aws_ec2.yml` /
+`gcp_compute.yml`) and `group_vars/all.yml` are rendered from its `clusters.yaml`
+entry into the workspace (`climorc clusters render <alias>` prints where).
+
 
 The shared roles are cloud-agnostic; the only cloud split is packaging
 (`{aws,gcp}-packages`) and secret retrieval (`{aws,gcp}-secrets`). Once a role
@@ -129,20 +128,16 @@ The combined deploy commands (e.g. `climorc aws cluster deploy eun1`) run
 To run a play directly (equivalent to what climorc does):
 
 ```bash
+climorc clusters render <alias>     # prints the rendered inventory's path
 cd gcp/ansible
-uv run ansible-playbook -i inventories/euw4-prod/gcp_compute.yml playbooks/site.yml
+uv run ansible-playbook -i <that inventory> playbooks/site.yml
 ```
 
 ## Adding a new cluster
 
-1. Create `{aws,gcp}/ansible/inventories/<cluster>/` with the dynamic inventory
-   file (`aws_ec2.yml` / `gcp_compute.yml`) and `group_vars/all.yml`, copying an
-   existing cluster of the same cloud.
-2. Register the cluster alias so `climorc {aws,gcp} cluster configure <alias>`
-   resolves it.
-3. Keep the inventory short code (`euw4-prod`, `eun1-dev`, …) aligned with the
-   Terraform deployment / bucket naming — see the consistency rules in
-   [`AGENTS.md`](../../AGENTS.md).
+Add an entry to `clusters.yaml` (`climorc clusters add <alias> -z <zone> --write`).
+Its inventory and `group_vars/all.yml` are rendered from that entry into the
+workspace; there is nothing to create under `ansible/`.
 
 ## Status
 

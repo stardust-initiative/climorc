@@ -1,0 +1,19 @@
+---
+# Rendered by climorc from the 'delta' registry entry. Edits are overwritten.
+plugin: amazon.aws.aws_ec2
+aws_profile: '{{ lookup(''env'', ''CLIMORC_AWS_DEFAULT_PROFILE'') | default('''', true) }}'
+regions:
+- xx-north-1
+filters:
+  tag:parallelcluster:cluster-name: cesm-xxn1b-prod
+  tag:parallelcluster:node-type: HeadNode
+  instance-state-name: running
+hostnames:
+- instance-id
+compose:
+  ansible_aws_ssm_instance_id: instance_id
+  ansible_connection: '''community.aws.aws_ssm'''
+  ansible_aws_ssm_region: '''xx-north-1'''
+  ansible_python_interpreter: '''/usr/bin/python3'''
+groups:
+  head_node: tags['parallelcluster:node-type'] == 'HeadNode'

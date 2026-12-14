@@ -195,73 +195,37 @@ climorc aws image build             # AWS CESM AMI  → note the resulting ami-.
 
 ## 6. Deploy the clusters
 
-Each deployment has its own directory under
-`{aws,gcp}/terraform/cesm-hpc/deployments/<region-zone>-<env>/` with a
-`terraform.tfvars.example` to copy and a `backend.tf` for remote state. Author
-the tfvars, then run the single `climorc … cluster deploy` command, which chains
-Terraform / `gcluster` + Ansible.
+A cluster is one entry in `clusters.yaml`, addressed by its **alias**. Its Terraform
+root, gcluster blueprint and Ansible inventory are rendered from that entry at deploy
+time; there is nothing to copy or hand-edit.
 
-> **These are reference deployments, not required structure.** The directories
-> that ship in this repo (`eu-north-1b-*`, `europe-west4-b-*`, `us-central1-b-*`)
-> are a worked, known-good fleet — one AWS region and two GCP regions, each with
-> a prod and (mostly) a dev. You are not expected to adopt those regions. Deploy
-> the ones you want, delete the ones you don't, and add your own by copying the
-> nearest match: see [docs/new-deployment.md](docs/new-deployment.md). The
-> directory name is just a label; the **alias** in `clusters.yaml` is what
-> `climorc` addresses.
+```bash
+climorc gcp partitions list -z <zone>           # what the zone offers (GCP)
+climorc clusters add <alias> -z <zone> --write  # add an entry derived from it
+climorc clusters render <alias>                 # optional: review the rendered root
+climorc gcp cluster deploy <alias>              # Terraform -> gcluster -> Ansible (~10-15 min)
+climorc aws cluster deploy <alias>              # Terraform (review the plan) -> Ansible over SSM
+```
 
-> **State backend — nothing to do.** Terraform backends can't interpolate
-> variables, so each root's tracked `backend.tf` holds only the state key/prefix
+An alias ending in `-dev` gets dev defaults (small node ceilings, an isolated VPC).
+Values that are genuinely account-specific (on AWS: `pcluster_role_arn`,
+`custom_ami_id` from step 5, `secret_names` that exist) go in the entry's `tfvars:`
+block; see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+> **State backend: nothing to do.** Terraform backends can't interpolate
+> variables, so each rendered root's `backend.tf` holds only the state key/prefix
 > and the bucket is passed at init time. `climorc … cluster deploy` derives it
 > from `CLIMORC_PREFIX` (`acme-tfstate`) and passes
 > `-backend-config=bucket=…` automatically, and so does `climorc tf` for the
 > roots that are not clusters (`bucket-sync`, the cost roots). See
 > [docs/CONFIGURATION.md](docs/CONFIGURATION.md#terraform-backends).
 
-### 6a. GCP prod (`cesm-euw4b`)
-
-```bash
-cd gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod
-cp terraform.tfvars.example terraform.tfvars
-# edit: project_id=acme-cesm, region/zone, deployment_name=cesm-euw4b,
-#       network_name, service_account_name, workstation_service_account_name
-#       (gcs_data_bucket stays "{prefix}-model-data-euw4" — climorc resolves it)
-cd -                                  # back to repo root
-climorc gcp cluster deploy euw4       # terraform apply → gcluster create/deploy → Ansible (~10–15 min)
-```
-
-### 6b. AWS prod (`cesm-eun1b-prod`)
-
-```bash
-cd aws/terraform/cesm-hpc/deployments/eu-north-1b-prod
-cp terraform.tfvars.example terraform.tfvars
-# edit: aws_profile=acme, aws_region=eu-north-1,
-#       pcluster_role_arn=arn:aws:iam::111122223333:role/PCAPIUserRole-...,
-#       cluster_name=cesm-eun1b-prod,
-#       custom_ami_id=ami-...   ← the AMI id from step 5
-#       secret_names=[...]      ← only secrets that exist (see step 3 note)
-#       (bucket + key names compose from CLIMORC_PREFIX — nothing to set)
-cd -
-climorc aws cluster deploy eun1       # terraform apply (review the plan) → Ansible over SSM
-```
-
 > **AWS FSx note.** The first S3↔Lustre metadata import can time out on a
 > populated bucket (`aws_fsx_data_repository_association` "timeout while waiting
-> for state to become AVAILABLE"). It usually finishes minutes later — just
-> **re-run `climorc aws cluster deploy eun1`** (Terraform is idempotent), or run
-> only `climorc aws cluster configure eun1` if just the Ansible step was skipped.
+> for state to become AVAILABLE"). It usually finishes minutes later: re-run
+> `climorc aws cluster deploy <alias>` (Terraform is idempotent), or run only
+> `climorc aws cluster configure <alias>` if just the Ansible step was skipped.
 > Details in [docs/cluster-create.md](docs/cluster-create.md).
-
-### 6c. GCP dev (ephemeral)
-
-```bash
-cd gcp/terraform/cesm-hpc/deployments/europe-west4-b-dev
-cp terraform.tfvars.example terraform.tfvars
-# edit: project_id, deployment_name=cesm-euw4b-dev, service/workstation SA names;
-#       create_vpc=true keeps it isolated from prod (gcs_data_bucket is templated)
-cd -
-climorc gcp cluster deploy euw4-dev   # reuses the EU image; ends in Ansible for the dev controller
-```
 
 ### Confirm each cluster is ready
 

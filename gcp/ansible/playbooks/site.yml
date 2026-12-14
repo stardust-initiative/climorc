@@ -6,7 +6,8 @@
 # Prefer the climorc entry point: `climorc gcp cluster configure <alias>`.
 #
 # Usage (from gcp/ansible/):
-#   uv run ansible-playbook -i inventories/euw4-dev/gcp_compute.yml playbooks/site.yml
+#   uv run ansible-playbook -i <inventory> playbooks/site.yml
+# where <inventory> is the rendered gcp_compute.yml `climorc clusters render <alias>` prints.
 
 - name: Configure GCP CESM cluster controller
   hosts: controller

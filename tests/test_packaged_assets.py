@@ -23,8 +23,8 @@ from climorc import registry, roots, workspace
 from climorc.utils.paths import tool_root
 
 REPO = tool_root()
-MINIMAL = yaml.safe_load((REPO / "tests" / "data" / "clusters-minimal.yaml").read_text())
-PREFIX = MINIMAL["prefix"]
+FIXTURE = yaml.safe_load((REPO / "tests" / "data" / "clusters-fixture.yaml").read_text())
+PREFIX = FIXTURE["prefix"]
 
 #: Directories a registry entry can name a file *inside* (``extra_files:``,
 #: ``patches:``). The renderer resolves the name against the tool tree and raises when
@@ -79,7 +79,7 @@ def test_wheel_ships_every_file_a_registry_entry_can_name(wheel_assets, relative
 
 @pytest.mark.parametrize(
     ("cloud", "alias"),
-    [("gcp", a) for a in MINIMAL["gcp"]["clusters"]] + [("aws", a) for a in MINIMAL["aws"]["clusters"]],
+    [("gcp", a) for a in FIXTURE["gcp"]["clusters"]] + [("aws", a) for a in FIXTURE["aws"]["clusters"]],
 )
 def test_every_cluster_renders_from_the_packaged_assets(wheel_assets, tmp_path, monkeypatch, cloud, alias):
     """Render each cluster with the tool tree pointed at the wheel, not the checkout.
@@ -91,11 +91,11 @@ def test_every_cluster_renders_from_the_packaged_assets(wheel_assets, tmp_path, 
     monkeypatch.setenv("CLIMORC_WORKSPACE", str(tmp_path / "ws"))
     monkeypatch.setattr(workspace, "tool_root", lambda: wheel_assets)
 
-    entry = MINIMAL[cloud]["clusters"][alias]
+    entry = FIXTURE[cloud]["clusters"][alias]
     if cloud == "gcp":
-        cfg = registry.normalize_gcp(alias, entry, prefix=PREFIX, project=MINIMAL["gcp"]["project"])
+        cfg = registry.normalize_gcp(alias, entry, prefix=PREFIX, project=FIXTURE["gcp"]["project"])
     else:
-        cfg = registry.normalize_aws(alias, entry, prefix=PREFIX, profile=MINIMAL["aws"].get("profile", ""))
+        cfg = registry.normalize_aws(alias, entry, prefix=PREFIX, profile=FIXTURE["aws"].get("profile", ""))
 
     dep = workspace.render_deployment(cfg, prefix=PREFIX)
 

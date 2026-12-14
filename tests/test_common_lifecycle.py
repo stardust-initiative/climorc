@@ -20,12 +20,15 @@ class TestIsProd:
 
 
 class TestPathHelpers:
-    def test_deployment_dir_is_absolute_and_real(self):
-        from climorc.common.lifecycle import deployment_dir
+    def test_deployment_dir_is_absolute_and_real(self, tmp_path, monkeypatch):
+        """An explicit ``deployment_dir`` resolves against the config root, not the tool."""
+        from climorc.common import lifecycle
 
-        p = deployment_dir({"deployment_dir": "gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod"})
+        (tmp_path / "deployments" / "my-cluster").mkdir(parents=True)
+        monkeypatch.setattr(lifecycle, "project_root", lambda: tmp_path)
+        p = lifecycle.deployment_dir({"deployment_dir": "deployments/my-cluster"})
         assert p.is_absolute()
-        assert str(p).endswith("gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod")
+        assert p == tmp_path / "deployments" / "my-cluster"
         assert p.is_dir()
 
     def test_ansible_dir(self):
@@ -37,14 +40,17 @@ class TestPathHelpers:
             assert d.name == "ansible"
             assert str(d).endswith(f"{cloud}/ansible")
 
-    def test_ansible_inventory_is_absolute_and_real(self):
-        from climorc.common.lifecycle import ansible_inventory
+    def test_ansible_inventory_is_absolute_and_real(self, tmp_path, monkeypatch):
+        """An explicit ``ansible_inventory`` resolves against the config root, as-is."""
+        from climorc.common import lifecycle
 
-        p = ansible_inventory({"ansible_inventory": "gcp/ansible/inventories/euw4-prod/gcp_compute.yml"})
+        inv = tmp_path / "inventories" / "my-cluster" / "gcp_compute.yml"
+        inv.parent.mkdir(parents=True)
+        inv.write_text("plugin: google.cloud.gcp_compute\n")
+        monkeypatch.setattr(lifecycle, "project_root", lambda: tmp_path)
+        p = lifecycle.ansible_inventory({"ansible_inventory": "inventories/my-cluster/gcp_compute.yml"})
         assert p.is_absolute()
-        # GCP inventories carry a literal project id, so they are gitignored and only
-        # the .example ships — a fresh clone (CI) has just the latter.
-        assert p.is_file() or p.with_name(p.name + ".example").is_file()
+        assert p == inv
 
     def test_playbook_cmd(self):
         from climorc.common.lifecycle import ansible_playbook_cmd

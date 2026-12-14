@@ -1,0 +1,8 @@
+project_id                       = "acme-hpc"
+region                           = "xx-west1"
+zone                             = "xx-west1-b"
+deployment_name                  = "cesm-xxw1b"
+network_name                     = "cesm-vpc-alpha"
+gcs_data_bucket                  = "acme-model-data-xxw1"
+service_account_name             = "cesm-xxw1b"
+workstation_service_account_name = "cesm-analysis-ws-xxw1b"

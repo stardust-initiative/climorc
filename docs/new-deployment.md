@@ -116,8 +116,9 @@ edit to that module plus new variables, reachable per cluster through `tfvars:`.
 
 `climorc/workspace.py` writes the deployment root, so **anything a root needs must be
 taught to the renderer** — and forgetting is silent: the cluster simply comes up
-missing it. `tests/test_render_matches_repo.py::test_rendered_root_carries_every_tracked_file`
-is the guard; it fails if the renderer omits something a committed root tracks. Prefer
+missing it. `tests/test_render.py` snapshots every rendered file and symlink for a
+fictional registry; extend `tests/data/clusters-fixture.yaml` so the snapshot records
+the new file, refresh it, and review the diff. Prefer
 the existing generic hooks (`extra_files:`, `patches:`) over adding a bespoke branch.
 
 ---

@@ -7,7 +7,7 @@ so climorc makes the call.
 Resolution happens **once**, here, and the answer is written into ``clusters.yaml``.
 Rendering never queries: a blueprint that changed shape because a cloud added a machine
 family would produce surprise ``terraform plan`` diffs on an unrelated run and break the
-render-matches-repo guarantee. This is the lockfile pattern (#224).
+render snapshot. This is the lockfile pattern (#224).
 """
 
 import typer

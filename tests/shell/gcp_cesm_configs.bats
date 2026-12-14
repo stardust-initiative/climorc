@@ -62,7 +62,7 @@ setup() {
     # every GCP deployment must consume that family (not the legacy cesm-slurm),
     # and none may be left on the bare family.
     local blueprints
-    blueprints=$(find "${REPO_ROOT}/gcp/terraform/cesm-hpc/deployments" -path "*/blueprints/cesm-slurm.yaml")
+    blueprints=$(find "${REPO_ROOT}/tests/snapshots/gcp/deployments" -path "*/blueprints/cesm-slurm.yaml")
     [ -n "${blueprints}" ]
     for bp in ${blueprints}; do
         run grep -E "family: cesm-slurm$" "$bp"
@@ -78,7 +78,7 @@ setup() {
     # be the deployment-specific name (cesm-usc1b, cesm-euw4b-dev, ...), not the
     # generic cesm-cluster placeholder. (issue #43)
     local blueprints
-    blueprints=$(find "${REPO_ROOT}/gcp/terraform/cesm-hpc/deployments" -path "*/blueprints/cesm-slurm.yaml")
+    blueprints=$(find "${REPO_ROOT}/tests/snapshots/gcp/deployments" -path "*/blueprints/cesm-slurm.yaml")
     [ -n "${blueprints}" ]
     for bp in ${blueprints}; do
         local dn
@@ -109,7 +109,7 @@ setup() {
     # 'gcluster destroy' orphan the ephemeral startup-scripts/slurm buckets.
     # (issue #92). Each blueprint's gcluster prefix must also stay aligned with
     # its deployment-layer prefix: gcp/cesm-hpc/<code> -> gcp/cesm-hpc-gcluster/<code>.
-    for dep in "${REPO_ROOT}"/gcp/terraform/cesm-hpc/deployments/*/; do
+    for dep in "${REPO_ROOT}"/tests/snapshots/gcp/deployments/*/; do
         local bp="${dep}blueprints/cesm-slurm.yaml"
         local be="${dep}backend.tf"
         assert_file_exists "$bp"
@@ -152,9 +152,10 @@ setup() {
     assert_success
     run grep -E 'default="true">h3</queue>' "$batch"
     assert_failure
-    # Both EU blueprints set h4d as the default Slurm partition.
-    for env in europe-west4-b-dev europe-west4-b-prod; do
-        local bp="${REPO_ROOT}/gcp/terraform/cesm-hpc/deployments/${env}/blueprints/cesm-slurm.yaml"
+    # A multi-partition blueprint (the default shape) sets h4d as the default
+    # Slurm partition. Checked on the rendered snapshot of the fixture clusters.
+    for alias in alpha alpha-dev; do
+        local bp="${REPO_ROOT}/tests/snapshots/gcp/deployments/${alias}/blueprints/cesm-slurm.yaml"
         # h4d partition block carries is_default: true
         run grep -A3 'partition_name: h4d' "$bp"
         assert_success

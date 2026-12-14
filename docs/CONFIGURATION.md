@@ -18,8 +18,10 @@ repo. See [SECURITY.md](../SECURITY.md).
 | **CLI runtime config** | `.env` | [`.env.example`](../.env.example) | the `climorc` CLI — `CLIMORC_*` env vars |
 | **Cluster registry** | `clusters.yaml` | `clusters.yaml.example` | which clusters exist (CLI) |
 | **Bucket-sync registry** | `bucket-sync.yaml` | `bucket-sync.yaml.example` | data-sync jobs (CLI **and** Terraform) |
-| **Infra inputs** | `terraform.tfvars` (per root) | `terraform.tfvars.example` | Terraform (`terraform apply`) |
-| **GCP Ansible inventory** | `gcp/ansible/inventories/*/gcp_compute.yml` | `gcp_compute.yml.example` | GCP controller discovery (Ansible) |
+| **Infra inputs** | `terraform.tfvars` (non-cluster roots) | `terraform.tfvars.example` | Terraform (`terraform apply`) |
+
+Cluster Terraform roots and Ansible inventories have no file of their own: both are
+rendered from the cluster's `clusters.yaml` entry into the workspace.
 
 Admin operations (image builds, cluster lifecycle, deploy keys) are `climorc`
 sub-commands driven by these same surfaces — there is no separate admin-config
@@ -271,15 +273,15 @@ directories forever:
 
 ```bash
 climorc clusters render usc1-dev            # prints where it wrote the root + inventory
-cp -r <that root> gcp/terraform/cesm-hpc/deployments/us-central1-b-dev
+cp -r <that root> deployments/usc1-dev    # anywhere in your config root
 ```
 
 then point the entry at what you copied:
 
 ```yaml
 usc1-dev:
-  deployment_dir: gcp/terraform/cesm-hpc/deployments/us-central1-b-dev
-  ansible_inventory: gcp/ansible/inventories/usc1-dev/gcp_compute.yml
+  deployment_dir: deployments/usc1-dev
+  ansible_inventory: inventories/usc1-dev/gcp_compute.yml
   # …the rest of the old-schema keys
 ```
 
@@ -345,27 +347,26 @@ field (or `CLIMORC_SYNC_GCP_PROJECT`) to the GCP project that runs the jobs.
 
 ## Infra inputs (Terraform `terraform.tfvars`)
 
-Every Terraform root reads a gitignored `terraform.tfvars` and ships a tracked
-`terraform.tfvars.example`. Copy the example in each root you deploy and fill in
-your values. The roots and their key account-specific variables:
+A cluster root's inputs come from its `clusters.yaml` entry: everything derivable is
+derived, and the rest goes in the entry's `tfvars:` block. Every other Terraform root
+reads a gitignored `terraform.tfvars` and ships a tracked `terraform.tfvars.example`.
+The roots and their key account-specific variables:
 
 | Terraform root | Key account-specific inputs |
 |---|---|
-| `aws/terraform/cesm-hpc/deployments/<region>-<env>/` | `aws_profile`, `pcluster_role_arn` (`arn:aws:iam::<ACCOUNT_ID>:role/…`), `custom_ami_id`, `secret_names`, `pcluster_ui_admin_email` / `slack_*` (only if the UI is enabled). Bucket/key names compose from the prefix — set them only to diverge from the convention. |
-| `gcp/terraform/cesm-hpc/deployments/<zone>-<env>/` | `project_id`, `region`/`zone`, `deployment_name`, `gcs_data_bucket`, `service_account_name`, `workstation_service_account_name` |
+| AWS cluster (`tfvars:` in `clusters.yaml`) | `aws_profile`, `pcluster_role_arn` (`arn:aws:iam::<ACCOUNT_ID>:role/…`), `custom_ami_id`, `secret_names`, `pcluster_ui_admin_email` / `slack_*` (only if the UI is enabled). Bucket/key names compose from the prefix — set them only to diverge from the convention. |
+| GCP cluster (`clusters.yaml`) | `project` and `zone`; the rest (`deployment_name`, buckets, service accounts) is derived and can be overridden in `tfvars:` |
 | `bucket-sync/` | `prefix`, `project_id`, `aws_profile` |
 | `aws/terraform/` (one-time account bootstrap) | `github_actions_sub` (`<org>:/<repo>:*`), `admin_email`, `admin_user_name` |
 | `aws/cost-monitoring/`, `gcp/cost-monitoring/` | account ID / project ID for the CUR→S3 / BigQuery→GCS cost export |
 
-Per-deployment differences belong in `terraform.tfvars`; the module trees
+Per-cluster differences belong in the entry's `tfvars:`; the module trees
 themselves are shared (symlinked templates). A Terraform `default` can't reference
 another variable, so `{prefix}-*` names use the pattern
 `default = ""` + a `locals` fallback to `"${var.prefix}-…"`.
 
-> **Standing up a brand-new cluster** (not just filling in an existing deployment's
-> tfvars) also involves creating the deployment directory, a `clusters.yaml` entry,
-> and an Ansible inventory. The end-to-end scaffold is
-> [docs/new-deployment.md](new-deployment.md).
+> **Standing up a brand-new cluster** is one `clusters.yaml` entry; the end-to-end
+> walkthrough is [docs/new-deployment.md](new-deployment.md).
 
 ## Terraform backends
 

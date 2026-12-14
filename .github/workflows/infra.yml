@@ -52,27 +52,28 @@ jobs:
           packer init cesm-slurm.pkr.hcl
           packer validate -var 'project_id=validation' cesm-slurm.pkr.hcl
 
-      # Terraform (validate from deployment dirs where symlinked main.tf resolves)
-      - name: Terraform validate (AWS prod)
+      # Terraform: render cluster roots from the fictional test registry and validate
+      # those -- the same roots `cluster deploy` would apply, rather than copies
+      # checked into the repo. One per blueprint shape and per cloud.
+      - uses: astral-sh/setup-uv@v7
+      - name: Render cluster roots (tests/data/clusters-fixture.yaml)
+        env:
+          CLIMORC_CLUSTERS_FILE: tests/data/clusters-fixture.yaml
+          CLIMORC_WORKSPACE: ${{ runner.temp }}/climorc-ws
         run: |
-          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-prod init -backend=false
-          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-prod validate
-      - name: Terraform validate (AWS dev)
+          for alias in alpha beta gamma delta delta-dev; do
+            uv run climorc clusters render "$alias"
+          done
+      - name: Terraform validate (rendered cluster roots)
+        env:
+          WS: ${{ runner.temp }}/climorc-ws
         run: |
-          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-dev init -backend=false
-          terraform -chdir=aws/terraform/cesm-hpc/deployments/eu-north-1b-dev validate
-      - name: Terraform validate (GCP EU prod)
-        run: |
-          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod init -backend=false
-          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-prod validate
-      - name: Terraform validate (GCP EU dev)
-        run: |
-          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-dev init -backend=false
-          terraform -chdir=gcp/terraform/cesm-hpc/deployments/europe-west4-b-dev validate
-      - name: Terraform validate (GCP US prod)
-        run: |
-          terraform -chdir=gcp/terraform/cesm-hpc/deployments/us-central1-b-prod init -backend=false
-          terraform -chdir=gcp/terraform/cesm-hpc/deployments/us-central1-b-prod validate
+          for dep in "$WS"/aws/deployments/* "$WS"/gcp/deployments/*; do
+            echo "::group::$dep"
+            terraform -chdir="$dep" init -backend=false
+            terraform -chdir="$dep" validate
+            echo "::endgroup::"
+          done
       - name: Terraform validate (bucket-sync)
         run: |
           terraform -chdir=bucket-sync init -backend=false

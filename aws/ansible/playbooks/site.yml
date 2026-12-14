@@ -6,7 +6,8 @@
 # Prefer the climorc entry point: `climorc aws cluster configure <alias>`.
 #
 # Usage (from aws/ansible/):
-#   uv run ansible-playbook -i inventories/eun1-dev/aws_ec2.yml playbooks/site.yml
+#   uv run ansible-playbook -i <inventory> playbooks/site.yml
+# where <inventory> is the rendered aws_ec2.yml `climorc clusters render <alias>` prints.
 
 - name: Configure AWS CESM head node
   hosts: head_node

@@ -60,14 +60,14 @@ Full setup (SDK, quota, state bucket, deploy keys) is in
 
 ## Configuration
 
-Per-deployment inputs live in a gitignored `terraform.tfvars` under
-`deployments/<zone>-<env>/`, copied from the tracked `terraform.tfvars.example`:
+A cluster's inputs come from its entry in `clusters.yaml`: `climorc` renders the
+deployment root (`terraform.tfvars`, `backend.tf`, the gcluster blueprint) into the
+workspace, deriving everything it can from the zone. Values to override go in the
+entry's `tfvars:` (base infrastructure) or `blueprint_vars:` (cluster layer):
 
 ```bash
-cd deployments/europe-west4-b-prod
-cp terraform.tfvars.example terraform.tfvars
-# edit: project_id, region/zone, deployment_name, gcs_data_bucket,
-#       service_account_name, workstation_service_account_name
+climorc clusters add <alias> -z <zone> --write   # an entry from what the zone offers
+climorc clusters render <alias>                  # review the rendered root
 ```
 
 Set `CLIMORC_PREFIX` (and the `prefix`/`PREFIX` mirrors) so `{prefix}-*` bucket
@@ -146,9 +146,8 @@ gcp/terraform/cesm-hpc/
 │   ├── iam/                   # Service accounts (compute + workstation)
 │   ├── storage/               # GCS buckets, Managed Lustre
 │   └── cluster/               # Slurm controller + compute partitions
-├── configs/                   # CESM CIME XML (config_machines*, config_batch_<region>,
-│   │                          #   config_compilers) incl. -cesm22 variants
-├── deployments/<zone>-<env>/  # Per-deployment terraform.tfvars (+ .example) + backend
+├── configs/                   # CESM CIME XML (config_machines*, config_compilers) incl.
+│   │                          #   -cesm22 variants; the batch XML is rendered per cluster
 ├── observability/             # Controller OTel setup
 ├── ARCHITECTURE.md            # Infrastructure deep dive
 └── README.md                  # This file

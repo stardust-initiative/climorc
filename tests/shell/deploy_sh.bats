@@ -20,7 +20,7 @@ setup() {
     local real_script="${REPO_ROOT}/gcp/terraform/cesm-hpc/deploy.sh"
 
     FAKE="${BATS_TEST_TMPDIR}/repo"
-    DEP="${FAKE}/gcp/terraform/cesm-hpc/deployments/us-central1-b-dev"
+    DEP="${FAKE}/gcp/terraform/cesm-hpc/deployments/beta-dev"
     mkdir -p "${DEP}/blueprints" "${DEP}/gcluster-out"
 
     # Repo-root pyproject with the tool floor the script sources.
