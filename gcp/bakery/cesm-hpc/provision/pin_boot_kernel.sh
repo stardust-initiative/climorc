@@ -96,7 +96,9 @@ main() {
     fi
 
     # The check that matters, whichever way the module got there.
-    if ! find "${MODULES_DIR}/${kver}" -name 'lustre.ko*' 2>/dev/null | grep -q .; then
+    # Process substitution, not a pipe: under pipefail an early-exiting grep -q can
+    # SIGPIPE find and report a module that exists as missing (SC2337).
+    if ! grep -q . < <(find "${MODULES_DIR}/${kver}" -name 'lustre.ko*' 2>/dev/null); then
         die "lustre.ko was not built for pinned kernel ${kver};" \
             "/shared Lustre mount would fail on every node. Aborting image build."
     fi

@@ -53,7 +53,9 @@ REGION="$(tfvar aws_region)"
 TF=(terraform -chdir="${DIR}")
 STORAGE="module.cluster.module.storage"
 
-in_state() { "${TF[@]}" state list 2>/dev/null | grep -qF "$1"; }
+# Not `... | grep -q`: under pipefail, grep exiting at the first match can SIGPIPE the
+# producer and turn a match into a failure (SC2337).
+in_state() { grep -qF "$1" < <("${TF[@]}" state list 2>/dev/null); }
 
 case "${ACTION}" in
     detach)

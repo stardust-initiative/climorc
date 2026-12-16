@@ -518,7 +518,7 @@ fi
 # Overlay src/case/ onto the current case directory
 if [ -d "$MODS_DIR/src/case" ]; then
     echo "Applying case overlays from src/case/..."
-    cp -r "$MODS_DIR/src/case/"* ./
+    cp -R "$MODS_DIR/src/case/"* ./
     echo "  Case overlays applied"
 else
     echo "Note: $MODS_DIR/src/case not found, skipping case overlays"
