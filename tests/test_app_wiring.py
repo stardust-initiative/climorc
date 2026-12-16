@@ -86,11 +86,6 @@ HELP_PATHS = [
     ["bucket-sync"],
     ["bucket-sync", "list"],
     ["bucket-sync", "run"],
-    # Observe (ClickHouse Cloud start/stop)
-    ["observe"],
-    ["observe", "start"],
-    ["observe", "stop"],
-    ["observe", "status"],
     # Top-level doctor (env preflight)
     ["doctor"],
 ]

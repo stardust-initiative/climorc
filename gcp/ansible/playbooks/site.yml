@@ -58,8 +58,9 @@
     # in isolation (`--tags observability`) without re-running cesm-cime-config,
     # which would revert in-place per-user config_batch.xml (e.g. partition default).
     - { role: observability-base, when: climorc_enable_observability | default(true) | bool, tags: [observability] }
-    - { role: observability-config, when: climorc_enable_observability | default(true) | bool, tags: [observability] }
-    - { role: gcp-secrets, when: climorc_enable_observability | default(true) | bool }
+    - { role: observability-config, otel_cloud: gcp, when: climorc_enable_observability | default(true) | bool, tags: [observability] }
+    # One JSON record per finished Slurm job, shipped by the collector (per-job cost).
+    - { role: job-records, otel_cloud: gcp, when: climorc_enable_observability | default(true) | bool, tags: [observability] }
     # Tagged so helper-script updates can be pushed to a running controller in
     # isolation (`--tags helpers`) without re-running cesm-cime-config.
     - { role: cesm-helpers, tags: [helpers] }

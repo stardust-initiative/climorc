@@ -95,5 +95,5 @@ aws:
       # controller: <instance-type>            # head node (default c5.2xlarge)
       # lustre_size: <GiB>                     # FSx for Lustre (default 1200)
       # accounting: true                       # Slurm accounting DB
-      # secrets: [<secret>]                    # beside the derived cesm_mods/clickhouse ones
+      # secrets: [<secret>]                    # beside the derived cesm_mods deploy keys
       # tfvars: {<terraform-variable>: <value>}  # anything else, verbatim (advanced)

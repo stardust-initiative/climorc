@@ -1,0 +1,464 @@
+# =============================================================================
+# OpenTelemetry Collector — controller / head node ({{ otel_cloud }})
+# =============================================================================
+# Rendered by the observability-config Ansible role. Edits are overwritten.
+#
+# Ships the CESM-specific signals into the cloud the cluster runs on, with the
+# node's own identity (no keys). What is emitted, its labels and where it lands
+# is the contract in docs/observability.md: change one, change the other.
+#
+# Not here, because the cloud's own agent already ships it from every node:
+#   GCP  Ops Agent (in the image): syslog, Slurm daemon logs, host metrics
+#   AWS  ParallelCluster CloudWatch: syslog, Slurm daemon logs
+#
+# Env (/etc/default/otelcol, rendered by Ansible; no secrets):
+#   CLUSTER_NAME  the cluster's `cluster` label/tag value -- the one billing uses
+#   CLOUD         gcp | aws
+#   NODE_NAME     this node's short hostname
+{% if otel_cloud == 'aws' %}
+#   AWS_REGION             region of the log groups and the Prometheus workspace
+#   AMP_REMOTE_WRITE_URL   the cluster's Amazon Managed Prometheus remote-write URL
+{% endif %}
+# =============================================================================
+
+extensions:
+  # Remembers how far each file was read, so a restart neither re-reads a file
+  # from the beginning (a duplicate job record is double-counted cost) nor skips.
+  file_storage:
+    directory: /var/lib/otelcol/storage
+    create_directory: true
+{% if otel_cloud == 'aws' %}
+  sigv4auth:
+    region: "${env:AWS_REGION}"
+    service: aps
+{% endif %}
+
+receivers:
+  # --- Slurm exporter (:9092): queue, node states, per-partition allocation ----
+  prometheus/slurm:
+    config:
+      scrape_configs:
+        - job_name: slurm
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["localhost:9092"]
+          # The exporter labels these two with the job id: one new series per job,
+          # forever. Everything else it exports is bounded by the cluster's shape
+          # (partitions, states, users, accounts).
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: "slurm_job_alloc_(cpus|mem)"
+              action: drop
+{% if otel_cloud == 'aws' %}
+
+  # --- Head-node host metrics (GCP: the Ops Agent sends these from every node) -
+  hostmetrics:
+    collection_interval: 60s
+    scrapers:
+      # Per-core series would be ~1.5k per node; the transform below averages them.
+      cpu:
+        metrics:
+          system.cpu.time:
+            enabled: false
+          system.cpu.utilization:
+            enabled: true
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      load: {}
+      filesystem:
+        include_mount_points:
+          mount_points: ["/", "/shared"]
+          match_type: strict
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
+      network:
+        exclude:
+          interfaces: ["lo"]
+          match_type: strict
+{% endif %}
+
+  # --- Job records: one JSON line per finished Slurm job (cost/job epilog) -----
+  filelog/job_records:
+    include: [/var/log/climorc/job-records.jsonl, /var/log/climorc/job-records.jsonl.1]
+    start_at: beginning
+    storage: file_storage
+    operators:
+      - type: json_parser
+        parse_to: body
+        on_error: drop
+      - type: add
+        field: attributes.stream
+        value: job_record
+
+  # --- CESM CaseStatus: "<ts>: <event> <status> <details>" ---------------------
+  filelog/cesm_casestatus:
+    include: [/shared/cesm/cases/*/CaseStatus]
+    start_at: beginning
+    storage: file_storage
+    include_file_path: true
+    operators:
+      - type: filter
+        id: keep_status_lines
+        expr: 'not (body matches "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}:")'
+      - type: regex_parser
+        regex: '^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}): (?P<event>\S+) (?P<status>\S+)\s*(?P<details>.*)?$'
+        on_error: drop
+        timestamp:
+          parse_from: attributes.timestamp
+          layout: "%Y-%m-%d %H:%M:%S"
+      - type: regex_parser
+        id: case_from_path
+        parse_from: attributes["log.file.path"]
+        regex: '^/shared/cesm/cases/(?P<case_name>[^/]+)/CaseStatus$'
+      - type: add
+        field: attributes.stream
+        value: cesm_casestatus
+
+  # --- CESM install/helper logs --------------------------------------------------
+  filelog/cesm_logs:
+    include:
+      - /shared/cesm/logs/*.log
+      - /var/log/cesm-init.log
+    storage: file_storage
+    operators:
+      - type: add
+        field: attributes.stream
+        value: cesm
+
+  # --- CESM build logs (decompressed by the cesm-log-decompress cron) ----------
+  # Only the lines that explain a failed build: a whole build log is ~700 KB of
+  # compile and archive commands, and whether the build passed is in CaseStatus.
+  filelog/cesm_build:
+    include: [/shared/cesm/logs/detailed/builds/*.bldlog.*]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 30s
+    operators:
+      - type: filter
+        id: keep_build_errors_only
+        expr: 'not (body matches "\\b[Ee]rror[: ]|\\bERROR\\b|undefined reference|BUILD FAIL|may conflict with")'
+      - type: add
+        field: attributes.stream
+        value: cesm_build
+
+  # --- GPTL timing: one record per component per finished segment -------------
+  filelog/cesm_timing:
+    include: [/shared/cesm/cases/*/timing/cesm_timing.*]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 60s
+    operators:
+      - type: filter
+        id: keep_timing_only
+        expr: 'not (body matches "^[A-Z]+ Run Time:")'
+      - type: regex_parser
+        regex: '^(?P<component>[A-Z]+) Run Time:\s+(?P<walltime>[\d.]+) seconds\s+(?P<secs_per_mday>[\d.]+) seconds/mday\s+(?P<myears_wday>[\d.]+) myears/wday'
+      - type: regex_parser
+        parse_from: attributes["log.file.name"]
+        regex: '^cesm_timing\.(?P<case_name>.+)\.\d+\.\d+-\d+$'
+      - type: add
+        field: attributes.stream
+        value: cesm_timing
+
+  # --- Darshan I/O profiles (parsed from .darshan by the darshan-log-parse cron)
+  filelog/darshan:
+    include: [/shared/cesm/logs/darshan-parsed/*.log]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 60s
+    operators:
+      - type: add
+        field: attributes.stream
+        value: darshan_io
+
+  # --- CESM structured events, from archived (successful) run logs -------------
+  # Raw run logs are not shipped: they are large and already on Lustre and in the
+  # object store. These receivers keep only the lines below, as structured events.
+
+  # CAM history-file write. Three on-the-wire variants:
+  #   "WSHIST: writing time sample N to h-file M DATE=YYYY/MM/DD NCSEC=S"
+  #   "WSHIST: writing time sample to Initial Conditions h-file DATE=YYYY/MM/DD NCSEC=S"
+  #   "WSHIST: writing history restart N to hr-file M DATE=YYYY/MM/DD NCSEC=S"
+  filelog/cesm_event_cam_history:
+    include: [/shared/cesm/logs/detailed/runs/*/atm.log.*]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators:
+      - type: filter
+        id: keep_history_lines
+        expr: 'not (body matches "^WSHIST: writing (time sample(\\s+\\d+\\s+to h-file\\s+\\d+|\\s+to Initial Conditions h-file)|history restart\\s+\\d+\\s+to hr-file\\s+\\d+)\\s+DATE=")'
+      - type: regex_parser
+        regex: '^WSHIST: writing (?P<kind>time sample|history restart)(?:\s+(?P<sample>\d+)\s+to (?P<file_type>h-file|hr-file)\s+(?P<hfile_idx>\d+)|\s+to Initial Conditions h-file)\s+DATE=(?P<sim_date>\d{4}/\d{2}/\d{2})\s+NCSEC=\s*(?P<ncsec>\d+)'
+        on_error: drop
+      - type: regex_parser
+        id: case_from_path
+        parse_from: attributes["log.file.path"]
+        regex: '^/shared/cesm/logs/detailed/runs/(?P<case_name>[^/]+)/'
+      - type: add
+        field: attributes.stream
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: cam_history_write
+
+  # CISM history/restart write: "Writing to file <case>.cism.{h,r,initial_hist}.<date>.nc at time <T>"
+  filelog/cesm_event_cism_write:
+    include: [/shared/cesm/logs/detailed/runs/*/cesm.log.*]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators:
+      - type: filter
+        id: keep_cism_lines
+        expr: 'not (body matches "Writing to file .+\\.cism\\..+\\.nc at time")'
+      - type: regex_parser
+        regex: '\s*Writing to file\s+(?P<filename>\S+\.cism\.(?P<file_type>h|r|initial_hist)\..+?\.nc)\s+at time\s+(?P<sim_time>\S+)'
+        on_error: drop
+      - type: regex_parser
+        id: case_from_path
+        parse_from: attributes["log.file.path"]
+        regex: '^/shared/cesm/logs/detailed/runs/(?P<case_name>[^/]+)/'
+      - type: add
+        field: attributes.stream
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: cism_file_write
+
+  # Memory high-water mark (when mem_diag is enabled): "  max rss=1626.2 MB"
+  filelog/cesm_event_mem:
+    include: [/shared/cesm/logs/detailed/runs/*/cesm.log.*]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators:
+      - type: filter
+        id: keep_mem_lines
+        expr: 'not (body matches "^\\s*max rss=")'
+      - type: regex_parser
+        regex: '^\s*max rss=\s*(?P<rss_mb>[\d.]+)\s*MB'
+        on_error: drop
+      - type: regex_parser
+        id: case_from_path
+        parse_from: attributes["log.file.path"]
+        regex: '^/shared/cesm/logs/detailed/runs/(?P<case_name>[^/]+)/'
+      - type: add
+        field: attributes.stream
+        value: cesm_event
+      - type: add
+        field: attributes.event
+        value: mem_high_water
+
+  # --- CESM progress, from LIVE run directories -------------------------------
+  # The coupler writes one tStamp_write (wall time per model day) and one
+  # memory_write (highwater) line per model day. They are progress, throughput,
+  # ETA and memory while a run is going, and what is left of a run lost with its
+  # cluster: two short lines per simulated day, whatever the number of jobs.
+  filelog/cesm_progress:
+    include:
+      - /shared/cesm/CESM2.*/output/*/run/cpl.log.*
+    exclude: ["**/*.gz"]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators:
+      - type: filter
+        id: keep_progress_lines
+        expr: 'not (body matches "(tStamp_write|memory_write): model date")'
+      - type: regex_parser
+        id: tstamp
+        if: 'body matches "tStamp_write"'
+        regex: 'tStamp_write: model date =\s*(?P<model_date>\d+)\s+(?P<model_sec>\d+)\s+wall clock =\s*(?P<wall_clock>\S+ \S+)\s+avg dt =\s*(?P<avg_dt>[\d.]+)\s+dt =\s*(?P<dt>[\d.]+)'
+      - type: regex_parser
+        id: memory
+        if: 'body matches "memory_write"'
+        regex: 'memory_write: model date =\s*(?P<model_date>\d+)\s+(?P<model_sec>\d+)\s+memory =\s*(?P<highwater_mb>[\d.]+) MB \(highwater\)\s+(?P<usage_mb>[\d.]+) MB \(usage\)'
+      - {type: add, field: attributes.kind, value: tstamp, if: 'body matches "tStamp_write"'}
+      - {type: add, field: attributes.kind, value: memory, if: 'body matches "memory_write"'}
+      - type: regex_parser
+        id: progress_case_from_path
+        parse_from: attributes["log.file.path"]
+        regex: '^/shared/cesm/(?P<cesm_version>CESM2\.[^/]+)/output/(?P<case_name>[^/]+)/run/cpl\.log\.(?P<lid>.+)$'
+      - type: add
+        field: attributes.stream
+        value: cesm_progress
+
+  # --- CESM error signatures, from LIVE run directories -------------------------
+  # A failed run is never archived, so its logs only ever exist in RUNDIR. One
+  # event per signature per file per minute (logdedup below), with a count: a
+  # NaN storm is thousands of lines and must not be thousands of log entries.
+  # Signatures mirror the failure taxonomy the monitoring skills use; keep the
+  # two in step.
+  filelog/cesm_errors:
+    include:
+      - /shared/cesm/CESM2.*/output/*/run/cesm.log.*
+      - /shared/cesm/CESM2.*/output/*/run/atm.log.*
+      - /shared/cesm/CESM2.*/output/*/run/cpl.log.*
+      - /shared/cesm/CESM2.*/output/*/run/lnd.log.*
+      - /shared/cesm/CESM2.*/output/*/run/ice.log.*
+      - /shared/cesm/CESM2.*/output/*/run/ocn.log.*
+    exclude: ["**/*.gz"]
+    start_at: beginning
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators:
+      - type: filter
+        id: keep_error_lines
+        expr: 'not (body matches "sanitize_state|SIGSEGV|Segmentation fault|SIGFPE|Floating point exception|MPI_Abort|BAD TERMINATION|KILLED BY SIGNAL|ENDRUN|endrun|oom-kill|Out of memory|FLDLST:.*not found|Backtrace for this error|forrtl: severe|slurmstepd: error|srun: error|DUE TO TIME LIMIT|NODE_FAIL|SUCCESSFUL TERMINATION")'
+      # Least specific first: a later match overwrites an earlier one.
+      - {type: add, field: attributes.signature, value: slurm_error, if: 'body matches "slurmstepd: error|srun: error"'}
+      - {type: add, field: attributes.signature, value: backtrace, if: 'body matches "Backtrace for this error|forrtl: severe"'}
+      - {type: add, field: attributes.signature, value: not_found, if: 'body matches "FLDLST:.*not found"'}
+      - {type: add, field: attributes.signature, value: endrun, if: 'body matches "ENDRUN|endrun"'}
+      - {type: add, field: attributes.signature, value: mpi_abort, if: 'body matches "MPI_Abort|BAD TERMINATION"'}
+      - {type: add, field: attributes.signature, value: sanitize_state, if: 'body matches "sanitize_state"'}
+      - {type: add, field: attributes.signature, value: sigfpe, if: 'body matches "SIGFPE|Floating point exception"'}
+      - {type: add, field: attributes.signature, value: sigsegv, if: 'body matches "SIGSEGV|Segmentation fault"'}
+      - {type: add, field: attributes.signature, value: killed, if: 'body matches "KILLED BY SIGNAL"'}
+      - {type: add, field: attributes.signature, value: oom, if: 'body matches "oom-kill|Out of memory"'}
+      - {type: add, field: attributes.signature, value: time_limit, if: 'body matches "DUE TO TIME LIMIT"'}
+      - {type: add, field: attributes.signature, value: node_fail, if: 'body matches "NODE_FAIL"'}
+      - {type: add, field: attributes.signature, value: success, if: 'body matches "SUCCESSFUL TERMINATION"'}
+      - type: regex_parser
+        id: case_from_path
+        parse_from: attributes["log.file.path"]
+        regex: '^/shared/cesm/(?P<cesm_version>CESM2\.[^/]+)/output/(?P<case_name>[^/]+)/run/(?P<component>[a-z]+)\.log\.'
+      # The body becomes the signature so identical events collapse in logdedup;
+      # the file path says where to read the lines themselves.
+      - type: move
+        from: attributes.signature
+        to: body
+      - type: add
+        field: attributes.stream
+        value: cesm_error
+
+processors:
+  resource:
+    attributes:
+      - {key: cluster, value: "${env:CLUSTER_NAME}", action: upsert}
+      - {key: cloud, value: "${env:CLOUD}", action: upsert}
+      - {key: role, value: controller, action: upsert}
+      - {key: host.name, value: "${env:NODE_NAME}", action: upsert}
+
+  # One event per signature per file per minute, carrying `log_count`.
+  logdedup:
+    interval: 60s
+    log_count_attribute: log_count
+
+  # Metrics carry no job id: the series count is fixed by the cluster's shape,
+  # whatever the number of jobs. Every series gets the cluster/cloud/role labels.
+  transform/metric_labels:
+    metric_statements:
+      - context: datapoint
+        statements:
+{% if otel_cloud == 'aws' %}
+          - set(attributes["cluster"], resource.attributes["cluster"])
+{% endif %}
+          - set(attributes["cloud"], resource.attributes["cloud"])
+          - set(attributes["role"], resource.attributes["role"])
+{% if otel_cloud == 'aws' %}
+
+  # Average the per-core CPU series into one per state.
+  metricstransform/cpu:
+    transforms:
+      - include: system.cpu.utilization
+        action: update
+        operations:
+          - action: aggregate_labels
+            label_set: [state]
+            aggregation_type: mean
+{% endif %}
+{% if otel_cloud == 'gcp' %}
+
+  # Managed Prometheus keys every series on a target: location from the zone,
+  # `cluster` from k8s.cluster.name (here: the climorc cluster, not Kubernetes).
+  resourcedetection:
+    detectors: [gcp]
+    timeout: 10s
+    override: false
+  resource/gmp_target:
+    attributes:
+      - {key: k8s.cluster.name, value: "${env:CLUSTER_NAME}", action: upsert}
+{% endif %}
+
+  batch:
+    send_batch_size: 1000
+    timeout: 30s
+
+exporters:
+{% if otel_cloud == 'gcp' %}
+  # Cloud Logging, log `climorc` -- resource gce_instance (the controller), with
+  # cluster/cloud/role as entry labels.
+  googlecloud/logs:
+    log:
+      default_log_name: climorc
+      resource_filters:
+        - regex: "^(cluster|cloud|role)$"
+  # Job records in their own log, routed to a long-retention bucket by Terraform.
+  googlecloud/jobs:
+    log:
+      default_log_name: climorc-jobs
+      resource_filters:
+        - regex: "^(cluster|cloud|role)$"
+  googlemanagedprometheus:
+    metric:
+      resource_filters:
+        - regex: "^(cloud|role)$"
+{% else %}
+  # CloudWatch Logs: groups created by Terraform with their retention.
+  awscloudwatchlogs/logs:
+    region: "${env:AWS_REGION}"
+    log_group_name: "/climorc/${env:CLUSTER_NAME}/cesm"
+    log_stream_name: "${env:NODE_NAME}"
+  awscloudwatchlogs/jobs:
+    region: "${env:AWS_REGION}"
+    log_group_name: "/climorc/${env:CLUSTER_NAME}/jobs"
+    log_stream_name: "${env:NODE_NAME}"
+    # The JSON record itself, so Logs Insights discovers its fields.
+    raw_log: true
+  prometheusremotewrite:
+    endpoint: "${env:AMP_REMOTE_WRITE_URL}"
+    auth:
+      authenticator: sigv4auth
+    resource_to_telemetry_conversion:
+      enabled: false
+{% endif %}
+
+service:
+{% if otel_cloud == 'aws' %}
+  extensions: [file_storage, sigv4auth]
+{% else %}
+  extensions: [file_storage]
+{% endif %}
+  pipelines:
+    logs:
+      receivers: [filelog/cesm_casestatus, filelog/cesm_logs, filelog/cesm_build, filelog/cesm_timing, filelog/darshan, filelog/cesm_event_cam_history, filelog/cesm_event_cism_write, filelog/cesm_event_mem, filelog/cesm_progress]
+      processors: [resource, batch]
+      exporters: [{{ 'googlecloud/logs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/logs' }}]
+    logs/errors:
+      receivers: [filelog/cesm_errors]
+      processors: [logdedup, resource, batch]
+      exporters: [{{ 'googlecloud/logs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/logs' }}]
+    logs/jobs:
+      receivers: [filelog/job_records]
+      processors: [resource, batch]
+      exporters: [{{ 'googlecloud/jobs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/jobs' }}]
+    metrics:
+{% if otel_cloud == 'aws' %}
+      receivers: [prometheus/slurm, hostmetrics]
+      processors: [resource, metricstransform/cpu, transform/metric_labels, batch]
+      exporters: [prometheusremotewrite]
+{% else %}
+      receivers: [prometheus/slurm]
+      processors: [resourcedetection, resource, resource/gmp_target, transform/metric_labels, batch]
+      exporters: [googlemanagedprometheus]
+{% endif %}

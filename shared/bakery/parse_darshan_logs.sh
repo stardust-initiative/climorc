@@ -3,7 +3,7 @@
 # Parse Darshan I/O Profiling Logs for OTel Collection
 # =============================================================================
 # Darshan produces binary .darshan files. This script parses them into
-# structured text that OTel filelog can ingest and ship to ClickHouse.
+# structured text that the OpenTelemetry collector ships to the cloud (darshan_io).
 #
 # Runs every minute via cron on the head node.
 # Idempotent — skips files already parsed (tracked via .parsed marker).

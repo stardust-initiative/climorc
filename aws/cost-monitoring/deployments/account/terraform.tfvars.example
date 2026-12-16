@@ -1,4 +1,0 @@
-aws_region  = "<region>"
-aws_profile = "your-aws-profile"
-data_bucket = "your-org-cost-perjob" # globally unique
-tags = { managed_by = "terraform", component = "cost-monitoring" }

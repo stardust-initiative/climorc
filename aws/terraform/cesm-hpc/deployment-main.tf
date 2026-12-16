@@ -258,7 +258,7 @@ variable "pcluster_ui_admin_email" {
 }
 
 variable "secret_names" {
-  description = "Secrets Manager secret names the head node can read. climorc derives them (cesm_mods deploy keys, clickhouse-credentials, `secrets:`)."
+  description = "Secrets Manager secret names the head node can read. climorc derives them (cesm_mods deploy keys, `secrets:`)."
   type        = list(string)
   default     = []
 }
@@ -414,6 +414,11 @@ module "cluster" {
 # -----------------------------------------------------------------------------
 # Outputs
 # -----------------------------------------------------------------------------
+
+output "observability" {
+  description = "Where the collector ships: Managed Prometheus query URL and CloudWatch log groups"
+  value       = module.cluster.observability
+}
 
 output "connection_info" {
   description = "Connection information for the cluster"

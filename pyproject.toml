@@ -97,7 +97,6 @@ packages = ["climorc"]
 "shared/scripts" = "climorc/_assets/shared/scripts"
 "shared/bakery" = "climorc/_assets/shared/bakery"
 "shared/observability" = "climorc/_assets/shared/observability"
-"shared/cost-monitoring" = "climorc/_assets/shared/cost-monitoring"
 "shared/ansible/ansible.cfg" = "climorc/_assets/shared/ansible/ansible.cfg"
 "shared/ansible/collections/requirements.yml" = "climorc/_assets/shared/ansible/collections/requirements.yml"
 "shared/ansible/roles" = "climorc/_assets/shared/ansible/roles"
@@ -113,10 +112,6 @@ packages = ["climorc"]
 # may ship. Module directories hold only .tf, so they ship whole.
 "aws/cost-monitoring/modules" = "climorc/_assets/aws/cost-monitoring/modules"
 "gcp/cost-monitoring/modules" = "climorc/_assets/gcp/cost-monitoring/modules"
-"aws/cost-monitoring/deployments/account/backend.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/backend.tf"
-"aws/cost-monitoring/deployments/account/main.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/main.tf"
-"aws/cost-monitoring/deployments/account/providers.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/providers.tf"
-"aws/cost-monitoring/deployments/account/variables.tf" = "climorc/_assets/aws/cost-monitoring/deployments/account/variables.tf"
 "aws/cost-monitoring/deployments/cluster/backend.tf" = "climorc/_assets/aws/cost-monitoring/deployments/cluster/backend.tf"
 "aws/cost-monitoring/deployments/cluster/main.tf" = "climorc/_assets/aws/cost-monitoring/deployments/cluster/main.tf"
 "aws/cost-monitoring/deployments/cluster/providers.tf" = "climorc/_assets/aws/cost-monitoring/deployments/cluster/providers.tf"
@@ -125,10 +120,6 @@ packages = ["climorc"]
 "gcp/cost-monitoring/deployments/cluster/main.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/cluster/main.tf"
 "gcp/cost-monitoring/deployments/cluster/providers.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/cluster/providers.tf"
 "gcp/cost-monitoring/deployments/cluster/variables.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/cluster/variables.tf"
-"gcp/cost-monitoring/deployments/project/backend.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/backend.tf"
-"gcp/cost-monitoring/deployments/project/main.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/main.tf"
-"gcp/cost-monitoring/deployments/project/providers.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/providers.tf"
-"gcp/cost-monitoring/deployments/project/variables.tf" = "climorc/_assets/gcp/cost-monitoring/deployments/project/variables.tf"
 "gcp/terraform/workstations/backend.tf" = "climorc/_assets/gcp/terraform/workstations/backend.tf"
 "gcp/terraform/workstations/main.tf" = "climorc/_assets/gcp/terraform/workstations/main.tf"
 "gcp/terraform/workstations/providers.tf" = "climorc/_assets/gcp/terraform/workstations/providers.tf"
@@ -197,3 +188,6 @@ extend-immutable-calls = ["typer.Argument", "typer.Option"]
 # unavoidably long shell/URL strings (apt-repo lines, signed download URLs).
 # The module's logic lines are within the limit; this exempts only the table.
 "climorc/doctor.py" = ["E501"]
+# job_records.py runs on cluster controllers under the system python3 (3.6+ on
+# the oldest images), so py310+ rewrites such as zip(strict=) would break it.
+"shared/scripts/job_records.py" = ["B905", "UP"]

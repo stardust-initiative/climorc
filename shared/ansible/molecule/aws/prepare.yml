@@ -13,3 +13,26 @@
         home: /home/moltest
         create_home: true
         shell: /bin/bash
+
+    # A head node with the v0.4.0 cost epilog installed by hand, so converge's
+    # cleanup of it is exercised.
+    - name: Ensure the ParallelCluster Slurm config directory exists
+      ansible.builtin.file:
+        path: /opt/slurm/etc
+        state: directory
+        mode: "0755"
+
+    - name: Seed a slurm.conf that still runs the retired cost epilog
+      ansible.builtin.copy:
+        dest: /opt/slurm/etc/slurm.conf
+        content: |
+          ClusterName=molecule
+          EpilogSlurmctld=/usr/local/sbin/cost_epilog.sh
+          SlurmctldPort=6817
+        mode: "0644"
+
+    - name: Seed the retired cost epilog itself
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/cost_epilog.sh
+        content: "#!/bin/sh\nexit 0\n"
+        mode: "0755"

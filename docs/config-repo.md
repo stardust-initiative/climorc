@@ -8,7 +8,7 @@ configuration**, and they live outside it. The configuration is a directory (the
 |---|---|---|
 | `clusters.yaml` | your clusters, your `prefix:`, your `gcp.project` | yes |
 | `.env` | `CLIMORC_*` overrides (every one is documented in [`.env.example`](../.env.example)) | yes, if it holds no secrets |
-| `.env.local` | secrets, such as the ClickHouse API key for `climorc observe`; overrides `.env` | **never** |
+| `.env.local` | secrets; overrides `.env` | **never** |
 | `bucket-sync.yaml` | cross-cloud sync jobs (optional) | yes |
 
 That directory can be in one of two places. Both use the same files.

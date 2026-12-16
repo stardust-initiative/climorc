@@ -202,6 +202,25 @@ squeue -h | wc -l                 # 0
 sinfo | grep -v 'idle~'           # header only once nodes power down (a few minutes)
 ```
 
+### Signals reached the cloud
+
+From your workstation, after the job finished (job records are written every 5
+minutes). Read-only; `<cluster>` is the entry's `cluster_name`, `<project>` its project:
+
+```bash
+# On the controller: the collector is up and the writer has run without error
+systemctl is-active otelcol-contrib slurm-exporter
+sudo tail -3 /var/log/climorc/job-records.jsonl; sudo cat /var/log/climorc/job-records.err 2>/dev/null
+
+# CaseStatus events and the job record, in Cloud Logging
+gcloud logging read --project <project> --freshness 2h --limit 5 \
+  'logName="projects/<project>/logs/climorc" labels.cluster="<cluster>" labels.stream="cesm_casestatus"'
+gcloud logging read --project <project> --freshness 2h --limit 5 \
+  'logName="projects/<project>/logs/climorc-jobs" labels.cluster="<cluster>"'
+```
+
+Slurm metrics: Metrics Explorer → PromQL, `slurm_cpus_total{cluster="<cluster>"}` returns a series.
+
 ## Step 8: Clean up
 
 ```bash
@@ -226,6 +245,7 @@ gcloud storage rm -r "$RUN"       # optional: the synced test run
 | 9 | Sync | preflight flags the case, `sync-cesm-data` uploads it, preflight then safe |
 | 10 | Bucket | `metadata.json`, `case/`, `archive/`, `logs/`, `output/` under the run folder |
 | 11 | Idle | `squeue` empty; no node stuck allocated or down |
+| 12 | Signals | CaseStatus events + the test job's record in Cloud Logging; `slurm_cpus_total` in PromQL ([observability.md](observability.md)) |
 
 ## Real-compset validation (REQUIRED for a fresh image/cluster) — issue #144
 

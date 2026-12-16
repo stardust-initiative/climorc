@@ -32,12 +32,4 @@ variable "subscriber_emails" {
   default     = []
 }
 
-variable "cluster_node_role" {
-  description = "IAM role name of the cluster's nodes (epilog runs there)."
-  type        = string
-}
 
-variable "epilog_write_policy_arn" {
-  description = "epilog_write policy ARN from the account deployment (slurm-jobs module output)."
-  type        = string
-}

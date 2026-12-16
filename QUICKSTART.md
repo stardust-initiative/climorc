@@ -131,8 +131,8 @@ climorc aws deploy-key create --file cesm-deploy-key   # → AWS Secrets Manager
 climorc gcp deploy-key create --file cesm-deploy-key   # → GCP Secret Manager
 ```
 
-> The secrets an AWS head node may read are derived: the `cesm_mods` deploy keys plus
-> `clickhouse-credentials`. Add others with `secrets: [<name>]` on the entry.
+> The secrets an AWS head node may read are derived from the `cesm_mods` deploy keys.
+> Add others with `secrets: [<name>]` on the entry.
 
 ---
 

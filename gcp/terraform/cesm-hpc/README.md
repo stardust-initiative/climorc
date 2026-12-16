@@ -145,10 +145,10 @@ gcp/terraform/cesm-hpc/
 │   ├── firewall/              # Firewall rules
 │   ├── iam/                   # Service accounts (compute + workstation)
 │   ├── storage/               # GCS buckets, Managed Lustre
+│   ├── observability/         # Job-record log bucket + sink (docs/observability.md)
 │   └── cluster/               # Slurm controller + compute partitions
 ├── configs/                   # CESM CIME XML (config_machines*, config_compilers) incl.
 │   │                          #   -cesm22 variants; the batch XML is rendered per cluster
-├── observability/             # Controller OTel setup
 ├── ARCHITECTURE.md            # Infrastructure deep dive
 └── README.md                  # This file
 ```

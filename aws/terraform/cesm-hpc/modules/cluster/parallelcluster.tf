@@ -57,6 +57,7 @@ locals {
     s3_access_policy_arn       = module.iam.cesm_s3_access_policy_arn
     fsx_management_policy_arn  = module.iam.fsx_management_policy_arn
     head_node_policy_arn       = module.iam.head_node_additional_policy_arn
+    observability_policy_arn   = module.observability.collector_policy_arn
     s3_data_bucket             = var.s3_data_bucket
     # Vestigial 2nd arg to init_cesm.sh's OnNodeConfigured. The stub init ignores
     # it (the checksum-verify path was removed in #94), but ParallelCluster treats

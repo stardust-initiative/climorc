@@ -1,7 +1,7 @@
 # =============================================================================
 # CESM HPC Cluster — Composition Module
 # =============================================================================
-# Composes sub-modules: apis → networking + iam → firewall + storage
+# Composes sub-modules: apis → networking + iam → firewall + storage + observability
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -84,4 +84,17 @@ module "storage" {
   workstation_service_account_email = module.iam.analysis_workstation_service_account_email
 
   api_services = module.apis.api_services
+}
+
+# -----------------------------------------------------------------------------
+# Observability (long-retention bucket for the collector's job records)
+# -----------------------------------------------------------------------------
+
+module "observability" {
+  source = "../observability"
+
+  project_id   = var.project_id
+  cluster_name = var.deployment_name
+
+  depends_on = [module.apis]
 }

@@ -23,7 +23,6 @@ key_name                       = "myorg-cesm-parallelcluster"
 s3_data_bucket                 = "myorg-model-data-xxn1-dev"
 scripts_checksums_secret_name  = "cesm-xxn1b-dev-scripts-checksums"
 secret_names                   = [
-  "clickhouse-credentials",
 ]
 head_node_instance_type        = "t3.xlarge"
 custom_ami_id                  = "ami-xxxxxxxxxxxxxxxxx"

@@ -1,0 +1,23 @@
+---
+# job-records — default variables.
+
+shared_scripts_dir: "{{ playbook_dir }}/../../../shared/scripts"
+
+# gcp | aws; each cloud's site.yml sets it.
+otel_cloud: ""
+
+# Same value as observability-config's: the `cluster` label billing uses.
+job_records_cluster: "{{ cluster_label | default(cluster_name | default('')) }}"
+
+# How often to ask Slurm accounting for newly finished jobs (cron minute field).
+job_records_schedule: "*/5"
+
+# sacct's directory on each cloud: ParallelCluster keeps Slurm off the default PATH.
+job_records_path: "/opt/slurm/bin:/usr/local/bin:/usr/bin:/bin"
+
+# Where each cloud keeps slurm.conf (ParallelCluster, slurm-gcp). Only read to
+# retire the v0.4.0 cost epilog; a path that does not exist is skipped.
+job_records_slurm_confs:
+  - /opt/slurm/etc/slurm.conf
+  - /usr/local/etc/slurm/slurm.conf
+  - /etc/slurm/slurm.conf

@@ -40,8 +40,9 @@ means operating (and paying for) the underlying cloud resources yourself.
   CESM/CIME.
 - **Not multi-tenant.** One deployment is one team's fleet; there is no user
   isolation, quota, or accounting layer beyond Slurm's own.
-- **Not a cost optimizer.** It reports cost (see `climorc cost` and the
-  observability stack) but does not right-size, schedule, or bid for you.
+- **Not a cost optimizer.** It emits what cost is built from (billing labels/tags,
+  per-job records) but does not right-size, schedule, or bid for you.
+- **Not a monitoring product.** See [Observability](#observability) below.
 - **Not published to PyPI.** Install from a checkout; see below.
 
 ## Features
@@ -221,15 +222,23 @@ climorc
 ├── tf                                    # admin: Terraform roots that are not clusters
 │   ├── list                           # Roots, where their inputs and state live
 │   ├── render ROOT                    # Render into the workspace, print the dir
-│   └── init / plan / apply / destroy ROOT [TF ARGS]  # e.g. `tf apply bucket-sync`
-└── cost                                  # Cost backfill & inspection
-    ├── list                           # Clusters + partition→instance maps
-    └── backfill                       # Backfill per-job cost from sacct
+    └── init / plan / apply / destroy ROOT [TF ARGS]  # e.g. `tf apply bucket-sync`
 ```
 
-> Routine per-job cost ingestion runs through a Slurm epilog into the cloud-native
-> store (BigQuery / Athena); `climorc cost` is only for manual backfill/inspection. See
-> [shared/cost-monitoring/README.md](shared/cost-monitoring/README.md).
+## Observability
+
+climorc does **not** provide an end-to-end monitoring solution. What it does is make
+sure every cluster emits the logs and metrics that cost, performance and error
+monitoring are built from, into the cloud the cluster runs on, with the cluster's own
+identity: Cloud Logging and Managed Service for Prometheus on GCP, CloudWatch Logs
+and Amazon Managed Prometheus on AWS, plus each cloud's billing by the `cluster`
+label/tag. There is nothing extra to run and no key to hand over. Build dashboards and
+alerts on top with the cloud consoles or Grafana.
+
+[docs/observability.md](docs/observability.md) lists everything emitted, its labels
+and where it lands, with example queries and a Grafana outline. The ClickHouse-based
+stack climorc shipped until v0.4.0 is preserved at
+[v0.4.0/observability](https://github.com/stardust-initiative/climorc/tree/v0.4.0/observability).
 
 ## Quick Start
 
@@ -367,6 +376,6 @@ def my_command(
 - [aws/terraform/cesm-hpc/ARCHITECTURE.md](aws/terraform/cesm-hpc/ARCHITECTURE.md) - AWS infrastructure architecture
 - [gcp/terraform/cesm-hpc/ARCHITECTURE.md](gcp/terraform/cesm-hpc/ARCHITECTURE.md) - GCP infrastructure architecture
 - [shared/ansible/README.md](shared/ansible/README.md) - Ansible config-management layer (provisioning)
-- [observability/README.md](observability/README.md) - Telemetry + cost monitoring stack
-- [shared/cost-monitoring/README.md](shared/cost-monitoring/README.md) - Cost-monitoring architecture deep dive
+- [docs/observability.md](docs/observability.md) - What every cluster emits (logs, metrics, job records) and where
+- [docs/native-cost-guide.md](docs/native-cost-guide.md) - Cluster spend in the native billing consoles
 - [AGENTS.md](AGENTS.md) - Guide for working on the repo (humans & AI assistants)

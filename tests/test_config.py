@@ -579,20 +579,6 @@ class TestClusterRegistry:
             monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
             importlib.reload(cfg)  # restore the default registry for other tests
 
-    def test_cost_clusters_derived_from_registry(self):
-        """cost.clusters is built from the registry (cluster_name -> cloud/region)
-        plus retained historical billing aliases."""
-        from climorc.config import CostSettings
-
-        clusters = CostSettings(_env_file=None).clusters
-        assert clusters["cesm-xxn1b-prod"] == {"cloud": "aws", "region": "xx-north-1"}
-        assert clusters["cesm-xxn1b-dev"] == {"cloud": "aws", "region": "xx-north-1"}
-        assert clusters["cesm-xxe1b"] == {"cloud": "gcp", "region": "xx-east1"}
-        assert clusters["cesm-xxw1b-dev"] == {"cloud": "gcp", "region": "xx-west1"}
-        # No historical aliases by default — see TestCostHistoricalClusters for the
-        # retained-alias path, which is now opt-in via the environment.
-        assert "cesm-cluster" not in clusters
-
     def test_missing_registry_is_graceful(self, tmp_path, monkeypatch):
         """No registry file -> empty cluster set + a helpful error, not a crash."""
         import importlib
@@ -604,7 +590,6 @@ class TestClusterRegistry:
         try:
             a = cfg.AWSSettings(_env_file=None)
             assert a.cluster_configs == {}
-            assert cfg.CostSettings(_env_file=None).clusters == cfg.CostSettings(_env_file=None).historical_clusters
             with pytest.raises(ClimorcError, match="No clusters are configured"):
                 a.get_cluster_config("delta")
         finally:
@@ -776,32 +761,6 @@ aws:
         with pytest.raises(ClimorcError) as exc:
             cfg.AWSSettings(_env_file=None).get_cluster_config("nope")
         assert "delta (cesm-xxn1b-prod)" in str(exc.value)
-
-
-class TestCostHistoricalClusters:
-    """A historical cluster rename is org data, not a tool default."""
-
-    def test_empty_by_default(self):
-        import climorc.config as config
-
-        assert config.CostSettings(_env_file=None).historical_clusters == {}
-
-    def test_absent_from_the_cluster_list_by_default(self):
-        """A default would list a nonexistent cluster in every fresh org's `cost list`."""
-        from climorc.config import settings
-
-        assert "cesm-cluster" not in settings.cost.clusters
-
-    def test_retained_via_env(self, monkeypatch):
-        import climorc.config as config
-
-        monkeypatch.setenv(
-            "CLIMORC_COST_HISTORICAL_CLUSTERS",
-            '{"old-name": {"cloud": "aws", "region": "xx-north-1"}}',
-        )
-        assert config.CostSettings(_env_file=None).historical_clusters == {
-            "old-name": {"cloud": "aws", "region": "xx-north-1"}
-        }
 
 
 class TestCesmSettings:

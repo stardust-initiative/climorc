@@ -1,6 +1,5 @@
 # Inputs for one cluster's cost root, in <config root>/terraform/gcp-cost-<alias>/.
 # climorc fills `cluster` and `project_id` from clusters.yaml.
-billing_account            = "XXXXXX-XXXXXX-XXXXXX"
-controller_service_account = "<PROJECT_NUMBER>-compute@developer.gserviceaccount.com"
-budget_amount_usd          = 5000
+billing_account   = "XXXXXX-XXXXXX-XXXXXX"
+budget_amount_usd = 5000
 # monitoring_notification_channels = ["projects/your-project/notificationChannels/123"]

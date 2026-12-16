@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Observability is native to each cloud; ClickHouse is gone.** The controller's
+  OpenTelemetry collector now ships into the cloud the cluster runs on, as the node
+  (no keys, no secret): Cloud Logging + Managed Service for Prometheus on GCP,
+  CloudWatch Logs + Amazon Managed Prometheus on AWS. climorc emits the signals and
+  documents them ([docs/observability.md](docs/observability.md)); it no longer ships
+  a monitoring stack. Syslog, Slurm daemon logs and GCP host metrics are left to the
+  cloud's own agent (Ops Agent, ParallelCluster CloudWatch) instead of being shipped twice.
+- Every signal carries `cluster` = the cluster's billing label/tag value (new
+  `cluster_label` group var), so telemetry, job records and spend join on it.
+- Raw CESM run logs are no longer shipped (they are on Lustre and in the object store),
+  and build logs only as the lines that explain a failure (~700 KB of compile commands
+  per build before).
+  Error signatures from live run directories are emitted instead, one event per signature
+  per file per minute with a count. A collector restart no longer re-reads its files.
+- **A run is visible while it runs, and after its cluster is lost.** The coupler's
+  per-model-day progress and memory lines are shipped from the live run directory
+  (`cesm_progress`), and every Slurm job gets a `start` record (case, compset, grid,
+  run length, nodes, instance type) as well as its `end` record.
+- Per-job cost is a **job record**: one JSON line per finished Slurm job (`instance_type`,
+  `node_seconds`, `user`, `state`, …) written from `sacct` by `climorc-job-records`
+  (cron, installed by the new `job-records` role, so no hand install), shipped to the
+  cloud's logs and kept 400 days. No price is stored; price on read.
+- The per-cluster cost root (`<cloud>-cost-<alias>`) is the native budget alone.
+
+### Added
+
+- Terraform `observability` module on both clouds, applied with the cluster: an AMP
+  workspace, `/climorc/<cluster>/{cesm,jobs}` log groups and the head node's policy (AWS);
+  a 400-day log bucket + sink for job records (GCP).
+
+### Removed
+
+- `climorc observe` and `climorc cost`, the `CLIMORC_OBSERVE_*` / `CLIMORC_COST_*`
+  settings, the `{aws,gcp}-secrets` roles and `clickhouse-credentials`, the ClickHouse
+  dashboards and query guide (`observability/`), the per-job stores
+  (`<cloud>-cost-account` / `-project` roots, `slurm-jobs` modules), the Slurm cost
+  epilog and `instance_prices.csv`. The ClickHouse stack is preserved at
+  [v0.4.0](https://github.com/stardust-initiative/climorc/tree/v0.4.0/observability).
+- The compute-node collector init (`otelcol-compute-init`, `/shared/.otelcol-env`): no
+  image ever carried a collector, so it never ran. `/shared/.otelcol-env` held the
+  ClickHouse password world-readable on Lustre; `cluster configure` deletes it.
+- The GCP image's Ops Agent `cesm.yaml` (every node re-shipped the same /shared files).
+- A hand-installed v0.4.0 cost epilog (`EpilogSlurmctld=…cost_epilog.sh`,
+  `/usr/local/sbin/cost_epilog.sh`, `/etc/default/cost-epilog`): `cluster configure`
+  takes it out of slurm.conf, reconfigures Slurm and deletes it.
+
 ### Fixed
 
 - **AWS: every CESM build failed after `cluster configure`.** The rendered
@@ -24,6 +72,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chain, which drops `AWS_PROFILE`, so on a machine with only a named profile they
   stopped at the check. They now use `CLIMORC_AWS_DEFAULT_PROFILE`, as Terraform and
   Ansible already did; with none set, the default chain is unchanged.
+
+### Upgrading
+
+- Run `climorc <cloud> cluster deploy <alias>` (new Terraform: AWS workspace, log groups
+  and head-node policy; GCP job-record bucket), then `cluster configure <alias>`.
+- If you applied the per-job stores (`<cloud>-cost-account` / `-project`), export what you
+  want from `job_costs` and destroy them **before** upgrading: climorc no longer ships them.
+- Delete the `clickhouse-credentials` secrets; nothing reads them.
+- AWS job records need Slurm accounting (`accounting: true`).
 
 ## [0.4.0] - 2026-12-16
 

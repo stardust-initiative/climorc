@@ -27,7 +27,6 @@ REPO_URL = "https://github.com/stardust-initiative/climorc"
 ENV_LOCAL = """\
 # Secrets for climorc: API keys and anything else that must not be committed.
 # Same variables as .env; values here win. Keep this file out of git (mode 600).
-# e.g. CLIMORC_OBSERVE_CLICKHOUSE_API_KEY_SECRET=...
 """
 
 CLUSTERS_HEADER = """\

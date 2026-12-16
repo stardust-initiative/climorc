@@ -1,6 +1,4 @@
 # Inputs for one cluster's cost root, in <config root>/terraform/aws-cost-<alias>/.
 # climorc fills `cluster`, `aws_region` and `aws_profile` from clusters.yaml.
-cluster_node_role       = "ParallelClusterS3Access"
-epilog_write_policy_arn = "arn:aws:iam::<account>:policy/cost-monitoring-epilog-write"
-budget_amount_usd       = 5000
-# subscriber_emails     = ["you@example.com"]
+budget_amount_usd = 5000
+# subscriber_emails =  ["you@example.com"]
