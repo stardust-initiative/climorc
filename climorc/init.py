@@ -202,6 +202,12 @@ def _write_cloud_settings(cloud: str, prefix: str, values: dict) -> Path:
             doc["prefix"] = prefix
         elif not doc.get("prefix"):
             raise typer.BadParameter("no prefix yet: pass --prefix (your org's short name; buckets are <prefix>-*)")
+        # A registry with no clusters yet starts on zonal names; one that has clusters
+        # keeps its scheme (`climorc clusters pin-names` moves it).
+        if "naming" not in doc and not any(((doc.get(c) or {}).get("clusters") or {}) for c in ("gcp", "aws")):
+            from climorc.discovery import set_naming
+
+            set_naming(doc, "zonal")
         section = yamledit.section(doc, cloud)
         for key, value in values.items():
             if value:

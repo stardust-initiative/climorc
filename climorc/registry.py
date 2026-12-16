@@ -67,6 +67,37 @@ DEFAULT_CONTROLLER_MACHINE_TYPE = "c3-standard-8"
 DEFAULT_GCP_IMAGE_FAMILY = "cesm-slurm-rocky9"
 
 
+#: How a registry derives the names of each cluster's own resources, set by the top-level
+#: `naming:` key.
+#:
+#: zonal     every name carries the zone: bucket {prefix}-model-data-<ident>, GCP VPC
+#:           cesm-vpc-<ident> and Lustre cesm-lustre-<ident>, AWS project cesm-hpc-<ident>
+#:           (which prefixes its IAM, security groups and GuardDuty). One prod and one
+#:           dev cluster per zone. What `climorc gcp|aws init` writes.
+#: regional  the names climorc used before 0.4.0: the bucket and VPC carry only the
+#:           region, Lustre and the AWS project only the tier. A second cluster of the
+#:           same tier in a region collides with the first unless those are pinned. The
+#:           default when the key is absent, so an existing registry renders exactly as
+#:           it did; `climorc clusters pin-names` moves one to zonal.
+NAMING_SCHEMES = ("zonal", "regional")
+DEFAULT_NAMING = "regional"
+
+#: The entry keys that pin, per cloud, what the naming scheme derives (entry key ->
+#: normalized field). `pin_names` writes exactly these.
+NAMED_BY_SCHEME = {
+    "gcp": {"bucket": "gcs_bucket", "network": "network_name", "lustre_name": "lustre_name"},
+    "aws": {"bucket": "s3_bucket", "project_name": "project_name"},
+}
+
+
+def naming_of(registry: dict) -> str:
+    """The registry's naming scheme (see NAMING_SCHEMES)."""
+    naming = (registry or {}).get("naming") or DEFAULT_NAMING
+    if naming not in NAMING_SCHEMES:
+        raise ClimorcError(f"naming: '{naming}' is not a naming scheme (want one of: {', '.join(NAMING_SCHEMES)})")
+    return naming
+
+
 def default_alias(zone: str, dev: bool = False) -> str:
     """The alias a cluster gets when none is given: ``<code><zone-letter>[-dev]``.
 
@@ -390,6 +421,7 @@ def normalize_gcp(
     project: str,
     image_family: str = DEFAULT_GCP_IMAGE_FAMILY,
     cesm_mods: dict | None = None,
+    naming: str = DEFAULT_NAMING,
 ) -> dict:
     """Expand a GCP registry entry into the full config the CLI consumes.
 
@@ -415,6 +447,10 @@ def normalize_gcp(
     suffix = "-dev" if dev else ""
     ident = f"{code}{zone_letter}{suffix}"
     cluster_name = entry.get("cluster_name") or f"cesm-{ident}"
+    # Names of the cluster's own resources: the zone's ident, or (regional, before 0.4.0)
+    # the region code + tier. See NAMING_SCHEMES.
+    zonal = naming == "zonal"
+    scope = ident if zonal else f"{code}{suffix}"
     shape, partitions, blueprint, part_opts = _resolve_partitions(alias, entry)
     default_partition = entry.get("default_partition") or next(
         (p for p in partitions if part_opts.get(p, {}).get("default")), partitions[0]
@@ -443,7 +479,8 @@ def normalize_gcp(
         "environment": tier,
         "cluster_name": cluster_name,
         "project": entry.get("project") or project,
-        "gcs_bucket": entry.get("bucket") or f"{prefix}-model-data-{code}{suffix}",
+        "naming": naming,
+        "gcs_bucket": entry.get("bucket") or f"{prefix}-model-data-{scope}",
         "tasks_per_node": entry.get("tasks_per_node") or TASKS_PER_NODE[default_partition],
         "default_partition": default_partition,
         "shape": shape,
@@ -456,9 +493,9 @@ def normalize_gcp(
         "image_family": entry.get("image_family") or image_family or DEFAULT_GCP_IMAGE_FAMILY,
         # The VPC may predate the naming convention on an existing cluster, so it can
         # be named rather than derived; the subnet does follow the deployment name.
-        "network_name": entry.get("network") or f"cesm-vpc-{code}{suffix}",
+        "network_name": entry.get("network") or f"cesm-vpc-{scope}",
         "subnetwork_name": entry.get("subnetwork") or f"{cluster_name}-controller-subnet",
-        "lustre_name": entry.get("lustre_name") or f"cesm-lustre{suffix}",
+        "lustre_name": entry.get("lustre_name") or (f"cesm-lustre-{ident}" if zonal else f"cesm-lustre{suffix}"),
         # Slurm labels the toolkit sets on instances: the cluster name, alphanumeric.
         "slurm_label": entry.get("slurm_label") or f"cesm{code}{zone_letter}{'d' if dev else ''}",
         "backend_prefix": entry.get("backend_prefix") or f"gcp/cesm-hpc/{ident}",
@@ -628,7 +665,15 @@ def share_account_resources(configs: dict) -> dict:
     return configs
 
 
-def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mods: dict | None = None) -> dict:
+def normalize_aws(
+    alias: str,
+    entry: dict,
+    *,
+    prefix: str,
+    profile: str,
+    cesm_mods: dict | None = None,
+    naming: str = DEFAULT_NAMING,
+) -> dict:
     """Expand an AWS registry entry into the full config the CLI consumes."""
     if not is_derivable(entry):
         return _with_cesm_mods({"alias": alias, "cloud": "aws", **entry}, alias, cesm_mods, entry.get("cesm_mods"))
@@ -643,6 +688,8 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
     # The same rule as GCP: cesm-<code><zone-letter>[-dev]. AWS prod clusters built
     # before it was shared carry a -prod suffix; their entries pin `cluster_name`.
     cluster_name = entry.get("cluster_name") or f"cesm-{ident}"
+    zonal = naming == "zonal"
+    bucket = entry.get("bucket") or f"{prefix}-model-data-{ident if zonal else code + ('-dev' if dev else '')}"
     queues = _resolve_aws_partitions(alias, entry, "dev" if dev else "prod")
     default = queues[0]
     for q in queues:
@@ -669,12 +716,11 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         "environment": "dev" if dev else "prod",
         "cluster_name": cluster_name,
         "profile": entry.get("profile") or profile,
-        "s3_bucket": entry.get("bucket") or f"{prefix}-model-data-{code}{'-dev' if dev else ''}",
+        "naming": naming,
+        "s3_bucket": bucket,
         # SSM file transfers stage through a bucket the head node can write. It
         # defaults to the cluster's own, but a dev cluster may share prod's.
-        "ssm_bucket": entry.get("ssm_bucket")
-        or entry.get("bucket")
-        or f"{prefix}-model-data-{code}{'-dev' if dev else ''}",
+        "ssm_bucket": entry.get("ssm_bucket") or bucket,
         "compute_instance_type": default["instance_type"],
         "tasks_per_node": tasks_per_node,
         "default_partition": default["name"],
@@ -691,7 +737,10 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         # documents the secret name as {deployment_name}-scripts-checksums; the key
         # pair and project name follow the same shape. All three stay overridable
         # because a cluster that predates a convention keeps its old name.
-        "project_name": entry.get("project_name") or ("cesm-hpc-dev" if dev else "cesm-hpc"),
+        # It prefixes IAM names, which are account-wide: zonal naming keeps two clusters
+        # in one account apart, regional gives one per tier per account.
+        "project_name": entry.get("project_name")
+        or (f"cesm-hpc-{ident}" if zonal else ("cesm-hpc-dev" if dev else "cesm-hpc")),
         "scripts_checksums_secret_name": entry.get("scripts_checksums_secret_name")
         or f"{cluster_name}-scripts-checksums",
         "key_name": entry.get("key_name") or f"{prefix}-cesm-parallelcluster",
@@ -713,3 +762,45 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
 def normalize(cloud: str, alias: str, entry: dict, **kwargs) -> dict:
     """Expand a registry entry for either cloud."""
     return normalize_gcp(alias, entry, **kwargs) if cloud == "gcp" else normalize_aws(alias, entry, **kwargs)
+
+
+def pin_names(registry: dict, normalize_kwargs: dict) -> dict[str, dict[str, dict]]:
+    """What each cluster must pin to keep its current names under ``naming: zonal``.
+
+    ``{cloud: {alias: {entry_key: value}}}`` for every derivable cluster whose current
+    name (under the registry's present scheme) differs from the zonal one and is not
+    already pinned. Writing these and then ``naming: zonal`` renders every existing
+    cluster exactly as before, while clusters added later get zonal names.
+    ``normalize_kwargs`` maps a cloud to what ``normalize`` needs beyond the entry.
+    """
+    current = naming_of(registry)
+    pins: dict[str, dict[str, dict]] = {}
+    for cloud, keys in NAMED_BY_SCHEME.items():
+        for alias, entry in ((registry.get(cloud) or {}).get("clusters") or {}).items():
+            if not is_derivable(entry):
+                continue
+            now = normalize(cloud, alias, dict(entry), naming=current, **normalize_kwargs[cloud])
+            then = normalize(cloud, alias, dict(entry), naming="zonal", **normalize_kwargs[cloud])
+            need = {k: now[f] for k, f in keys.items() if k not in entry and now[f] != then[f]}
+            if need:
+                pins.setdefault(cloud, {})[alias] = need
+    return pins
+
+
+#: Per cloud, the normalized fields no two clusters may share, and the fields that
+#: scope them (a Lustre name is per zone; an AWS project's IAM names are per account).
+UNIQUE_NAMES = {
+    "gcp": {"cluster_name": (), "gcs_bucket": (), "network_name": (), "backend_prefix": (), "lustre_name": ("zone",)},
+    "aws": {"cluster_name": (), "s3_bucket": (), "backend_key": (), "project_name": ("profile",)},
+}
+
+
+def name_clashes(cloud: str, cfg: dict, others: dict) -> list[tuple[str, str, str]]:
+    """``(field, value, other alias)`` for each name ``cfg`` would share with a cluster in ``others``."""
+    clashes = []
+    for field, scope in UNIQUE_NAMES[cloud].items():
+        for alias, other in others.items():
+            same = alias != cfg["alias"] and cfg.get(field) and other.get(field) == cfg.get(field)
+            if same and all(other.get(s) == cfg.get(s) for s in scope):
+                clashes.append((field, cfg[field], alias))
+    return clashes

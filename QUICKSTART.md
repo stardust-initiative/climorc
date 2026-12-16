@@ -200,21 +200,26 @@ root, gcluster blueprint and Ansible inventory are rendered from that entry at d
 time; there is nothing to copy or hand-edit.
 
 ```bash
-climorc clusters add --region <region> --write  # picks the region's best zone; alias e.g. usc1a
-climorc clusters add --region <region> --dev --write      # a dev cluster (alias usc1a-dev)
-climorc clusters add <alias> -z <zone> --write  # a specific zone, your own alias
+climorc clusters zones <region>                 # each zone: HPC compute offered, prod/dev room
+climorc clusters add --zone <zone> --write      # alias e.g. usc1a
+climorc clusters add --zone <zone> --dev --write   # its dev cluster (alias usc1a-dev)
+climorc clusters add <alias> -z <zone> --write  # your own alias
 climorc clusters render <alias>                 # optional: review the rendered root
 climorc gcp cluster deploy <alias>              # Terraform -> gcluster -> Ansible (~10-15 min)
 climorc aws cluster deploy <alias>              # Terraform (review the plan) -> Ansible over SSM
 ```
 
-`--dev` (or an alias ending in `-dev`) gets dev defaults (small node ceilings, an isolated
-VPC). Names follow one rule on both clouds: alias `<code><zone-letter>[-dev]`, cluster
-`cesm-<alias>`; climorc derives one cluster per zone and tier, so `--region` skips a zone
-that has one. The cloud's first cluster becomes its default (`climorc clusters default
+An HPC cluster lives in one zone, so `add` takes a zone; `clusters zones` shows what each
+zone of a region offers. A zone holds one **prod** cluster, where jobs run, and one
+**dev** cluster, where new images, partitions and cluster changes are tested before they
+reach prod. `--dev` (or an alias ending in `-dev`) gets dev defaults (small node
+ceilings, an isolated VPC). Names follow one rule on both clouds: alias
+`<code><zone-letter>[-dev]`, cluster `cesm-<alias>`, bucket `<prefix>-model-data-<alias>`
+(see "Prod and dev" and "Names" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md); a
+registry from before 0.4.0 moves over with `climorc clusters pin-names --write`). The cloud's first cluster becomes its default (`climorc clusters default
 <alias>` changes it; `climorc clusters remove <alias>` drops an entry). An agent can do
 all of this from "create a cluster in <region>": see the `create-cluster` skill in
-`.claude/skills/`.
+`.claude/skills/` (it asks which zone).
 An AWS entry must name its `partitions:` (instance types), as a GCP one names its machine
 families; there is no default, and `clusters add` fills them from what the zone offers. Nothing on AWS needs `tfvars:` any more: the API role is
 looked up, `image:` is filled in, secrets are derived, and a second cluster in the same
@@ -307,7 +312,7 @@ climorc aws ws stop                   # preserves data, stops billing;  destroy 
 6a; does not need the cluster running to launch):
 
 ```bash
-climorc gcp ws launch                 # Ubuntu VM, gcsfuse-mounts acme-model-data-<code>
+climorc gcp ws launch                 # Ubuntu VM, gcsfuse-mounts the default cluster's bucket
 climorc gcp ws ssh
 climorc gcp ws ssh --controller       # hop to the cluster controller over IAP instead
 climorc gcp ws stop

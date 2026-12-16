@@ -61,7 +61,7 @@ job's `minute`. A typical job set, one per cluster bucket:
 | Job (alias) | Source | Destination prefix |
 |---|---|---|
 | `aws-<cluster>` | `s3://{prefix}-<bucket>` | `output/runs-aws-<cluster>/` |
-| `gcp-<cluster>` | `gs://{prefix}-model-data-<code>` | `output/runs-gcp-<cluster>/` |
+| `gcp-<cluster>` | the cluster's bucket (`gs://{prefix}-model-data-<alias>`) | `output/runs-gcp-<cluster>/` |
 
 (A cluster whose data bucket is the sink itself writes there directly and needs no job.)
 

@@ -21,7 +21,7 @@ import typer
 import yaml
 
 from climorc import discovery, machines, registry
-from climorc.config import settings
+from climorc.config import registry_data, settings
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
 from climorc.utils.paths import own_tool, user_config_dir, writable_root
@@ -215,10 +215,25 @@ def registry_path() -> Path:
 
 
 def _normalize_kwargs(cloud: str) -> dict:
-    """What `registry.normalize` needs beyond the entry, from the current settings."""
+    """What `registry.normalize` needs beyond the entry (and the naming scheme)."""
     if cloud == "aws":
         return {"prefix": settings.aws.prefix, "profile": settings.aws.default_profile}
     return {"prefix": settings.gcp.prefix, "project": settings.gcp.project or "project"}
+
+
+def _has_clusters(data: dict) -> bool:
+    return any(((data.get(c) or {}).get("clusters") or {}) for c in ("gcp", "aws"))
+
+
+def _naming_for_add(data: dict) -> tuple[str, bool]:
+    """(the scheme a new cluster is named under, whether `add` must write it).
+
+    A registry with no clusters yet starts zonal; one that already has clusters keeps
+    its scheme, absent meaning regional (see registry.NAMING_SCHEMES).
+    """
+    if "naming" in data or _has_clusters(data):
+        return registry.naming_of(data), False
+    return "zonal", True
 
 
 def _newest_aws_image(region: str) -> str:
@@ -309,47 +324,6 @@ def _zones(cloud: str, region: str) -> list[str]:
     return aws_list_zones(region, make_aws_env(settings.aws.default_profile, region))
 
 
-def _score(cloud: str, parts: list[str]) -> tuple:
-    """How good a zone's partition set is: more partitions, then more cores per node."""
-    if cloud == "gcp":
-        return (len(parts), sum(machines.GCP_FAMILIES[p]["cores"] for p in parts))
-    return (len(parts), sum(machines.AWS_FAMILIES[t]["cores"] for t in parts))
-
-
-def _taken_zones(cloud: str, dev: bool) -> dict[str, str]:
-    """Zone -> alias of the clusters of this tier already in the registry."""
-    section = settings.aws if cloud == "aws" else settings.gcp
-    return {
-        c.get("zone") or c.get("compute_az"): a for a, c in section.cluster_configs.items() if bool(c.get("dev")) == dev
-    }
-
-
-def _pick_zone(cloud: str, region: str, dev: bool = False) -> tuple[str, list[str], list[str]]:
-    """The zone in ``region`` that offers the best partition set climorc can build.
-
-    A zone that already has a cluster of this tier is skipped: names, state and buckets
-    derive from zone + tier, so there is room for one.
-    """
-    taken = _taken_zones(cloud, dev)
-    zones = _zones(cloud, region)
-    if not zones:
-        raise ClimorcError(f"no zones found in {cloud} region '{region}'")
-    console.print(f"[bold]Zones in {region}[/bold]")
-    best = None
-    for zone in sorted(zones):
-        if zone in taken:
-            console.print(f"  {zone:<18} [dim]has '{taken[zone]}' already[/dim]")
-            continue
-        parts, dropped = _offer(cloud, zone)
-        console.print(f"  {zone:<18} {', '.join(parts) or '[dim]nothing climorc can build[/dim]'}")
-        if parts and (best is None or _score(cloud, parts) > _score(cloud, best[1])):
-            best = (zone, parts, dropped)
-    if best is None:
-        raise ClimorcError(f"no free zone in {region} offers compute climorc can build")
-    console.print(f"Picked [cyan]{best[0]}[/cyan]\n")
-    return best
-
-
 def _report(cloud: str, zone: str, parts: list[str], dropped: list[str]) -> None:
     if cloud == "aws":
         for name in machines.AWS_FAMILIES:
@@ -377,39 +351,21 @@ def _report(cloud: str, zone: str, parts: list[str], dropped: list[str]) -> None
         console.print("[dim]Composing the largest set that builds. Widening the templates is #224.[/dim]")
 
 
-@app.command("add")
-def add(
-    alias: str | None = typer.Argument(None, help="Alias (default: <code><zone-letter>[-dev], e.g. usc1a)"),
-    zone: str | None = typer.Option(None, "--zone", "-z", help="Zone (GCP) or availability zone (AWS)"),
-    region: str | None = typer.Option(None, "--region", "-r", help="Pick the region's best zone instead of --zone"),
-    cloud: str | None = typer.Option(None, "--cloud", help="gcp or aws (default: from the zone/region name)"),
-    network: str | None = typer.Option(None, "--network", help="GCP VPC name (default: derived)"),
-    dev: bool = typer.Option(False, "--dev", help="A dev cluster: small node ceilings, -dev names"),
-    partitions: str = typer.Option("", "--partitions", help="Comma list (default: what the zone offers)"),
-    nodes: int | None = typer.Option(None, "--nodes", min=1, help="Node ceiling for every partition"),
-    controller: str = typer.Option("", "--controller", help="Controller / head-node machine type"),
-    lustre_size: int | None = typer.Option(None, "--lustre-size", min=1, help="Lustre size in GiB"),
-    make_default: bool = typer.Option(False, "--default", help="Make it the cloud's default cluster"),
-    write: bool = typer.Option(False, "--write", help="Write the entry into the registry"),
-) -> None:
-    """Compose a cluster entry from what a zone (or the best zone of a region) offers.
+def _family_order(cloud: str, names: list[str]) -> list[str]:
+    """``names`` in climorc's own family order, which is stable; a cloud's answer is not."""
+    known = list(machines.GCP_FAMILIES if cloud == "gcp" else machines.AWS_FAMILIES)
+    return sorted(names, key=lambda n: known.index(n) if n in known else len(known))
 
-    Asks the cloud which compute it can give you, keeps the families climorc knows how
-    to wire, and prints (or writes) the entry. Resolution happens once, here -- what
-    gets written down is what gets rendered, so a blueprint cannot change shape later
-    because a cloud added a machine family. The first cluster of a cloud becomes its
-    default.
 
-    \b
-      climorc clusters add --region us-central1 --write        # alias usc1<zone-letter>
-      climorc clusters add --region eu-north-1 --dev --write   # an AWS dev cluster
-      climorc clusters add mine -z us-central1-a --write
-    """
-    if bool(zone) == bool(region):
-        raise typer.BadParameter("pass --zone or --region (one of them)")
-    cloud = cloud or _infer_cloud(zone or region)
-    if cloud not in ("gcp", "aws"):
-        raise ClimorcError(f"unknown cloud '{cloud}' (want: gcp, aws)")
+def _compose(cloud: str, zone: str, parts: list[str], network: str | None = None) -> dict:
+    return discovery.gcp_entry(zone, parts, network=network) if cloud == "gcp" else discovery.aws_entry(zone, parts)
+
+
+def _clash_text(clashes: list[tuple[str, str, str]]) -> str:
+    return "; ".join(f"{field} '{value}' is {other}'s" for field, value, other in clashes)
+
+
+def _check_auth(cloud: str) -> None:
     if cloud == "gcp":
         from climorc.gcp.auth import check_gcp_authentication
 
@@ -419,15 +375,102 @@ def add(
 
         check_aws_authentication(settings.aws.default_profile)
 
-    dev = dev or bool(alias and alias.endswith("-dev"))
-    if region:
-        zone, parts, dropped = _pick_zone(cloud, region, dev)
-    else:
+
+def _cloud_of_place(cloud: str | None, place: str) -> str:
+    cloud = cloud or _infer_cloud(place)
+    if cloud not in ("gcp", "aws"):
+        raise ClimorcError(f"unknown cloud '{cloud}' (want: gcp, aws)")
+    return cloud
+
+
+@app.command("zones")
+def zones(
+    region: str = typer.Argument(..., help="Region, e.g. us-central1 or eu-north-1"),
+    cloud: str | None = typer.Option(None, "--cloud", help="gcp or aws (default: from the region name)"),
+) -> None:
+    """List a region's zones: the HPC compute each offers, and whether it has room.
+
+    An HPC cluster lives in one zone, so the zone is the choice to make. For each zone:
+    the machine families offered, the partition set climorc can build from them, and
+    whether a prod and a dev cluster there would be free or reuse a name an existing
+    cluster already has. Pick one, then `climorc clusters add --zone <zone>`.
+    """
+    cloud = _cloud_of_place(cloud, region)
+    _check_auth(cloud)
+    found = _zones(cloud, region)
+    if not found:
+        raise ClimorcError(f"no zones found in {cloud} region '{region}'")
+    data = registry_data()
+    naming, _ = _naming_for_add(data)
+    section = settings.aws if cloud == "aws" else settings.gcp
+    existing = section.cluster_configs
+    console.print(f"[bold]Zones in {region}[/bold] [dim]({cloud}, naming: {naming})[/dim]")
+    for zone in sorted(found):
         parts, dropped = _offer(cloud, zone)
+        offered = _family_order(cloud, [*parts, *dropped] if cloud == "gcp" else parts)
+        console.print(f"\n  [cyan]{zone}[/cyan]")
+        console.print(f"    offers   {', '.join(offered) or '[dim]no HPC family climorc knows[/dim]'}")
+        if cloud == "gcp" and dropped:
+            built = "+".join(parts) if parts else "nothing"
+            console.print(f"    builds   {built} [dim](no blueprint template wires {'+'.join(offered)}; #224)[/dim]")
         if not parts:
-            raise ClimorcError(f"no compute climorc can build is offered in {zone}")
+            continue
+        for dev in (False, True):
+            alias = registry.default_alias(zone, dev)
+            cfg = registry.normalize(
+                cloud, alias, _compose(cloud, zone, parts), naming=naming, **_normalize_kwargs(cloud)
+            )
+            clashes = registry.name_clashes(cloud, cfg, existing)
+            tier = "dev " if dev else "prod"
+            state = f"[yellow]taken[/yellow] [dim]({_clash_text(clashes)})[/dim]" if clashes else "[green]free[/green]"
+            console.print(f"    {tier}     {state}  [dim]{cfg['cluster_name']}[/dim]")
+    console.print("\n[dim]Then: climorc clusters add --zone <zone> [--dev] --write[/dim]")
+
+
+@app.command("add")
+def add(
+    alias: str | None = typer.Argument(None, help="Alias (default: <code><zone-letter>[-dev], e.g. usc1a)"),
+    zone: str = typer.Option(..., "--zone", "-z", help="Zone (GCP) or availability zone (AWS); see `clusters zones`"),
+    cloud: str | None = typer.Option(None, "--cloud", help="gcp or aws (default: from the zone name)"),
+    network: str | None = typer.Option(None, "--network", help="GCP VPC name (default: derived)"),
+    dev: bool = typer.Option(False, "--dev", help="A dev cluster: small node ceilings, -dev names"),
+    partitions: str = typer.Option("", "--partitions", help="Comma list (default: what the zone offers)"),
+    nodes: int | None = typer.Option(None, "--nodes", min=1, help="Node ceiling for every partition"),
+    controller: str = typer.Option("", "--controller", help="Controller / head-node machine type"),
+    lustre_size: int | None = typer.Option(None, "--lustre-size", min=1, help="Lustre size in GiB"),
+    make_default: bool = typer.Option(False, "--default", help="Make it the cloud's default cluster"),
+    write: bool = typer.Option(False, "--write", help="Write the entry into the registry"),
+) -> None:
+    """Compose a cluster entry from what a zone offers.
+
+    An HPC cluster lives in one zone (its nodes, interconnect and Lustre are zonal), so
+    the zone is required; `climorc clusters zones <region>` shows what each zone of a
+    region offers. Asks the cloud which compute the zone has, keeps the families climorc
+    knows how to wire, and prints (or writes) the entry. Resolution happens once, here
+    -- what gets written down is what gets rendered. The first cluster of a cloud becomes
+    its default.
+
+    A zone holds one prod cluster (where jobs run) and one dev cluster (where
+    configurations and cluster changes are tried first).
+
+    \b
+      climorc clusters zones us-central1                   # choose a zone
+      climorc clusters add --zone us-central1-a --write    # alias usc1a
+      climorc clusters add --zone eu-north-1b --dev --write
+    """
+    cloud = _cloud_of_place(cloud, zone)
+    _check_auth(cloud)
+
+    dev = dev or bool(alias and alias.endswith("-dev"))
+    parts, dropped = _offer(cloud, zone)
+    if not parts:
+        offered = ", ".join(_family_order(cloud, dropped)) if cloud == "gcp" and dropped else "nothing climorc knows"
+        raise ClimorcError(
+            f"no partition set climorc can build in {zone} (it offers: {offered}). "
+            f"See `climorc clusters zones {zone.rsplit('-', 1)[0] if cloud == 'gcp' else zone[:-1]}`."
+        )
     _report(cloud, zone, parts, dropped)
-    entry = discovery.gcp_entry(zone, parts, network=network) if cloud == "gcp" else discovery.aws_entry(zone, parts)
+    entry = _compose(cloud, zone, parts, network)
     alias = alias or registry.default_alias(zone, dev)
 
     if partitions:
@@ -447,33 +490,73 @@ def add(
         ami = _newest_aws_image(zone[:-1])
         if ami:
             entry["image"] = ami
+
+    data = registry_data()
+    naming, write_naming = _naming_for_add(data)
     # Validate before printing or writing: what `add` composes must render.
-    cfg = registry.normalize(cloud, alias, dict(entry), **_normalize_kwargs(cloud))
+    cfg = registry.normalize(cloud, alias, dict(entry), naming=naming, **_normalize_kwargs(cloud))
     section = settings.aws if cloud == "aws" else settings.gcp
-    taken = {c["cluster_name"]: a for a, c in section.cluster_configs.items()}
-    if cfg["cluster_name"] in taken:
-        # Names, state keys, buckets and networks all derive from zone + tier, so a
-        # second cluster there would collide on every one of them, not just the name.
-        tier, flip = ("dev", "drop") if cfg["dev"] else ("prod", "add")
-        raise ClimorcError(
-            f"'{taken[cfg['cluster_name']]}' is already the {tier} cluster in {zone} "
-            f"({cfg['cluster_name']}); climorc derives one cluster per zone and tier. "
-            f"Use it, pick another zone, or {flip} --dev."
+    clashes = registry.name_clashes(cloud, cfg, section.cluster_configs)
+    if clashes:
+        tier = "dev" if cfg["dev"] else "prod"
+        hint = (
+            "Under `naming: regional` the bucket and VPC carry only the region, so a region "
+            "holds one cluster per tier; `climorc clusters pin-names --write` switches to "
+            "zonal names without renaming anything that exists."
+            if naming == "regional"
+            else "A zone holds one prod and one dev cluster: use that one, pick another zone, "
+            f"or {'drop' if cfg['dev'] else 'add'} --dev."
         )
+        raise ClimorcError(f"a {tier} cluster '{alias}' in {zone} would reuse names: {_clash_text(clashes)}. {hint}")
 
     console.print()
     console.print(yaml.safe_dump({cloud: {"clusters": {alias: entry}}}, sort_keys=False).rstrip())
-    console.print(f"[dim]cluster name: {cfg['cluster_name']}[/dim]")
+    console.print(
+        f"[dim]cluster name: {cfg['cluster_name']}, bucket: {cfg.get('gcs_bucket') or cfg.get('s3_bucket')}[/dim]"
+    )
 
     if not write:
         console.print("\n[dim]Re-run with --write to add this to your registry.[/dim]")
         return
     target = registry_path()
-    discovery.add_to_registry(target, cloud, alias, entry)
+    discovery.add_to_registry(target, cloud, alias, entry, naming="zonal" if write_naming else None)
     if make_default:
         discovery.set_default(target, cloud, alias)
     console.print(f"\n[green]Added '{alias}' to {target}[/green]")
     console.print(f"[dim]Review it, then: climorc {cloud} cluster deploy {alias}[/dim]")
+
+
+@app.command("pin-names")
+def pin_names(
+    write: bool = typer.Option(False, "--write", help="Write the pins and `naming: zonal` into the registry"),
+) -> None:
+    """Move a registry to zonal names without renaming anything that exists.
+
+    Before 0.4.0 a cluster's bucket and VPC were named after its region and its Lustre
+    and AWS project after its tier alone, so a region held one cluster per tier. Zonal
+    names carry the zone. This writes each existing cluster's current names into its
+    entry (only those that would otherwise change) and sets `naming: zonal`: existing
+    clusters render exactly as before, and new ones get zonal names.
+    """
+    data = registry_data()
+    if registry.naming_of(data) == "zonal":
+        console.print("[green]This registry already uses zonal names.[/green]")
+        return
+    kwargs = {c: _normalize_kwargs(c) for c in ("gcp", "aws")}
+    pins = registry.pin_names(data, kwargs)
+    if pins:
+        console.print(yaml.safe_dump({c: {"clusters": a} for c, a in pins.items()}, sort_keys=False).rstrip())
+    else:
+        console.print("[dim]No cluster needs a pin.[/dim]")
+    console.print("naming: zonal")
+    if not write:
+        console.print("\n[dim]Re-run with --write to apply this to your registry.[/dim]")
+        return
+    target = registry_path()
+    discovery.apply_pins(target, pins)
+    console.print(
+        f"\n[green]Pinned {sum(len(a) for a in pins.values())} cluster(s); {target} now uses zonal names.[/green]"
+    )
 
 
 @app.command("discover")

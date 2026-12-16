@@ -180,7 +180,7 @@ aws:
 | Derived from the entry | Example |
 | --- | --- |
 | `cluster_name` | `cesm-<code><zone-letter>[-dev]` on both clouds, where `<code>` is a short region code; `clusters add` uses `<code><zone-letter>[-dev]` as the alias too. (AWS prod clusters built before 0.3 are `-prod`; pin `cluster_name:` for those.) |
-| data bucket | `{prefix}-model-data-{region_code}[-dev]` |
+| data bucket, GCP VPC and Lustre, AWS project name | from the zone under `naming: zonal`; see [Names and how many clusters a zone holds](#names-and-how-many-clusters-a-zone-holds) |
 | Terraform backend key/prefix | `gcp/cesm-hpc/<code><zone-letter>` |
 | gcluster blueprint | rendered from the declared `partitions:` (or the `shape:` shorthand — `multi`, `h4d`) |
 | Ansible inventory + `group_vars` | rendered from the entry |
@@ -188,6 +188,62 @@ aws:
 | node ceilings | GCP prod 50/20/20, dev 5/5/5. AWS prod 50, dev 5, per queue |
 | AWS partitions | **Required**: set `partitions:`. There is no default, because which types to run is a capacity and cost choice; `clusters add` fills them from what the zone offers. Core counts come from `climorc/machines.py`; a type not listed there is an error (or, for the default partition only, set `tasks_per_node:`) |
 | AWS availability zone, project name, key pair, checksums secret | from `zone` and the naming conventions |
+
+### Prod and dev
+
+Every cluster is either **prod** or **dev** (`--dev`, an alias ending in `-dev`, or
+`dev: true`), and they have different jobs:
+
+- **prod** is where work runs: the cluster scientists submit to, sized for it (larger
+  node ceilings) and kept stable.
+- **dev** is where changes are tried first: a new image, partition set, Ansible role,
+  patch or cluster setting goes to dev, is tested there, and only then to prod. It is
+  small (low node ceilings) and may be destroyed and redeployed freely.
+
+A zone holds **at most one prod and one dev cluster**, and that pair is the unit to
+think in: one cluster to run on, one to test changes on. More capacity in a region means
+another zone, with its own pair.
+
+### Names and how many clusters a zone holds
+
+An HPC cluster lives in one zone (its nodes, interconnect and Lustre are zonal), so its
+resources are named after it. Under **`naming: zonal`** (top level of `clusters.yaml`)
+every per-cluster name carries the cluster's ident, `<code><zone-letter>[-dev]`:
+
+| Resource | Zonal name (e.g. `us-central1-a`, dev) |
+| --- | --- |
+| cluster | `cesm-usc1a-dev` |
+| data bucket (both clouds) | `{prefix}-model-data-usc1a-dev` |
+| GCP VPC / Lustre | `cesm-vpc-usc1a-dev` / `cesm-lustre-usc1a-dev` |
+| AWS project name (prefixes IAM, security groups, GuardDuty) | `cesm-hpc-usc1a-dev` |
+| Terraform state | `gcp/cesm-hpc/usc1a-dev`, `aws/cesm-hpc/usc1a-dev/…` |
+
+That is why a zone holds one prod and one dev cluster, and why two zones of a region
+can each hold a pair. `climorc gcp|aws init` and the first `clusters add` write
+`naming: zonal`.
+
+**`naming: regional`** is how climorc named things before 0.4.0, and what a registry
+without the key gets, so an existing registry renders exactly as it did: the bucket
+and GCP VPC carry only the region code (`{prefix}-model-data-usc1-dev`), Lustre and the
+AWS project only the tier (`cesm-lustre-dev`, `cesm-hpc-dev`). A second cluster of the
+same tier in the region would reuse the first one's bucket, so `clusters add` refuses
+it. To move an existing registry over:
+
+```bash
+climorc clusters pin-names            # what it would pin
+climorc clusters pin-names --write    # pin each cluster's current names, set naming: zonal
+```
+
+It writes each existing cluster's current `bucket`, `network`, `lustre_name` or
+`project_name` into its entry (only the ones that would otherwise change), so nothing
+that exists is renamed, and clusters added afterwards get zonal names. Renaming a live
+bucket or VPC is never what you want: the bucket holds the data, and a VPC rename
+replaces the cluster on it.
+
+`clusters add` checks every one of these names against the clusters already in the
+registry, under either scheme, and says which one clashes. It cannot see resources the
+registry no longer lists: a retired cluster's bucket that still exists has to be pinned
+(`bucket:`) or chosen around.
 
 ### Partitions, on both clouds
 

@@ -74,7 +74,7 @@ aws cloudformation wait stack-create-complete --stack-name ParallelClusterApi
 
 The `{prefix}-tfstate` S3 bucket must exist before the first deploy; see the
 one-time setup in [aws/README.md](../../README.md). The cluster's data bucket
-(`{prefix}-model-data-<code>`) is created by Terraform.
+(`{prefix}-model-data-<alias>`) is created by Terraform.
 
 ### 4. Create EC2 Key Pair
 

@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `naming: zonal` (top level of clusters.yaml): every per-cluster name carries the zone.
+  The data bucket is `{prefix}-model-data-<code><zone-letter>[-dev]` on both clouds, the
+  GCP VPC and Lustre `cesm-vpc-…` / `cesm-lustre-…` likewise, and the AWS project name
+  (the prefix of its IAM, security group and GuardDuty names) `cesm-hpc-…`. A zone holds
+  one prod and one dev cluster, and two zones of one region can each hold a pair.
+  `climorc gcp|aws init` and the first `clusters add` of an empty registry write it.
+- `climorc clusters pin-names [--write]` moves an existing registry to zonal names: it pins
+  each cluster's current bucket, VPC, Lustre or AWS project name (only those that would
+  change) and sets `naming: zonal`, so nothing that exists is renamed.
+- `climorc clusters zones <region>`: per zone, the HPC families offered, what climorc can
+  build from them (and which offered families no blueprint wires), and whether its prod
+  and dev slots are free or which cluster already holds each.
+- Docs: what prod and dev clusters are for (prod runs jobs; dev is where images,
+  partitions and cluster changes are tried first), in docs/CONFIGURATION.md.
+
+### Changed
+
+- **Breaking:** `clusters add` takes `--zone` (required); `--region` is gone. An HPC
+  cluster lives in one zone, so the zone is the choice; `clusters zones` lists them. The
+  `create-cluster` skill now shows the zones and asks the user to pick one.
+- `clusters add` checks every derived name (cluster, bucket, VPC, Terraform state,
+  Lustre, AWS project) against the registry's clusters and names the clash. Before, it
+  compared only the cluster name, so it proposed a cluster in a second zone of a region
+  that would have reused the first one's bucket.
+- A registry without `naming:` is `naming: regional`, the names climorc derived before,
+  so it renders exactly as it did.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

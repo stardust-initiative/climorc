@@ -232,7 +232,7 @@ When making any change, strive for consistency between environments (dev/prod) a
 providers (AWS/GCP), unless an insane abstraction would be required:
 
 - **Naming**: resource/bucket/secret names follow the same pattern across clouds and envs
-  (e.g. `{deployment_name}-scripts-checksums`, `{prefix}-model-data-{region}{-dev}`).
+  (e.g. `{deployment_name}-scripts-checksums`, `{prefix}-model-data-<code><zone-letter>[-dev]`).
 - **No per-region config files**: anything that differs between clusters is derived
   from the cluster's `clusters.yaml` entry at render time. On GCP the CIME XML
   (including `config_batch.xml`) is rendered from the partition list, so its queues

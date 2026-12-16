@@ -105,6 +105,11 @@ def _resolve_prefix(cfg: dict, prefix: str) -> dict:
     return {k: (v.format(prefix=prefix) if isinstance(v, str) and "{prefix}" in v else v) for k, v in cfg.items()}
 
 
+def registry_data() -> dict:
+    """The registry climorc loaded, as parsed (its top-level keys included)."""
+    return _CLUSTERS
+
+
 def _cloud_clusters(cloud: str) -> dict:
     return (_CLUSTERS.get(cloud) or {}).get("clusters") or {}
 
@@ -267,6 +272,7 @@ class AWSSettings(BaseSettings):
                     prefix=self.prefix,
                     profile=self.default_profile,
                     cesm_mods=_CLUSTERS.get("cesm_mods"),
+                    naming=registry.naming_of(_CLUSTERS),
                 )
                 for alias, cfg in _cloud_clusters("aws").items()
             }
@@ -343,6 +349,7 @@ class GCPSettings(BaseSettings):
                 project=self.project,
                 image_family=self.image_family,
                 cesm_mods=_CLUSTERS.get("cesm_mods"),
+                naming=registry.naming_of(_CLUSTERS),
             )
             for alias, cfg in _cloud_clusters("gcp").items()
         }

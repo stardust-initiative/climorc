@@ -68,13 +68,17 @@ def test_the_filled_cluster_example_derives_and_renders(tmp_path, monkeypatch):
     assert gcp and aws, "the example shows one cluster per cloud"
     for alias, entry in gcp.items():
         assert registry.is_derivable(entry), f"gcp/{alias} is not in the derived form"
-        cfg = registry.normalize_gcp(alias, entry, prefix=prefix, project=data["gcp"]["project"])
+        cfg = registry.normalize_gcp(
+            alias, entry, prefix=prefix, project=data["gcp"]["project"], naming=registry.naming_of(data)
+        )
         dep = workspace.render_deployment(cfg, prefix=prefix)
         assert (dep / "blueprints" / "cesm-slurm.yaml").is_file()
         assert [p for p in dep.rglob("*") if p.is_symlink() and not p.exists()] == []
     for alias, entry in aws.items():
         assert registry.is_derivable(entry), f"aws/{alias} is not in the derived form"
-        cfg = registry.normalize_aws(alias, entry, prefix=prefix, profile=data["aws"]["profile"])
+        cfg = registry.normalize_aws(
+            alias, entry, prefix=prefix, profile=data["aws"]["profile"], naming=registry.naming_of(data)
+        )
         dep = workspace.render_deployment(cfg, prefix=prefix)
         assert (dep / "terraform.tfvars").is_file()
 

@@ -87,7 +87,16 @@ def aws_entry(az: str, compute: list[str]) -> dict:
     return {"zone": az, "partitions": {t: ({"default": True} if i == 0 else {}) for i, t in enumerate(compute)}}
 
 
-def add_to_registry(path: Path, cloud: str, alias: str, entry: dict) -> None:
+def set_naming(doc, scheme: str) -> None:
+    """Set the top-level ``naming:``, next to ``prefix:`` when the file has one."""
+    if "naming" in doc:
+        doc["naming"] = scheme
+        return
+    keys = list(doc)
+    doc.insert(keys.index("prefix") + 1 if "prefix" in keys else 0, "naming", scheme)
+
+
+def add_to_registry(path: Path, cloud: str, alias: str, entry: dict, *, naming: str | None = None) -> None:
     """Insert an entry into a registry file, refusing to clobber an existing alias.
 
     Reads and rewrites rather than appends: a registry is YAML, not a log, and an
@@ -103,6 +112,19 @@ def add_to_registry(path: Path, cloud: str, alias: str, entry: dict) -> None:
         clusters[alias] = entry
         if not section.get("default_cluster"):
             section["default_cluster"] = alias
+        if naming:
+            set_naming(doc, naming)
+
+
+def apply_pins(path: Path, pins: dict[str, dict[str, dict]]) -> None:
+    """Write ``registry.pin_names`` output into the file, then switch it to zonal naming."""
+    with yamledit.edit(path) as doc:
+        for cloud, by_alias in pins.items():
+            clusters = yamledit.section(yamledit.section(doc, cloud), "clusters")
+            for alias, keys in by_alias.items():
+                for key, value in keys.items():
+                    clusters[alias][key] = value
+        set_naming(doc, "zonal")
 
 
 def cloud_of(path: Path, alias: str) -> str:

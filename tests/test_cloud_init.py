@@ -31,3 +31,18 @@ def test_init_keeps_what_is_there_and_needs_a_prefix(runner, cli_app, tmp_path, 
     text = path.read_text()
     assert "# mine" in text and "project: p1   # keep" in text and "prefix: acme" in text
     assert "gs://acme-tfstate" in r.output
+
+
+def test_init_starts_a_new_registry_on_zonal_names_and_leaves_an_existing_one(runner, cli_app, tmp_path, monkeypatch):
+    monkeypatch.setattr(init, "_ok", lambda cmd, env=None: True)
+    fresh = tmp_path / "fresh.yaml"
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(fresh))
+    assert runner.invoke(cli_app, ["gcp", "init", "--prefix", "acme", "--project", "p"]).exit_code == 0
+    assert yaml.safe_load(fresh.read_text())["naming"] == "zonal"
+
+    # Clusters built under the old names keep them: no `naming:` is written.
+    old = tmp_path / "old.yaml"
+    old.write_text("prefix: acme\ngcp:\n  clusters:\n    x: {zone: xx-mid1-b}\n")
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(old))
+    assert runner.invoke(cli_app, ["gcp", "init", "--project", "p"]).exit_code == 0
+    assert "naming" not in yaml.safe_load(old.read_text())

@@ -29,7 +29,12 @@
 # Each cloud's `default_cluster` names the cluster commands use when no
 # --cluster/-c is given. CLIMORC_{AWS,GCP}_DEFAULT_CLUSTER override it.
 
-prefix: <org>   # names your buckets: {prefix}-tfstate, {prefix}-model-data-<region>, ...
+prefix: <org>   # names your buckets: {prefix}-tfstate, {prefix}-model-data-<alias>, ...
+# Every cluster's own names (bucket, VPC, Lustre, AWS project) carry its zone, so a zone
+# holds one prod cluster (jobs run there) and one dev cluster (changes are tried there
+# first). A registry without this key keeps the pre-0.4.0 regional names; see
+# `climorc clusters pin-names` and docs/CONFIGURATION.md.
+naming: zonal
 
 # CESM mods: what `apply-cesm-mods` defaults to on every cluster, both clouds
 # (docs/cesm-mods.md). Commented out because there is no sensible placeholder: an org
