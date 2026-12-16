@@ -35,8 +35,7 @@ prefix: <org>   # names your buckets: {prefix}-tfstate, {prefix}-model-data-<reg
 # (docs/cesm-mods.md). Commented out because there is no sensible placeholder: an org
 # without a mods repo should leave the cluster with no default. Every key is
 # optional. Each `secret` names a deploy-key secret in AWS Secrets Manager / GCP
-# Secret Manager that the cluster can read (AWS: add it to the cluster's
-# `tfvars.secret_names`). Values may not contain whitespace, commas or quotes, and
+# Secret Manager that the cluster can read (AWS: granted automatically). Values may not contain whitespace, commas or quotes, and
 # secrets may not contain '#'.
 #
 # cesm_mods:
@@ -87,8 +86,9 @@ aws:
       # A mapping pins queue names: `<queue>: {type: <instance-type>, default: true}`.
       partitions: [<instance-type>, <another-instance-type>]
       # bucket: "{prefix}-<name>"              # a data bucket off the convention
-      # Account-specific Terraform inputs that cannot be derived:
-      tfvars:
-        pcluster_role_arn: arn:aws:iam::<account-id>:role/<pcluster-api-role>
-        # custom_ami_id: <ami-id>              # from `climorc aws image build`
-        # secret_names: [<secret>, ...]        # Secrets Manager secrets nodes may read
+      # image: <ami-id>                        # `clusters add` fills the newest CESM AMI
+      # controller: <instance-type>            # head node (default c5.2xlarge)
+      # lustre_size: <GiB>                     # FSx for Lustre (default 1200)
+      # accounting: true                       # Slurm accounting DB
+      # secrets: [<secret>]                    # beside the derived cesm_mods/clickhouse ones
+      # tfvars: {<terraform-variable>: <value>}  # anything else, verbatim (advanced)

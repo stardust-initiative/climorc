@@ -25,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from climorc import machines
+from climorc import machines, registry
 from climorc.exceptions import ClimorcError
 from climorc.utils.paths import tool_root
 
@@ -158,7 +158,32 @@ def aws_tfvars(cfg: dict, *, prefix: str = "") -> dict:
         "key_name": cfg["key_name"],
         "s3_data_bucket": cfg["s3_bucket"],
         "scripts_checksums_secret_name": cfg["scripts_checksums_secret_name"],
+        "secret_names": cfg["secret_names"],
     }
+    optional = {
+        "controller": "head_node_instance_type",
+        "lustre_size": "fsx_storage_capacity",
+        "image": "custom_ami_id",
+    }
+    values.update({tf: cfg[key] for key, tf in optional.items() if cfg.get(key)})
+    if cfg.get("accounting"):
+        values.update({"create_accounting_db": True, "enable_slurm_accounting": True})
+    if cfg.get("workstation_role", registry.AWS_WORKSTATION_ROLE) != registry.AWS_WORKSTATION_ROLE:
+        values["analysis_workstation_role_name"] = cfg["workstation_role"]
+    owner = cfg.get("account_owner")
+    if owner:
+        # A second cluster in the account and region reuses what the first created
+        # (registry.share_account_resources), and reads CESM input from its bucket.
+        values.update(
+            {
+                "create_key_pair": False,
+                "create_ssm_document": False,
+                "enable_guardduty": False,
+                "shared_ssm_kms_key_alias": f"alias/{owner['project_name']}-ssm-session",
+                "shared_ssm_log_group_name": f"/aws/ssm/{owner['project_name']}",
+                "s3_input_bucket": owner["s3_bucket"],
+            }
+        )
     # Last, so the entry's `tfvars` still wins over every derived value above.
     values.update(cfg.get("tfvars") or {})
     return values

@@ -109,6 +109,7 @@ GCP_ENTRY_KEYS = frozenset(
         "gcluster_backend_prefix",
         "image_family",
         "lustre_name",
+        "lustre_size",
         "network",
         "nodes",
         "partitions",
@@ -127,22 +128,27 @@ GCP_ENTRY_KEYS = frozenset(
 #: Same, for AWS.
 AWS_ENTRY_KEYS = frozenset(
     {
+        "accounting",
         "backend_key",
         "bucket",
         "cesm_mods",
         "cluster_name",
         "compute",
         "config_batch",
+        "controller",
         "default_partition",
         "dev",
         "extra_files",
+        "image",
         "key_name",
+        "lustre_size",
         "nodes",
         "partitions",
         "profile",
         "project_name",
         "region",
         "scripts_checksums_secret_name",
+        "secrets",
         "ssm_bucket",
         "tasks_per_node",
         "tfvars",
@@ -459,7 +465,11 @@ def normalize_gcp(
         "dedicated_identity": entry.get("dedicated_identity"),
         "image": entry.get("image"),
         "ansible_vars": entry.get("ansible_vars"),
-        "blueprint_vars": entry.get("blueprint_vars") or {},
+        # `lustre_size` (GiB) is the blueprint's lustre_size_gib; blueprint_vars still wins.
+        "blueprint_vars": {
+            **({"lustre_size_gib": entry["lustre_size"]} if entry.get("lustre_size") else {}),
+            **(entry.get("blueprint_vars") or {}),
+        },
         # Vendored slurm-gcp patches this cluster opts into, by filename in
         # gcp/terraform/cesm-hpc/patches/. Opt-in per cluster so a fix can ride dev
         # before prod. See "Vendored slurm-gcp Patches" in AGENTS.md.
@@ -550,6 +560,63 @@ def _resolve_aws_partitions(alias: str, entry: dict, tier: str) -> list[dict]:
     return queues
 
 
+#: Secrets Manager secrets every AWS head node reads, beside the cesm_mods deploy keys:
+#: the observability credentials (aws/ansible/roles/aws-secrets).
+AWS_BASE_SECRETS = ("clickhouse-credentials",)
+
+#: The analysis-workstation IAM role the first cluster in an account creates. IAM is
+#: account-wide, so every other cluster in the account names its own.
+AWS_WORKSTATION_ROLE = "ParallelClusterS3Access"
+
+
+def _aws_secret_names(cfg: dict, extra) -> list[str]:
+    """Secrets the head node may read: cesm_mods deploy keys, the base set, then `secrets:`."""
+    mods = cfg.get("cesm_mods") or {}
+    names = [mods.get("secret"), *(a.get("secret") for a in (mods.get("aliases") or {}).values())]
+    names += [*AWS_BASE_SECRETS, *(extra or [])]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def share_account_resources(configs: dict) -> dict:
+    """Mark the AWS clusters that share an account with an earlier one.
+
+    Some resources exist once per account and region (the EC2 key pair, the Session
+    Manager preferences document, its KMS key and log group, GuardDuty) and one once
+    per account (the workstation IAM role). The first cluster creates them; a second
+    cluster in the same account must reuse them, or its apply fails on a name that
+    already exists. climorc approximates "account" by AWS profile.
+
+    The owner of a group is its first prod cluster in registry order, else its first.
+    A guest gets ``account_owner`` (that owner's alias, project and bucket); every
+    cluster gets ``workstation_role``. Mutates and returns ``configs``.
+    """
+
+    def owner_of(members: list[dict]) -> dict:
+        return next((c for c in members if not c["dev"]), members[0])
+
+    derived = [c for c in configs.values() if c.get("ident")]
+    by_account: dict[str, list[dict]] = {}
+    for c in derived:
+        by_account.setdefault(c["profile"], []).append(c)
+    for members in by_account.values():
+        role_owner = owner_of(members)
+        for c in members:
+            c["workstation_role"] = AWS_WORKSTATION_ROLE if c is role_owner else f"{AWS_WORKSTATION_ROLE}-{c['ident']}"
+        by_region: dict[str, list[dict]] = {}
+        for c in members:
+            by_region.setdefault(c["region"], []).append(c)
+        for group in by_region.values():
+            owner = owner_of(group)
+            for c in group:
+                if c is owner:
+                    continue
+                c["account_owner"] = {k: owner[k] for k in ("alias", "project_name", "s3_bucket")}
+                if not c["explicit_ssm_bucket"]:
+                    # Session Manager stages transfers through one bucket per account.
+                    c["ssm_bucket"] = owner["s3_bucket"]
+    return configs
+
+
 def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mods: dict | None = None) -> dict:
     """Expand an AWS registry entry into the full config the CLI consumes."""
     if not is_derivable(entry):
@@ -600,6 +667,13 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         "default_partition": default["name"],
         "partitions": [q["name"] for q in queues],
         "aws_queues": queues,
+        # Optional sizing and features; unset means the Terraform default.
+        "controller": entry.get("controller"),
+        "lustre_size": entry.get("lustre_size"),
+        "image": entry.get("image"),
+        "accounting": bool(entry.get("accounting")),
+        "explicit_ssm_bucket": bool(entry.get("ssm_bucket")),
+        "workstation_role": AWS_WORKSTATION_ROLE,
         # Conventions, so a new cluster does not have to restate them. AGENTS.md
         # documents the secret name as {deployment_name}-scripts-checksums; the key
         # pair and project name follow the same shape. All three stay overridable
@@ -618,7 +692,9 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         "extra_files": list(entry.get("extra_files") or []),
     }
     # apply-cesm-mods defaults for this cluster (see resolve_cesm_mods).
-    return _with_cesm_mods(cfg, alias, cesm_mods, entry.get("cesm_mods"))
+    cfg = _with_cesm_mods(cfg, alias, cesm_mods, entry.get("cesm_mods"))
+    cfg["secret_names"] = _aws_secret_names(cfg, entry.get("secrets"))
+    return cfg
 
 
 def normalize(cloud: str, alias: str, entry: dict, **kwargs) -> dict:

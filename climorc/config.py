@@ -259,16 +259,18 @@ class AWSSettings(BaseSettings):
     @property
     def cluster_configs(self) -> dict:
         """AWS clusters from the registry, expanded and with {prefix} resolved."""
-        return {
-            alias: registry.normalize_aws(
-                alias,
-                _resolve_prefix(cfg, self.prefix),
-                prefix=self.prefix,
-                profile=self.default_profile,
-                cesm_mods=_CLUSTERS.get("cesm_mods"),
-            )
-            for alias, cfg in _cloud_clusters("aws").items()
-        }
+        return registry.share_account_resources(
+            {
+                alias: registry.normalize_aws(
+                    alias,
+                    _resolve_prefix(cfg, self.prefix),
+                    prefix=self.prefix,
+                    profile=self.default_profile,
+                    cesm_mods=_CLUSTERS.get("cesm_mods"),
+                )
+                for alias, cfg in _cloud_clusters("aws").items()
+            }
+        )
 
     @property
     def default_cluster_name(self) -> str:

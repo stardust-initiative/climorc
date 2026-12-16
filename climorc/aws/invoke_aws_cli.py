@@ -431,3 +431,31 @@ def aws_list_instance_type_offerings(az: str, region: str, env: dict[str, str]) 
     except subprocess.CalledProcessError as e:
         raise ClimorcError(f"Failed to list instance types in {az}: {e.stderr or e}") from e
     return {tok.strip() for tok in result.stdout.split() if tok.strip()}
+
+
+def newest_cesm_ami(region: str, env: dict[str, str]) -> str:
+    """ID of the newest available CESM AMI this account owns in ``region``, or ``""``."""
+    result = subprocess.run(
+        [
+            "aws",
+            "ec2",
+            "describe-images",
+            "--owners",
+            "self",
+            "--filters",
+            "Name=name,Values=cesm-parallelcluster-*",
+            "Name=state,Values=available",
+            "--query",
+            "sort_by(Images, &CreationDate)[-1].ImageId",
+            "--output",
+            "text",
+            "--region",
+            region,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    ami = result.stdout.strip()
+    return ami if ami.startswith("ami-") else ""

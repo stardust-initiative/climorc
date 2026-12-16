@@ -103,9 +103,9 @@ climorc clusters add <alias> -z <availability-zone> --cloud aws --write
 #    `clusters add` fills `partitions:` (instance types) from what the AZ offers;
 #    known types are in climorc/machines.py.
 
-# 2. (Recommended) build the custom CESM AMI, then set it in the entry's
-#    `tfvars: {custom_ami_id: ami-...}`. Without it the default
-#    ParallelCluster AMI is used.
+# 2. (Recommended) build the custom CESM AMI first: `clusters add` then writes the
+#    newest one into the entry as `image:`. Without it the default ParallelCluster
+#    AMI is used.
 climorc aws image build --region <region>
 
 # 3. Review the rendered root, then deploy (Terraform, then Ansible).

@@ -32,6 +32,7 @@ dependencies = [
     # `cluster configure` finds no controller (ansible-core does not bring them).
     "google-auth>=2.30",
     "requests>=2.33.0",
+    "ruamel-yaml>=0.18",
 ]
 
 [project.urls]

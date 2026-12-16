@@ -174,7 +174,7 @@ aws:
       zone: <availability-zone>
       partitions: [hpc7a.96xlarge, hpc6a.48xlarge]  # required: no default
       bucket: acme-cesm-data          # a name that predates the convention
-      tfvars: {custom_ami_id: ami-0…} # per-cluster Terraform inputs
+      image: ami-0…                   # `clusters add` fills it
 ```
 
 | Derived from the entry | Example |
@@ -235,21 +235,28 @@ hatches to Terraform and to the blueprint, so their *contents* are never validat
 entry that opts out of derivation entirely (`deployment_dir:`/`ansible_inventory:`) is
 passed through untouched, as before.
 
-**What an AWS entry still has to say.** Everything above is derived; what remains is
-genuinely account-specific and cannot be guessed:
+**AWS keys that used to be `tfvars:`.** None of these needs hand-written Terraform any more:
 
-| key | why it cannot be derived |
-| --- | --- |
-| `pcluster_role_arn` (in `tfvars`) | the ARN of your ParallelCluster API role, unique per account and stack |
-| `custom_ami_id` (in `tfvars`) | the CESM AMI you built, per region |
-| `secret_names` (in `tfvars`) | which Secrets Manager entries this cluster may read |
-| `pcluster_ui_admin_email`, `slack_*` (in `tfvars`) | your addresses; optional |
+| key | Terraform input | default |
+| --- | --- | --- |
+| (looked up) | `pcluster_role_arn` | the `ParallelClusterApiUserRole` output of the API stack |
+| `image:` | `custom_ami_id` | `clusters add` writes the newest CESM AMI; pinned, since a ParallelCluster's AMI cannot change in place |
+| (derived) + `secrets:` | `secret_names` | the `cesm_mods` deploy keys, `clickhouse-credentials`, then `secrets:` |
+| `controller:` | `head_node_instance_type` | c5.2xlarge (GCP's `controller:` is the same idea) |
+| `lustre_size:` | `fsx_storage_capacity` | 1200 GiB (on GCP, `lustre_size_gib`) |
+| `accounting: true` | `create_accounting_db`, `enable_slurm_accounting` | off |
 
-A dev cluster that shares prod's key pair, SSM document and workstation role also
-says so explicitly (`create_key_pair: false`, `create_ssm_document: false`,
-`analysis_workstation_role_name`, `shared_ssm_*`) — deliberately *not* derived from
-`dev: true`, because the first dev cluster in a fresh account has no prod to share
-with and must create its own. `climorc clusters
+**Two clusters in one account.** The key pair, the Session Manager document with its
+KMS key and log group, and GuardDuty exist once per account and region; the workstation
+IAM role once per account. The first cluster creates them (the first prod cluster in
+registry order, else the first; "account" means AWS profile). Every later cluster in the
+same account and region reuses them, stages Session Manager transfers through, and reads
+CESM input from, the first one's bucket. Its workstation role is
+`ParallelClusterS3Access-<code><zone-letter>[-dev]`.
+
+Anything else (`pcluster_ui_admin_email`, `slack_*`, `compute_root_volume_size`, ...)
+still goes in `tfvars:`, which wins over every derived value, so an older name can be
+pinned there. `climorc clusters
 show <alias>` prints the expansion, and `climorc clusters render <alias>` writes the
 resulting Terraform root and inventory into the workspace for inspection.
 
@@ -363,7 +370,7 @@ Keys: `gh_org`, `repo`, `secret`, `ref`, `aliases` (each `{url, secret?}`); all
 optional, unknown ones rejected. `climorc {aws,gcp} cluster configure` resolves the
 block for the cluster being configured and Ansible (`cesm-common`) writes it to
 `/etc/profile.d/cesm-mods.sh`. Every `secret` must be readable by the cluster (AWS:
-list it in `tfvars.secret_names`). Full contract and validation rules:
+climorc grants it automatically). Full contract and validation rules:
 [cesm-mods.md](cesm-mods.md). This replaces the deprecated `CLIMORC_CESM_MODS_*` `.env`
 vars.
 
@@ -385,7 +392,7 @@ The roots and their key account-specific variables:
 
 | Terraform root | Key account-specific inputs |
 |---|---|
-| AWS cluster (`tfvars:` in `clusters.yaml`) | `aws_profile`, `pcluster_role_arn` (`arn:aws:iam::<ACCOUNT_ID>:role/…`), `custom_ami_id`, `secret_names`, `pcluster_ui_admin_email` / `slack_*` (only if the UI is enabled). Bucket/key names compose from the prefix — set them only to diverge from the convention. |
+| AWS cluster (`clusters.yaml`) | `profile` and `zone`; `image:` (filled by `clusters add`). Everything else is derived or looked up; `pcluster_ui_admin_email` / `slack_*` go in `tfvars:` if you use them. |
 | GCP cluster (`clusters.yaml`) | `project` and `zone`; the rest (`deployment_name`, buckets, service accounts) is derived and can be overridden in `tfvars:` |
 | `bucket-sync/` | `prefix`, `project_id`, `aws_profile` |
 | `aws/terraform/` (one-time account bootstrap) | `github_actions_sub` (`<org>:/<repo>:*`), `admin_email`, `admin_user_name` |

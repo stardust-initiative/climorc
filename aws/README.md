@@ -148,7 +148,7 @@ apply-cesm-mods -r git@github.com:myorg/other-mods.git -s other-mods-deploy-key
 CESM_MODS_SECRET=other-mods-deploy-key apply-cesm-mods -r git@github.com:myorg/other-mods.git
 ```
 
-Store each key under the secret name you configured, and add that name to the cluster's `secret_names` in `clusters.yaml` — the head node can read only the secrets listed there:
+Store each key under the secret name you configured. The head node can read only its `secret_names`, which climorc derives from `cesm_mods` (plus `clickhouse-credentials` and any `secrets:` on the entry), so a key named there is granted at the next apply:
 
 ```bash
 climorc aws deploy-key create --file path/to/key --name myorg-cesm-mods-deploy-key

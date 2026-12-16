@@ -4,11 +4,11 @@ import subprocess
 from pathlib import Path
 
 import typer
-import yaml
 
 from climorc import config
 from climorc.config import settings
 from climorc.gcp.auth import check_gcp_authentication
+from climorc.utils import yamledit
 from climorc.utils.console import console
 
 app = typer.Typer(help="Cross-cloud bucket sync commands")
@@ -237,17 +237,11 @@ def run_job(
 # --- editing bucket-sync.yaml ------------------------------------------------ #
 #
 # Sync is explicit: a cluster's bucket is synced only once a job names it. These
-# commands write that down so nobody has to learn the file's keys. They rewrite the
-# YAML, so hand-written comments in it are not kept.
+# commands write that down so nobody has to learn the file's keys. Comments in the
+# file are kept (climorc.utils.yamledit).
 
 
-def _read(path: Path) -> dict:
-    return (yaml.safe_load(path.read_text()) or {}) if path.is_file() else {}
-
-
-def _write(path: Path, doc: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(doc, sort_keys=False, width=10_000))
+def _done(path: Path) -> None:
     console.print(f"[green]Wrote {path}[/green]")
     console.print(f"[dim]Create or update the transfer jobs with: {_apply_command()}[/dim]")
 
@@ -265,18 +259,15 @@ def init_registry(
 ) -> None:
     """Create bucket-sync.yaml, or change its sink, project and schedule (jobs are kept)."""
     path = config.bucket_sync_write_path()
-    doc = _read(path)
-    project = project or doc.get("project") or settings.gcp.project
-    if not project:
-        raise typer.BadParameter("no GCP project: pass --project, or set `gcp.project` in clusters.yaml")
-    doc = {
-        "dest_bucket": sink,
-        "project": project,
-        "interval_hours": interval_hours,
-        "start_hour": start_hour,
-        "jobs": doc.get("jobs") or {},
-    }
-    _write(path, doc)
+    with yamledit.edit(path) as doc:
+        project = project or doc.get("project") or settings.gcp.project
+        if not project:
+            raise typer.BadParameter("no GCP project: pass --project, or set `gcp.project` in clusters.yaml")
+        doc.update(
+            {"dest_bucket": sink, "project": project, "interval_hours": interval_hours, "start_hour": start_hour}
+        )
+        yamledit.section(doc, "jobs")
+    _done(path)
 
 
 def _cluster_source(cluster: str) -> tuple[str, str, str]:
@@ -326,30 +317,27 @@ def add_job(
         job_cloud, bucket = cloud, source_bucket
 
     path = config.bucket_sync_write_path()
-    doc = _read(path)
-    if not doc.get("dest_bucket") and not dest_bucket:
-        raise typer.BadParameter(
-            "bucket-sync.yaml has no sink yet: run `climorc bucket-sync init --sink <bucket>` first"
-        )
-    jobs = doc.setdefault("jobs", {}) or {}
-    doc["jobs"] = jobs
-    if name in jobs:
-        raise typer.BadParameter(f"job '{name}' already exists; remove it first or pass --name")
-    job = {"cloud": job_cloud, "source_bucket": bucket, "dest_prefix": dest_prefix or f"output/runs-{name}/"}
-    if dest_bucket:
-        job["dest_bucket"] = dest_bucket
-    if minute is not None:
-        job["minute"] = minute
-    jobs[name] = job
-    _write(path, doc)
+    with yamledit.edit(path) as doc:
+        if not doc.get("dest_bucket") and not dest_bucket:
+            raise typer.BadParameter("bucket-sync.yaml has no sink yet: run `climorc bucket-sync init --sink <bucket>`")
+        jobs = yamledit.section(doc, "jobs")
+        if name in jobs:
+            raise typer.BadParameter(f"job '{name}' already exists; remove it first or pass --name")
+        job = {"cloud": job_cloud, "source_bucket": bucket, "dest_prefix": dest_prefix or f"output/runs-{name}/"}
+        if dest_bucket:
+            job["dest_bucket"] = dest_bucket
+        if minute is not None:
+            job["minute"] = minute
+        jobs[name] = job
+    _done(path)
 
 
 @job_app.command("remove")
 def remove_job(name: str = typer.Argument(..., help="Job name (`climorc bucket-sync list`)")) -> None:
     """Stop syncing a job. The next `climorc tf apply bucket-sync` deletes its transfer job."""
     path = config.bucket_sync_write_path()
-    doc = _read(path)
-    if name not in (doc.get("jobs") or {}):
-        raise typer.BadParameter(f"no job '{name}' in {path}")
-    del doc["jobs"][name]
-    _write(path, doc)
+    with yamledit.edit(path) as doc:
+        if name not in (doc.get("jobs") or {}):
+            raise typer.BadParameter(f"no job '{name}' in {path}")
+        del doc["jobs"][name]
+    _done(path)

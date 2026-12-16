@@ -142,9 +142,9 @@ variable is the per-run override, and a cluster-wide value there would shadow
 every alias's key.
 
 **Every secret named here must be readable by the cluster.** On AWS the head node
-may only read the Secrets Manager entries listed in the cluster's `secret_names`
-(`clusters.yaml` → `terraform.tfvars`), so add each alias's secret there and
-apply. On GCP the cluster service account has project-wide
+may only read the Secrets Manager entries in the cluster's `secret_names`, which
+climorc derives from this block (every `secret`, the default's and each alias's), so a
+new alias's secret is granted at the next apply. On GCP the cluster service account has project-wide
 `roles/secretmanager.secretAccessor`, so any secret in the project works.
 
 ### Per-shell / per-invocation

@@ -114,14 +114,15 @@ aws s3api create-bucket --bucket acme-tfstate --region <region> \
   --create-bucket-configuration LocationConstraint=<region> --profile acme
 ```
 
-AWS also needs the ParallelCluster API IAM role referenced later as
-`pcluster_role_arn`. If you use the repo's account bootstrap
+AWS also needs the ParallelCluster API stack (`ParallelClusterApi`); Terraform reads
+its user role from the stack, so you never copy the ARN. If you use the repo's account bootstrap
 (`aws/terraform/` — GitHub-OIDC runner role + IAM Identity Center admin), copy
 its `terraform.tfvars.example` and apply it; otherwise create the role per the
 AWS README. This is the one AWS step with a real account-IAM prerequisite.
 
 **Deploy key (both clouds)** — the private CESM-mods repo the clusters clone at
-runtime. Referenced by `secret_names` in the AWS tfvars, so store it **before**
+runtime. AWS head nodes may read it because climorc derives their secret list from
+`cesm_mods`, so store it **before**
 deploying (see "Deploy Key Setup" in each README):
 
 ```bash
@@ -130,9 +131,8 @@ climorc aws deploy-key create --file cesm-deploy-key   # → AWS Secrets Manager
 climorc gcp deploy-key create --file cesm-deploy-key   # → GCP Secret Manager
 ```
 
-> If you don't use CESM mods or ClickHouse observability yet, trim the
-> `secret_names` list in the AWS entry's `tfvars:` (step 6) to only the secrets that exist —
-> otherwise the cluster role grant fails on a missing secret.
+> The secrets an AWS head node may read are derived: the `cesm_mods` deploy keys plus
+> `clickhouse-credentials`. Add others with `secrets: [<name>]` on the entry.
 
 ---
 
@@ -176,8 +176,9 @@ climorc aws image build             # AWS CESM AMI  → note the resulting ami-.
   config`) and publishes to the `gcp.image_family` family (default `cesm-slurm-rocky9`);
   clusters boot from that family automatically. Build in another zone with
   `climorc gcp image build --zone <zone>`.
-- AWS prints an **AMI id** — copy it; you paste it into the AWS entry's `tfvars:`
-  block in the next step (`custom_ami_id`).
+- AWS prints an **AMI id**. `climorc clusters add --cloud aws` (next step) writes the
+  newest one into the entry as `image:`; a ParallelCluster's AMI cannot change in
+  place, so moving to a newer one later is an explicit edit.
 - To skip the observability agent in the image: `climorc gcp image build
   --no-observability`.
 
@@ -202,9 +203,10 @@ climorc aws cluster deploy <alias>              # Terraform (review the plan) ->
 
 An alias ending in `-dev` gets dev defaults (small node ceilings, an isolated VPC).
 An AWS entry must name its `partitions:` (instance types), as a GCP one names its machine
-families; there is no default, and `clusters add` fills them from what the zone offers. Values that are genuinely account-specific (on AWS: `pcluster_role_arn`,
-`custom_ami_id` from step 5, `secret_names` that exist) go in the entry's `tfvars:`
-block; see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+families; there is no default, and `clusters add` fills them from what the zone offers. Nothing on AWS needs `tfvars:` any more: the API role is
+looked up, `image:` is filled in, secrets are derived, and a second cluster in the same
+account reuses the first one's key pair and Session Manager setup. See
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 > **State backend: nothing to do.** Terraform backends can't interpolate
 > variables, so each rendered root's `backend.tf` holds only the state key/prefix

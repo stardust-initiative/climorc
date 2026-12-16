@@ -61,36 +61,21 @@ aws:
         hpc6a-48xl: {type: hpc6a.48xlarge}
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
       bucket: myorg-cesm-data
+      image: ami-xxxxxxxxxxxxxxxxx
+      accounting: true
+      # Secrets beside the derived ones (cesm_mods deploy keys, clickhouse-credentials).
+      secrets: [extra-mods-deploy-key]
       tfvars:
-        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>
-        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
         compute_root_volume_size: 100
-        enable_guardduty: true
         manage_fsx_externally: true
-        deploy_pcluster_ui: false
-        secret_names:
-          - cesm-github-deploy-key
-          - extra-mods-deploy-key
-        create_accounting_db: true
-        enable_slurm_accounting: true
     delta-dev:
       zone: xx-north-1b
       partitions: [hpc7a.96xlarge, hpc6a.48xlarge]
-      # Dev stages SSM transfers through prod's bucket (one per account).
-      ssm_bucket: myorg-cesm-data
+      # A second cluster in the same account and region: it reuses delta's key pair,
+      # Session Manager setup and GuardDuty, stages SSM transfers through and reads
+      # input from delta's bucket (all derived).
+      image: ami-xxxxxxxxxxxxxxxxx
+      controller: t3.xlarge
       tfvars:
-        pcluster_role_arn: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>
-        custom_ami_id: ami-xxxxxxxxxxxxxxxxx
-        compute_root_volume_size: 100
-        s3_input_bucket: myorg-cesm-data
-        manage_fsx_externally: true
-        fsx_storage_capacity: 1200
-        head_node_instance_type: t3.xlarge
-        create_vpc: true
-        create_key_pair: false
-        create_ssm_document: false
+        # A role name that predates the convention (ParallelClusterS3Access-<ident>).
         analysis_workstation_role_name: ParallelClusterS3Access-dev
-        secret_names:
-          - cesm-github-deploy-key
-        enable_guardduty: false
-        deploy_pcluster_ui: false

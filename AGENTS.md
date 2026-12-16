@@ -325,7 +325,7 @@ neither a URL nor an alias fails before any secret fetch or clone change.
 **Adding a new mods repo**: create a GitHub deploy key and store the private key in both
 AWS Secrets Manager and GCP Secret Manager (see "Deploy Key Setup" in
 [aws/README.md](aws/README.md) and [gcp/README.md](gcp/README.md)), grant the head/compute
-node access (AWS: add the secret to the cluster's `secret_names`), add an alias entry
+node access (AWS: automatic, or `secrets:` for one outside cesm_mods), add an alias entry
 (`<name>: {url: ..., secret: ...}`) under `cesm_mods.aliases` in `clusters.yaml`, and run
 `climorc {aws,gcp} cluster configure <cluster>` on each cluster.
 `climorc {aws,gcp} deploy-key create --file <key> --name <secret>` stores the key.

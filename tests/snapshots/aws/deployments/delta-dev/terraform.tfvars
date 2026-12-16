@@ -22,19 +22,15 @@ compute_queues                 = [
 key_name                       = "myorg-cesm-parallelcluster"
 s3_data_bucket                 = "myorg-model-data-xxn1-dev"
 scripts_checksums_secret_name  = "cesm-xxn1b-dev-scripts-checksums"
-pcluster_role_arn              = "arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-<ID>"
-custom_ami_id                  = "ami-xxxxxxxxxxxxxxxxx"
-compute_root_volume_size       = 100
-s3_input_bucket                = "myorg-cesm-data"
-manage_fsx_externally          = true
-fsx_storage_capacity           = 1200
+secret_names                   = [
+  "clickhouse-credentials",
+]
 head_node_instance_type        = "t3.xlarge"
-create_vpc                     = true
+custom_ami_id                  = "ami-xxxxxxxxxxxxxxxxx"
+analysis_workstation_role_name = "ParallelClusterS3Access-dev"
 create_key_pair                = false
 create_ssm_document            = false
-analysis_workstation_role_name = "ParallelClusterS3Access-dev"
-secret_names                   = [
-  "cesm-github-deploy-key",
-]
 enable_guardduty               = false
-deploy_pcluster_ui             = false
+shared_ssm_kms_key_alias       = "alias/cesm-hpc-ssm-session"
+shared_ssm_log_group_name      = "/aws/ssm/cesm-hpc"
+s3_input_bucket                = "myorg-cesm-data"

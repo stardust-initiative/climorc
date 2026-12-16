@@ -19,7 +19,7 @@ from pathlib import Path
 import typer
 import yaml
 
-from climorc import discovery, machines
+from climorc import discovery, machines, registry
 from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
@@ -208,12 +208,69 @@ def registry_path() -> Path:
     return Path(override) if override else writable_root() / "clusters.yaml"
 
 
+def _normalize_kwargs(cloud: str) -> dict:
+    """What `registry.normalize` needs beyond the entry, from the current settings."""
+    if cloud == "aws":
+        return {"prefix": settings.aws.prefix, "profile": settings.aws.default_profile}
+    return {"prefix": settings.gcp.prefix, "project": settings.gcp.project or "project"}
+
+
+def _newest_aws_image(region: str) -> str:
+    """The newest CESM AMI this account built in ``region``, or ``""``.
+
+    Written into the entry rather than looked up at deploy time: a ParallelCluster's
+    AMI cannot change in place, so a newer image must be an explicit edit.
+    """
+    from climorc.aws.invoke_aws_cli import newest_cesm_ami
+    from climorc.aws.query import make_aws_env
+
+    try:
+        return newest_cesm_ami(region, make_aws_env(settings.aws.default_profile, region))
+    except Exception:  # noqa: BLE001 -- no image (or no access) just means "stock AMI"
+        return ""
+
+
+@app.command("remove")
+def remove_cluster(
+    alias: str = typer.Argument(..., help="Cluster alias"),
+    cloud: str = typer.Option(None, "--cloud", help="gcp or aws (default: whichever has the alias)"),
+) -> None:
+    """Remove a cluster from the registry. It does not touch the cloud: destroy it first.
+
+    If it was the default, the cloud's next cluster becomes the default.
+    """
+    target = registry_path()
+    cloud = cloud or discovery.cloud_of(target, alias)
+    new_default = discovery.remove_from_registry(target, cloud, alias)
+    console.print(f"[green]Removed '{alias}' from {target}[/green]")
+    if new_default is not None:
+        console.print(f"Default {cloud} cluster is now: {new_default or '(none)'}")
+
+
+@app.command("default")
+def set_default_cluster(
+    alias: str = typer.Argument(..., help="Cluster alias"),
+    cloud: str = typer.Option(None, "--cloud", help="gcp or aws (default: whichever has the alias)"),
+) -> None:
+    """Make a cluster its cloud's default: commands without --cluster use it."""
+    target = registry_path()
+    cloud = cloud or discovery.cloud_of(target, alias)
+    discovery.set_default(target, cloud, alias)
+    console.print(f"[green]Default {cloud} cluster: {alias}[/green]")
+
+
 @app.command("add")
 def add(
     alias: str = typer.Argument(..., help="Alias for the new cluster: any name; a -dev suffix gets dev defaults"),
     zone: str = typer.Option(..., "--zone", "-z", help="Zone (GCP) or availability zone (AWS)"),
     cloud: str = typer.Option("gcp", "--cloud", help="gcp or aws"),
     network: str | None = typer.Option(None, "--network", help="GCP VPC name (default: derived)"),
+    dev: bool = typer.Option(False, "--dev", help="Dev defaults (small node ceilings) without a -dev alias"),
+    partitions: str = typer.Option("", "--partitions", help="Comma list (default: what the zone offers)"),
+    nodes: int | None = typer.Option(None, "--nodes", min=1, help="Node ceiling for every partition"),
+    controller: str = typer.Option("", "--controller", help="Controller / head-node machine type"),
+    lustre_size: int | None = typer.Option(None, "--lustre-size", min=1, help="Lustre size in GiB"),
+    make_default: bool = typer.Option(False, "--default", help="Make it the cloud's default cluster"),
     write: bool = typer.Option(False, "--write", help="Write the entry into the registry"),
 ) -> None:
     """Compose a cluster entry from what a zone actually offers.
@@ -259,10 +316,12 @@ def add(
             console.print("[dim]Composing the largest set that builds. Widening the templates is #224.[/dim]")
     elif cloud == "aws":
         from climorc.aws.invoke_aws_cli import aws_list_instance_type_offerings
-        from climorc.utils.run import climorc_env
+        from climorc.aws.query import make_aws_env
 
         region = zone[:-1]
-        offered = aws_list_instance_type_offerings(zone, region, climorc_env())
+        # The configured profile, not just the ambient environment: without it the AWS
+        # CLI finds no credentials on a machine that uses named profiles.
+        offered = aws_list_instance_type_offerings(zone, region, make_aws_env(settings.aws.default_profile, region))
         types = discovery.aws_compute_for_az(offered)
         entry = discovery.aws_entry(zone, types)
         for name in machines.AWS_FAMILIES:
@@ -270,6 +329,26 @@ def add(
             console.print(f"  {name:<18} {machines.AWS_FAMILIES[name]['cores']:>3} cores  {mark}")
     else:
         raise ClimorcError(f"unknown cloud '{cloud}' (want: gcp, aws)")
+
+    if partitions:
+        wanted = [p.strip() for p in partitions.split(",") if p.strip()]
+        entry["partitions"] = {p: ({"default": True} if i == 0 else {}) for i, p in enumerate(wanted)}
+    if dev:
+        entry["dev"] = True
+    if nodes and cloud == "aws":
+        entry["nodes"] = nodes
+    elif nodes:
+        entry["nodes"] = dict.fromkeys(entry["partitions"], nodes)
+    if controller:
+        entry["controller"] = controller
+    if lustre_size:
+        entry["lustre_size"] = lustre_size
+    if cloud == "aws" and "image" not in entry:
+        ami = _newest_aws_image(zone[:-1])
+        if ami:
+            entry["image"] = ami
+    # Validate before printing or writing: what `add` composes must render.
+    registry.normalize(cloud, alias, dict(entry), **_normalize_kwargs(cloud))
 
     console.print()
     console.print(yaml.safe_dump({cloud: {"clusters": {alias: entry}}}, sort_keys=False).rstrip())
@@ -279,6 +358,8 @@ def add(
         return
     target = registry_path()
     discovery.add_to_registry(target, cloud, alias, entry)
+    if make_default:
+        discovery.set_default(target, cloud, alias)
     console.print(f"\n[green]Added '{alias}' to {target}[/green]")
     console.print(f"[dim]Review it, then: climorc {cloud} cluster deploy {alias}[/dim]")
 

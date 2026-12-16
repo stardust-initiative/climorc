@@ -39,7 +39,15 @@ def cfg_for(cloud: str, alias: str, entry: dict | None = None) -> dict:
     entry = FIXTURE[cloud]["clusters"][alias] if entry is None else entry
     if cloud == "gcp":
         return registry.normalize_gcp(alias, entry, prefix=PREFIX, project=FIXTURE["gcp"]["project"])
-    return registry.normalize_aws(alias, entry, prefix=PREFIX, profile=FIXTURE["aws"].get("profile", ""))
+    profile = FIXTURE["aws"].get("profile", "")
+    if alias not in FIXTURE["aws"]["clusters"] or entry is not FIXTURE["aws"]["clusters"][alias]:
+        return registry.normalize_aws(alias, entry, prefix=PREFIX, profile=profile)
+    # A fixture cluster is normalized with its siblings, as settings.aws.cluster_configs
+    # does: a second cluster in an account reuses the first one's resources.
+    every = {
+        a: registry.normalize_aws(a, e, prefix=PREFIX, profile=profile) for a, e in FIXTURE["aws"]["clusters"].items()
+    }
+    return registry.share_account_resources(every)[alias]
 
 
 def render_all(root) -> tuple[dict[str, str], list[str]]:

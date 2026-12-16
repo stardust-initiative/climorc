@@ -13,11 +13,10 @@ snapshot. This is the lockfile pattern (#224).
 
 from pathlib import Path
 
-import yaml
-
 from climorc import machines
 from climorc.exceptions import ClimorcError
 from climorc.registry import GCP_SHAPES
+from climorc.utils import yamledit
 
 
 def gcp_partitions_for_zone(offered: set[str]) -> list[str]:
@@ -96,13 +95,51 @@ def add_to_registry(path: Path, cloud: str, alias: str, entry: dict) -> None:
     one. Refusing an existing alias is deliberate -- overwriting somebody's cluster
     definition because they reran a discovery command is not a recoverable mistake.
     """
-    doc = yaml.safe_load(path.read_text()) if path.is_file() else {}
-    doc = doc or {}
-    section = doc.setdefault(cloud, {})
-    clusters = section.setdefault("clusters", {})
-    if alias in clusters:
-        raise ClimorcError(f"cluster '{alias}' already exists in {path}; remove it first or pick another alias")
-    clusters[alias] = entry
-    section.setdefault("default_cluster", alias)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(doc, sort_keys=False, width=10_000))
+    with yamledit.edit(path) as doc:
+        section = yamledit.section(doc, cloud)
+        clusters = yamledit.section(section, "clusters")
+        if alias in clusters:
+            raise ClimorcError(f"cluster '{alias}' already exists in {path}; remove it first or pick another alias")
+        clusters[alias] = entry
+        if not section.get("default_cluster"):
+            section["default_cluster"] = alias
+
+
+def cloud_of(path: Path, alias: str) -> str:
+    """The cloud whose section of the registry has ``alias``."""
+    with yamledit.edit(path) as doc:
+        found = [c for c in ("gcp", "aws") if alias in ((doc.get(c) or {}).get("clusters") or {})]
+    if len(found) != 1:
+        where = "both clouds; pass --cloud" if found else "neither cloud"
+        raise ClimorcError(f"cluster '{alias}' is in {where} ({path})")
+    return found[0]
+
+
+def set_default(path: Path, cloud: str, alias: str) -> None:
+    """Make ``alias`` the cloud's ``default_cluster``."""
+    with yamledit.edit(path) as doc:
+        section = yamledit.section(doc, cloud)
+        if alias not in (section.get("clusters") or {}):
+            raise ClimorcError(f"no {cloud} cluster '{alias}' in {path}")
+        section["default_cluster"] = alias
+
+
+def remove_from_registry(path: Path, cloud: str, alias: str) -> str | None:
+    """Delete ``alias``; if it was the default, promote the next cluster.
+
+    Returns the new default ("" if none is left), or None when the default did not change.
+    """
+    with yamledit.edit(path) as doc:
+        section = yamledit.section(doc, cloud)
+        clusters = section.get("clusters") or {}
+        if alias not in clusters:
+            raise ClimorcError(f"no {cloud} cluster '{alias}' in {path}")
+        del clusters[alias]
+        if section.get("default_cluster") != alias:
+            return None
+        new = next(iter(clusters), "")
+        if new:
+            section["default_cluster"] = new
+        else:
+            del section["default_cluster"]
+        return new

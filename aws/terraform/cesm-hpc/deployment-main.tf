@@ -52,7 +52,7 @@ provider "aws-parallelcluster" {
   region         = var.aws_region
   profile        = var.aws_profile
   api_stack_name = var.pcluster_api_stack_name
-  role_arn       = var.pcluster_role_arn
+  role_arn       = local.pcluster_role_arn
 }
 
 provider "random" {}
@@ -114,8 +114,20 @@ variable "pcluster_api_stack_name" {
 }
 
 variable "pcluster_role_arn" {
-  description = "IAM role ARN the ParallelCluster API provider assumes (account-specific: arn:aws:iam::<ACCOUNT_ID>:role/PCAPIUserRole-...). Set per deployment in terraform.tfvars; no default."
+  description = "IAM role ARN the ParallelCluster API provider assumes. Empty reads the API stack's ParallelClusterApiUserRole output."
   type        = string
+  default     = ""
+}
+
+# The role the ParallelCluster API stack created; read here so no one copies an
+# account-specific ARN into config.
+data "aws_cloudformation_stack" "pcluster_api" {
+  count = var.pcluster_role_arn == "" ? 1 : 0
+  name  = var.pcluster_api_stack_name
+}
+
+locals {
+  pcluster_role_arn = var.pcluster_role_arn != "" ? var.pcluster_role_arn : data.aws_cloudformation_stack.pcluster_api[0].outputs["ParallelClusterApiUserRole"]
 }
 
 variable "pcluster_version" {
@@ -246,8 +258,9 @@ variable "pcluster_ui_admin_email" {
 }
 
 variable "secret_names" {
-  description = "List of Secrets Manager secret names the head node can access"
+  description = "Secrets Manager secret names the head node can read. climorc derives them (cesm_mods deploy keys, clickhouse-credentials, `secrets:`)."
   type        = list(string)
+  default     = []
 }
 
 variable "create_key_pair" {

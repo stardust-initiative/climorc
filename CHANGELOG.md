@@ -37,6 +37,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `climorc clusters add --cloud aws` writes one partition per instance family the zone
   offers (its largest size), and `clusters discover` writes a running cluster's queues.
 
+- AWS keys for what used to be `tfvars:`: `image` (the AMI; `clusters add` writes the
+  newest CESM AMI), `controller` (head node), `lustre_size` (FSx; also on GCP, as
+  `lustre_size_gib`), `accounting` (the Slurm accounting DB), and `secrets` (extra
+  Secrets Manager names).
+- AWS `pcluster_role_arn` is optional: Terraform reads the API stack's
+  `ParallelClusterApiUserRole` output.
+- AWS `secret_names` is derived: the `cesm_mods` deploy keys, `clickhouse-credentials`,
+  then `secrets:`.
+- A second AWS cluster in the same account (profile) and region reuses the first one's
+  key pair, Session Manager document, KMS key and log group, and GuardDuty, and reads
+  input from and stages transfers through its bucket. Each cluster after the first in
+  an account gets its own workstation role, `ParallelClusterS3Access-<ident>`.
+- `climorc clusters remove <alias>` and `climorc clusters default <alias>`.
+- `climorc clusters add` flags: `--dev`, `--partitions`, `--nodes`, `--controller`,
+  `--lustre-size`, `--default`.
+- Commands that edit clusters.yaml or bucket-sync.yaml keep the file's comments
+  (new dependency: ruamel.yaml).
+
+### Fixed
+
+- `climorc clusters add --cloud aws` ignored the configured AWS profile, so it found no
+  credentials on a machine with named profiles.
+
 ### Removed
 
 - `machines.AWS_QUEUES`: the queues are each cluster's own.
