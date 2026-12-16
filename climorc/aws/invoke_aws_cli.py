@@ -459,3 +459,31 @@ def newest_cesm_ami(region: str, env: dict[str, str]) -> str:
     )
     ami = result.stdout.strip()
     return ami if ami.startswith("ami-") else ""
+
+
+def aws_list_zones(region: str, env: dict[str, str]) -> list[str]:
+    """The available availability zones of a region (no Local or Wavelength zones)."""
+    try:
+        result = subprocess.run(
+            [
+                "aws",
+                "ec2",
+                "describe-availability-zones",
+                "--region",
+                region,
+                "--filters",
+                "Name=zone-type,Values=availability-zone",
+                "Name=state,Values=available",
+                "--query",
+                "AvailabilityZones[].ZoneName",
+                "--output",
+                "text",
+            ],
+            check=True,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as e:
+        raise ClimorcError(f"Failed to list availability zones in {region}: {e.stderr or e}") from e
+    return sorted(result.stdout.split())

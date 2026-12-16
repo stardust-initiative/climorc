@@ -159,7 +159,7 @@ def test_cluster_map_works_for_short_form_entries(tmp_path, monkeypatch):
     try:
         mapping = cfgmod.settings.cost.clusters
         assert mapping["cesm-xxw1b"] == {"cloud": "gcp", "region": "xx-west1"}
-        assert mapping["cesm-xxn1b-prod"]["region"] == "xx-north-1"
+        assert mapping["cesm-xxn1b"]["region"] == "xx-north-1"
     finally:
         monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
         importlib.reload(cfgmod)

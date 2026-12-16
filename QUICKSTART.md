@@ -144,8 +144,15 @@ shares, see [docs/config-repo.md](docs/config-repo.md)). Nothing org-specific is
 ever committed to climorc.
 
 ```bash
-climorc init --prefix acme --gcp-project acme-cesm   # writes .env, .env.local, clusters.yaml
+climorc gcp init --prefix acme --project acme-cesm        # GCP: prefix + project, then checks
+climorc aws init --prefix acme --profile acme --region <region>   # AWS: prefix + profile, then checks
 ```
+
+Each writes `.env`, `.env.local` and `clusters.yaml` if they don't exist yet, records the
+cloud-wide settings, and checks (read-only) what a first deploy needs: credentials, the
+`<prefix>-tfstate` state bucket and, on AWS, the ParallelCluster API stack. A missing
+piece is printed with the command that creates it. (`climorc init` alone writes the
+files and asks for the prefix.)
 
 - **`clusters.yaml`** starts with only your prefix and project. Clusters are added
   in step 6, one `climorc clusters add` per cluster, composed from what the zone
@@ -193,15 +200,21 @@ root, gcluster blueprint and Ansible inventory are rendered from that entry at d
 time; there is nothing to copy or hand-edit.
 
 ```bash
-climorc gcp partitions list -z <zone>           # what the zone offers (GCP)
-climorc clusters add <alias> -z <zone> --write  # add an entry derived from it
-climorc clusters add <alias> -z <availability-zone> --cloud aws --write   # AWS
+climorc clusters add --region <region> --write  # picks the region's best zone; alias e.g. usc1a
+climorc clusters add --region <region> --dev --write      # a dev cluster (alias usc1a-dev)
+climorc clusters add <alias> -z <zone> --write  # a specific zone, your own alias
 climorc clusters render <alias>                 # optional: review the rendered root
 climorc gcp cluster deploy <alias>              # Terraform -> gcluster -> Ansible (~10-15 min)
 climorc aws cluster deploy <alias>              # Terraform (review the plan) -> Ansible over SSM
 ```
 
-An alias ending in `-dev` gets dev defaults (small node ceilings, an isolated VPC).
+`--dev` (or an alias ending in `-dev`) gets dev defaults (small node ceilings, an isolated
+VPC). Names follow one rule on both clouds: alias `<code><zone-letter>[-dev]`, cluster
+`cesm-<alias>`; climorc derives one cluster per zone and tier, so `--region` skips a zone
+that has one. The cloud's first cluster becomes its default (`climorc clusters default
+<alias>` changes it; `climorc clusters remove <alias>` drops an entry). An agent can do
+all of this from "create a cluster in <region>": see the `create-cluster` skill in
+`.claude/skills/`.
 An AWS entry must name its `partitions:` (instance types), as a GCP one names its machine
 families; there is no default, and `clusters add` fills them from what the zone offers. Nothing on AWS needs `tfvars:` any more: the API role is
 looked up, `image:` is filled in, secrets are derived, and a second cluster in the same
@@ -325,8 +338,8 @@ is onboarding" answer:
 | # | File (gitignored) | Written by | Set |
 |---|---|---|---|
 | 1 | `.env` | `climorc init` | AWS profile, any admin knob |
-| 2 | `clusters.yaml` | `climorc init`, then `climorc clusters add` per cluster | an AWS entry's `tfvars:` (role ARN, AMI id, secrets) |
-| 3 | `bucket-sync.yaml` | you (shape: `bucket-sync.yaml.example`) | `project:`, `dest_bucket:`, `jobs:` |
+| 2 | `clusters.yaml` | `climorc <cloud> init`, then `climorc clusters add` per cluster | nothing by hand |
+| 3 | `bucket-sync.yaml` | `climorc bucket-sync init` and `job add` | nothing by hand |
 | 4 | `terraform/bucket-sync/terraform.tfvars` | you (step 7) | prefix, project, profile |
 
 Plus one-time, outside the repo: cloud auth, two state buckets, and the deploy

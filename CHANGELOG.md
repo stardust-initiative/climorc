@@ -55,6 +55,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Commands that edit clusters.yaml or bucket-sync.yaml keep the file's comments
   (new dependency: ruamel.yaml).
 
+- `climorc gcp init` and `climorc aws init`: write the prefix and the project or profile
+  into clusters.yaml (creating the config root if needed), then check, read-only, the
+  credentials, the `<prefix>-tfstate` state bucket and (AWS) the ParallelCluster API
+  stack, printing the command that creates whatever is missing.
+- `climorc clusters add --region <region>` picks the zone that offers the best partition
+  set climorc can build, skipping zones that already have a cluster of that tier. The
+  alias is optional (`<code><zone-letter>[-dev]`), `--cloud` follows from the zone or
+  region name, and a cluster name already in the registry is refused.
+- A `create-cluster` skill (`.claude/skills/`) that leads an agent through init, add and
+  deploy from "create a cluster in <region>".
+- **Breaking (AWS):** one naming rule on both clouds: `cesm-<code><zone-letter>[-dev]`.
+  AWS prod clusters were `cesm-<code><zone-letter>-prod`; an existing one must pin
+  `cluster_name:` (its state key is unchanged). `clusters discover` uses the same alias
+  rule and pins any name off it.
+
 ### Fixed
 
 - `climorc clusters add --cloud aws` ignored the configured AWS profile, so it found no

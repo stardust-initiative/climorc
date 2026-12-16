@@ -109,7 +109,18 @@ def test_aws_prod_keeps_the_state_key_of_the_running_cluster():
     """Prod state lives under an unsuffixed key; deriving anything else orphans it."""
     assert aws()["backend_key"] == "aws/cesm-hpc/xxn1b/terraform.tfstate"
     assert aws("delta-dev")["backend_key"] == "aws/cesm-hpc/xxn1b-dev/terraform.tfstate"
-    assert aws()["cluster_name"] == "cesm-xxn1b-prod"
+    # One naming rule on both clouds: cesm-<code><zone-letter>[-dev], no -prod.
+    assert aws()["cluster_name"] == "cesm-xxn1b"
+    assert aws("delta-dev")["cluster_name"] == "cesm-xxn1b-dev"
+    assert aws(cluster_name="cesm-xxn1b-prod")["cluster_name"] == "cesm-xxn1b-prod"
+
+
+def test_default_alias_matches_the_cluster_name_on_both_clouds():
+    assert registry.default_alias("us-central1-a") == "usc1a"
+    assert registry.default_alias("eu-north-1b", dev=True) == "eun1b-dev"
+    gcp = registry.normalize_gcp(registry.default_alias("xx-west1-b"), {"zone": "xx-west1-b"}, prefix="a", project="p")
+    awsc = aws(registry.default_alias("xx-north-1b"))
+    assert gcp["cluster_name"] == f"cesm-{gcp['alias']}" and awsc["cluster_name"] == f"cesm-{awsc['alias']}"
 
 
 def test_aws_tfvars_block_passes_through_verbatim():
@@ -117,7 +128,7 @@ def test_aws_tfvars_block_passes_through_verbatim():
     values = workspace.aws_tfvars(cfg, prefix="acme")
     assert values["custom_ami_id"] == "ami-123"
     assert values["compute_root_volume_size"] == 80
-    assert values["cluster_name"] == "cesm-xxn1b-prod"
+    assert values["cluster_name"] == "cesm-xxn1b"
 
 
 def test_an_entry_naming_a_deployment_dir_is_left_exactly_as_written():

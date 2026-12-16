@@ -1,0 +1,33 @@
+"""`climorc gcp init` / `climorc aws init`: settings into clusters.yaml, read-only checks."""
+
+import yaml
+
+from climorc import init
+
+
+def test_aws_init_writes_prefix_and_profile_and_reports_checks(runner, cli_app, tmp_path, monkeypatch):
+    path = tmp_path / "root" / "clusters.yaml"
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(path))
+    probes = []
+    monkeypatch.setattr(init, "_ok", lambda cmd, env=None: probes.append(cmd) or "head-bucket" not in cmd)
+    r = runner.invoke(cli_app, ["aws", "init", "--prefix", "acme", "--profile", "acme", "--region", "xx-north-1"])
+    assert r.exit_code == 0, r.output
+    doc = yaml.safe_load(path.read_text())
+    assert doc["prefix"] == "acme" and doc["aws"]["profile"] == "acme"
+    assert (path.parent / ".env").is_file() and (path.parent / ".env.local").is_file()
+    assert "create-bucket --bucket acme-tfstate" in r.output  # the fix for the failing check
+    assert any("ParallelClusterApi" in c for c in probes)
+
+
+def test_init_keeps_what_is_there_and_needs_a_prefix(runner, cli_app, tmp_path, monkeypatch):
+    path = tmp_path / "clusters.yaml"
+    path.write_text("# mine\ngcp:\n  project: p1   # keep\n  clusters: {}\n")
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(path))
+    monkeypatch.setattr(init, "_ok", lambda cmd, env=None: True)
+    r = runner.invoke(cli_app, ["gcp", "init"])
+    assert r.exit_code != 0  # no prefix anywhere yet
+    r = runner.invoke(cli_app, ["gcp", "init", "--prefix", "acme"])
+    assert r.exit_code == 0, r.output
+    text = path.read_text()
+    assert "# mine" in text and "project: p1   # keep" in text and "prefix: acme" in text
+    assert "gs://acme-tfstate" in r.output

@@ -67,6 +67,17 @@ DEFAULT_CONTROLLER_MACHINE_TYPE = "c3-standard-8"
 DEFAULT_GCP_IMAGE_FAMILY = "cesm-slurm-rocky9"
 
 
+def default_alias(zone: str, dev: bool = False) -> str:
+    """The alias a cluster gets when none is given: ``<code><zone-letter>[-dev]``.
+
+    The same on both clouds, and the same string as the cluster name without its
+    ``cesm-`` prefix, so an alias and the cluster it names cannot drift apart:
+    ``us-central1-a`` -> ``usc1a``, ``eu-north-1b`` (dev) -> ``eun1b-dev``.
+    """
+    region, letter = zone[:-1].rstrip("-"), zone[-1]
+    return f"{region_code(region)}{letter}{'-dev' if dev else ''}"
+
+
 def region_code(region: str) -> str:
     """Short form of a cloud region: ``asia-east1`` → ``ase1``, ``us-west2`` → ``usw2``.
 
@@ -629,7 +640,9 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
     zone_letter = zone[-1]
     dev = _dev(entry, alias)
     ident = f"{code}{zone_letter}{'-dev' if dev else ''}"
-    cluster_name = entry.get("cluster_name") or f"cesm-{code}{zone_letter}{'-dev' if dev else '-prod'}"
+    # The same rule as GCP: cesm-<code><zone-letter>[-dev]. AWS prod clusters built
+    # before it was shared carry a -prod suffix; their entries pin `cluster_name`.
+    cluster_name = entry.get("cluster_name") or f"cesm-{ident}"
     queues = _resolve_aws_partitions(alias, entry, "dev" if dev else "prod")
     default = queues[0]
     for q in queues:

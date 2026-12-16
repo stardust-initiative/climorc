@@ -235,7 +235,7 @@ prints where.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `aws_region` | derived from the entry's `zone` | AWS region (must offer the partitions' types) |
-| `cluster_name` | derived: `cesm-<code><zone-letter>-dev` / `-prod` | ParallelCluster name |
+| `cluster_name` | derived: `cesm-<code><zone-letter>[-dev]` | ParallelCluster name |
 | `key_name` | derived: `{prefix}-cesm-parallelcluster` | EC2 key pair name |
 | `compute_queues` | the entry's `partitions:` (required) | Slurm queues: name, compute resource, instance type, min/max nodes |
 | `fsx_storage_capacity` | 1200 | FSx storage in GB |

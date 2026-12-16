@@ -179,7 +179,7 @@ aws:
 
 | Derived from the entry | Example |
 | --- | --- |
-| `cluster_name` | `cesm-<code><zone-letter>[-dev\|-prod]`, where `<code>` is a short region code |
+| `cluster_name` | `cesm-<code><zone-letter>[-dev]` on both clouds, where `<code>` is a short region code; `clusters add` uses `<code><zone-letter>[-dev]` as the alias too. (AWS prod clusters built before 0.3 are `-prod`; pin `cluster_name:` for those.) |
 | data bucket | `{prefix}-model-data-{region_code}[-dev]` |
 | Terraform backend key/prefix | `gcp/cesm-hpc/<code><zone-letter>` |
 | gcluster blueprint | rendered from the declared `partitions:` (or the `shape:` shorthand — `multi`, `h4d`) |
@@ -548,13 +548,14 @@ free.
 
 To stand up `climorc` for a new organization:
 
-1. **A config root** — `climorc init --prefix <org> --gcp-project <project>` for
-   `~/.config/climorc`, or `climorc init ./<org>-climorc --repo ...` for a shared
+1. **A config root** — `climorc gcp init --prefix <org> --project <project>` and/or
+   `climorc aws init --prefix <org> --profile <profile> --region <region>` for
+   `~/.config/climorc` (they also check credentials and the state bucket), or `climorc init ./<org>-climorc --repo ...` for a shared
    config repository ([config-repo.md](config-repo.md)). This writes `.env` (every
    knob, commented), `.env.local` (secrets, mode 600) and `clusters.yaml` with your
    `prefix` and project.
 2. **Clusters** — `climorc clusters discover --save` for clusters that already run,
-   or `climorc clusters add <alias> --zone <zone> --write` for new ones.
+   or `climorc clusters add --region <region> --write` for new ones.
 3. **`.env`** — set your AWS profile / service-account vars as needed (this is the
    single home for the admin knobs the CLI injects into ansible/gcluster/packer).
 4. **`bucket-sync.yaml`** — only if you use `climorc bucket-sync`; create it in your

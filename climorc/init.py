@@ -151,3 +151,157 @@ def init(
     console.print(
         "Then add a cluster (`climorc clusters discover --save` or `climorc clusters add`) and run `climorc doctor`."
     )
+
+
+# --- per-cloud init ----------------------------------------------------------- #
+#
+# `climorc gcp init` / `climorc aws init`: the cloud-wide settings every cluster of
+# that cloud shares (prefix, project or profile), written into clusters.yaml, then a
+# read-only check of what a first deploy needs. Nothing in the cloud is created: each
+# missing piece is reported with the command that creates it.
+
+
+def _ensure_root(root: Path) -> None:
+    """Create the config root's files that do not exist yet, never touching one that does."""
+    root.mkdir(parents=True, exist_ok=True)
+    for name, body in ((".env", env_body()), (".env.local", ENV_LOCAL), ("clusters.yaml", CLUSTERS_HEADER)):
+        path = root / name
+        if not path.exists():
+            path.write_text(body)
+            if name == ".env.local":
+                os.chmod(path, 0o600)
+            console.print(f"  [green]wrote[/green]   {path}")
+
+
+def _ok(cmd: list[str], env: dict | None = None) -> bool:
+    """Whether a read-only probe succeeds. Exit status only: nothing it prints is kept."""
+    import subprocess
+
+    try:
+        return subprocess.run(cmd, capture_output=True, check=False, env=env).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def _check(label: str, ok: bool, fix: str) -> bool:
+    if ok:
+        console.print(f"  [green]✓[/green] {label}")
+    else:
+        console.print(f"  [red]✗[/red] {label}\n      [dim]{fix}[/dim]")
+    return ok
+
+
+def _write_cloud_settings(cloud: str, prefix: str, values: dict) -> Path:
+    from climorc.clusters import registry_path
+    from climorc.utils import yamledit
+
+    path = registry_path()
+    _ensure_root(path.parent)
+    with yamledit.edit(path) as doc:
+        if prefix:
+            doc["prefix"] = prefix
+        elif not doc.get("prefix"):
+            raise typer.BadParameter("no prefix yet: pass --prefix (your org's short name; buckets are <prefix>-*)")
+        section = yamledit.section(doc, cloud)
+        for key, value in values.items():
+            if value:
+                section[key] = value
+    console.print(f"[green]{cloud} settings written to {path}[/green]")
+    return path
+
+
+def _current(cloud: str, key: str) -> str:
+    """A value already in clusters.yaml: top-level ``prefix``, else ``<cloud>.<key>``."""
+    import yaml
+
+    from climorc.clusters import registry_path
+
+    path = registry_path()
+    doc = (yaml.safe_load(path.read_text()) or {}) if path.is_file() else {}
+    value = doc.get("prefix") if key == "prefix" else (doc.get(cloud) or {}).get(key)
+    return str(value or "")
+
+
+def gcp_init(
+    prefix: str = typer.Option("", "--prefix", help="Your org's short name; buckets are named <prefix>-*"),
+    project: str = typer.Option("", "--project", help="GCP project (default: the current one, or gcloud's)"),
+) -> None:
+    """Set up climorc for GCP: prefix and project in clusters.yaml, then check what a deploy needs.
+
+    \b
+      climorc gcp init --prefix acme --project acme-hpc
+      climorc clusters add --region us-central1 --write     # then: a cluster
+    """
+    import subprocess
+
+    if not project:
+        project = _current("gcp", "project")
+    if not project:
+        result = subprocess.run(["gcloud", "config", "get-value", "project"], capture_output=True, text=True)
+        project = result.stdout.strip() if result.returncode == 0 else ""
+    if not project:
+        raise typer.BadParameter("no GCP project: pass --project")
+    _write_cloud_settings("gcp", prefix, {"project": project})
+    prefix = prefix or _current("gcp", "prefix")
+
+    console.print("\n[bold]Checks[/bold]")
+    authed = _check(
+        f"gcloud can reach project {project}",
+        _ok(["gcloud", "projects", "describe", project, "--format=value(projectId)"]),
+        "climorc gcp login",
+    )
+    if authed:
+        _check(
+            f"Terraform state bucket gs://{prefix}-tfstate",
+            _ok(["gcloud", "storage", "buckets", "describe", f"gs://{prefix}-tfstate", f"--project={project}"]),
+            f"gcloud storage buckets create gs://{prefix}-tfstate --project={project} --location=<region> "
+            "--uniform-bucket-level-access",
+        )
+    console.print("\nNext: climorc clusters add --region <region> --write")
+
+
+def aws_init(
+    prefix: str = typer.Option("", "--prefix", help="Your org's short name; buckets are named <prefix>-*"),
+    profile: str = typer.Option("", "--profile", help="AWS profile (default: the current one, or $AWS_PROFILE)"),
+    region: str = typer.Option("", "--region", help="Region to check the ParallelCluster API stack in"),
+) -> None:
+    """Set up climorc for AWS: prefix and profile in clusters.yaml, then check what a deploy needs.
+
+    \b
+      climorc aws init --prefix acme --profile acme --region eu-north-1
+      climorc clusters add --region eu-north-1 --write       # then: a cluster
+    """
+    from climorc.aws.query import make_aws_env
+
+    profile = profile or _current("aws", "profile") or os.environ.get("AWS_PROFILE", "")
+    _write_cloud_settings("aws", prefix, {"profile": profile})
+    prefix = prefix or _current("aws", "prefix")
+    env = make_aws_env(profile, region or os.environ.get("AWS_REGION", ""))
+    where = f" --profile {profile}" if profile else ""
+
+    console.print("\n[bold]Checks[/bold]")
+    authed = _check(
+        f"AWS credentials ({profile or 'default chain'})",
+        _ok(["aws", "sts", "get-caller-identity"], env),
+        f"climorc aws login{where}",
+    )
+    if not authed:
+        return
+    _check(
+        f"Terraform state bucket s3://{prefix}-tfstate",
+        _ok(["aws", "s3api", "head-bucket", "--bucket", f"{prefix}-tfstate"], env),
+        f"aws s3api create-bucket --bucket {prefix}-tfstate --create-bucket-configuration "
+        f"LocationConstraint=<region>{where}",
+    )
+    if region:
+        _check(
+            f"ParallelCluster API stack in {region}",
+            _ok(
+                ["aws", "cloudformation", "describe-stacks", "--stack-name", "ParallelClusterApi", "--region", region],
+                env,
+            ),
+            "see 'ParallelCluster API' in aws/terraform/cesm-hpc/README.md (one CloudFormation stack per region)",
+        )
+    else:
+        console.print("  [dim]-[/dim] ParallelCluster API stack: pass --region to check it")
+    console.print(f"\nNext: climorc clusters add --region {region or '<region>'} --write")

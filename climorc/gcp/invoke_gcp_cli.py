@@ -338,3 +338,25 @@ def gcp_list_slurm_base_images() -> tuple[str, str]:
     if result.returncode != 0 or not result.stdout.strip():
         return "", (result.stderr or "").strip()
     return result.stdout, ""
+
+
+def gcp_list_zones(region: str, project_id: str) -> list[str]:
+    """The zones of a region that are up."""
+    try:
+        result = subprocess.run(
+            [
+                "gcloud",
+                "compute",
+                "zones",
+                "list",
+                f"--project={project_id}",
+                f"--filter=region:{region} AND status=UP",
+                "--format=value(name)",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError as e:
+        raise ClimorcError(f"Failed to list zones in {region}: {e.stderr or e}") from e
+    return sorted(line.strip() for line in result.stdout.splitlines() if line.strip())

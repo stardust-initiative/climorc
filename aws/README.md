@@ -654,7 +654,7 @@ The entire `acme-cesm-data` S3 bucket is mounted via s3fs at `/home/ubuntu/cesm-
 |---------|-------|
 | AWS Region | derived from the cluster's `zone` in `clusters.yaml` |
 | AWS Profile | acme |
-| Cluster Name | `cesm-<code><zone-letter>-dev` / `-prod` (derived) |
+| Cluster Name | `cesm-<code><zone-letter>[-dev]` (derived; same rule as GCP) |
 | Head Node | c5.2xlarge (100 GB root) |
 | Compute queues | one per `partitions:` entry (required; no default), 0-50 nodes each (dev 0-5), 50 GB root |
 

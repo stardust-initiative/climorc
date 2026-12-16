@@ -182,7 +182,10 @@ def test_discovered_aws_entry_pins_the_running_queues(monkeypatch):
         "production": {"type": "hpc7a.48xlarge", "max_nodes": 50, "compute_resource": "hpc", "default": True},
         "other": {"type": "hpc6a.48xlarge", "max_nodes": 10},
     }
-    assert clusters._discover_aws("xx-north-1") == {"xxn1": {"zone": "xx-north-1b", "partitions": partitions}}
+    # Alias by the naming rule; the running name predates it, so it is pinned.
+    assert clusters._discover_aws("xx-north-1") == {
+        "xxn1b": {"zone": "xx-north-1b", "cluster_name": "cesm-xxn1b-prod", "partitions": partitions}
+    }
 
 
 def test_an_unreadable_aws_config_leaves_compute_for_the_operator(monkeypatch):
@@ -190,4 +193,4 @@ def test_an_unreadable_aws_config_leaves_compute_for_the_operator(monkeypatch):
 
     monkeypatch.setattr(clusters.subprocess, "run", _pcluster_stub(describe_ok=False))
     # No guessed type: the entry fails to load until the operator names one.
-    assert clusters._discover_aws("xx-north-1") == {"xxn1": {"zone": "xx-north-1b"}}
+    assert clusters._discover_aws("xx-north-1") == {"xxn1b": {"zone": "xx-north-1b", "cluster_name": "cesm-xxn1b-prod"}}

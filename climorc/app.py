@@ -22,6 +22,8 @@ from climorc.gcp.deploy_key import app as gcp_deploy_key_app
 from climorc.gcp.images import app as gcp_image_app
 from climorc.gcp.partitions import app as gcp_partitions_app
 from climorc.gcp.ws import app as gcp_ws_app
+from climorc.init import aws_init as aws_init_cmd
+from climorc.init import gcp_init as gcp_init_cmd
 from climorc.init import init as init_cmd
 from climorc.observe import app as observe_app
 from climorc.sync import app as sync_app
@@ -71,6 +73,7 @@ gcp_app.add_typer(gcp_ws_app, name="ws")
 
 # Add GCP login as a direct command on gcp_app
 gcp_app.command()(gcp_login_cmd)
+gcp_app.command("init")(gcp_init_cmd)
 
 # AWS apps
 aws_app = typer.Typer(help="AWS ParallelCluster management commands")
@@ -84,6 +87,7 @@ aws_app.add_typer(aws_ws_app, name="ws")
 
 # Add AWS login as a direct command on aws_app
 aws_app.command()(aws_login_cmd)
+aws_app.command("init")(aws_init_cmd)
 
 # Root app
 app.add_typer(clusters_app, name="clusters")

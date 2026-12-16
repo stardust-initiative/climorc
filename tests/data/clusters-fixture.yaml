@@ -53,6 +53,9 @@ aws:
   clusters:
     delta:
       zone: xx-north-1b
+      # Built before AWS prod names dropped their -prod suffix, so the name is pinned
+      # (the rule is cesm-<code><zone-letter>[-dev] on both clouds).
+      cluster_name: cesm-xxn1b-prod
       # Queue names pinned to an existing cluster's: renaming a queue (or its compute
       # resource) on a running ParallelCluster means stopping its compute fleet.
       partitions:
