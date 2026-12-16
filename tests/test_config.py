@@ -697,7 +697,7 @@ class TestBucketSyncRegistry:
             reg.write_text("dest_bucket: s\njobs:\n  bad: {cloud: gcs, source_bucket: x, dest_prefx: p/}\n")
             importlib.reload(cfg)
             with pytest.raises(ClimorcError, match="dest_prefx"):
-                cfg.SyncSettings(_env_file=None).sync_jobs
+                _ = cfg.SyncSettings(_env_file=None).sync_jobs
         finally:
             monkeypatch.delenv("CLIMORC_BUCKET_SYNC_FILE", raising=False)
             importlib.reload(cfg)  # restore the default registry for other tests
