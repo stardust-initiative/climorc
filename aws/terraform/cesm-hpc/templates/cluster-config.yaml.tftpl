@@ -59,36 +59,7 @@ Scheduling:
       PasswordSecretArn: ${accounting_db_secret_arn}
 %{ endif ~}
   SlurmQueues:
-    - Name: production
-      CapacityType: ONDEMAND
-      ComputeSettings:
-        LocalStorage:
-          RootVolume:
-            Size: ${compute_root_volume_size}
-            VolumeType: gp3
-            Encrypted: true
-      Networking:
-        SubnetIds:
-          - ${compute_subnet_id}
-        SecurityGroups:
-          - ${compute_security_group}
-        PlacementGroup:
-          Enabled: true
-      Iam:
-        AdditionalIamPolicies:
-          - Policy: ${s3_access_policy_arn}
-        S3Access:
-          - BucketName: ${s3_data_bucket}
-            EnableWriteAccess: true
-      ComputeResources:
-        - Name: hpc
-          InstanceType: ${compute_instance_type}
-          MinCount: ${compute_min_count}
-          MaxCount: ${compute_max_count}
-          Efa:
-            Enabled: true
-          DisableSimultaneousMultithreading: true
-%{ for q in jsondecode(fallback_queues) ~}
+%{ for q in jsondecode(compute_queues) ~}
     - Name: ${q.name}
       CapacityType: ONDEMAND
       ComputeSettings:
@@ -111,10 +82,10 @@ Scheduling:
           - BucketName: ${s3_data_bucket}
             EnableWriteAccess: true
       ComputeResources:
-        - Name: ${q.name}
+        - Name: ${q.compute_resource}
           InstanceType: ${q.instance_type}
-          MinCount: 0
-          MaxCount: 50
+          MinCount: ${q.min_count}
+          MaxCount: ${q.max_count}
           Efa:
             Enabled: true
           DisableSimultaneousMultithreading: true

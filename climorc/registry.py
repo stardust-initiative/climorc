@@ -133,10 +133,12 @@ AWS_ENTRY_KEYS = frozenset(
         "cluster_name",
         "compute",
         "config_batch",
+        "default_partition",
         "dev",
         "extra_files",
         "key_name",
         "nodes",
+        "partitions",
         "profile",
         "project_name",
         "region",
@@ -472,6 +474,82 @@ def normalize_gcp(
     return _with_cesm_mods(cfg, alias, cesm_mods, entry.get("cesm_mods"))
 
 
+#: Options an AWS partition may set. `type` is the instance type (default: the key, when
+#: the key is one); `compute_resource` pins the ParallelCluster compute-resource name of a
+#: queue that already exists (default: the queue name). Renaming either on a running
+#: cluster means stopping its compute fleet.
+AWS_PARTITION_KEYS = frozenset({"type", "default", "max_nodes", "compute_resource"})
+
+_AWS_QUEUE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,24}$")
+
+
+def _resolve_aws_partitions(alias: str, entry: dict, tier: str) -> list[dict]:
+    """The AWS cluster's Slurm queues, the default first.
+
+    Same shape as GCP's ``partitions:``: a list of instance types, or a mapping whose
+    keys are instance types (``hpc7a.96xlarge: {default: true}``) or queue names with a
+    ``type:`` (``production: {type: hpc7a.96xlarge}``). ``compute: <type>`` is shorthand
+    for a one-queue ``partitions: [<type>]``.
+    """
+    declared, compute = entry.get("partitions"), entry.get("compute")
+    if declared and compute:
+        raise ClimorcError(f"AWS cluster '{alias}' sets both 'partitions' and 'compute'; keep one")
+    if not declared and not compute:
+        # No default: which compute to run is a capacity and cost decision, and
+        # `climorc clusters add` composes it from what the zone offers.
+        raise ClimorcError(
+            f"AWS cluster '{alias}' names no compute. Set `partitions:` (e.g. "
+            f"[{', '.join(list(machines.AWS_FAMILIES)[:2])}]), or run `climorc clusters add`."
+        )
+    declared = declared or [compute]
+    items = [(k, v or {}) for k, v in declared.items()] if isinstance(declared, dict) else [(k, {}) for k in declared]
+    if not items:
+        raise ClimorcError(f"AWS cluster '{alias}' declares an empty 'partitions'")
+
+    nodes = entry.get("nodes")
+    queues = []
+    for key, opts in items:
+        unknown = set(opts) - AWS_PARTITION_KEYS
+        if unknown:
+            raise ClimorcError(
+                f"AWS cluster '{alias}' partition '{key}': unknown key(s) {', '.join(sorted(unknown))} "
+                f"(known: {', '.join(sorted(AWS_PARTITION_KEYS))})"
+            )
+        if "." in key:
+            instance_type, name = opts.get("type") or key, machines.aws_queue_name(key)
+        elif opts.get("type"):
+            instance_type, name = opts["type"], key
+        else:
+            raise ClimorcError(
+                f"AWS cluster '{alias}' partition '{key}' needs a `type:` (an instance type), "
+                "or use the instance type itself as the key"
+            )
+        if not _AWS_QUEUE_NAME.match(name):
+            raise ClimorcError(f"AWS cluster '{alias}': '{name}' is not a valid queue name (a-z, 0-9, -; 25 max)")
+        max_nodes = nodes.get(name) or nodes.get(key) if isinstance(nodes, dict) else nodes
+        queues.append(
+            {
+                "name": name,
+                "compute_resource": opts.get("compute_resource") or name,
+                "instance_type": instance_type,
+                "min_count": 0,
+                "max_count": opts.get("max_nodes") or max_nodes or DEFAULT_AWS_MAX_NODES[tier],
+                "default": bool(opts.get("default")),
+            }
+        )
+    names = [q["name"] for q in queues]
+    if len(set(names)) != len(names):
+        raise ClimorcError(f"AWS cluster '{alias}' declares a queue name twice: {', '.join(names)}")
+    wanted = entry.get("default_partition") or next((q["name"] for q in queues if q["default"]), names[0])
+    if wanted not in names:
+        raise ClimorcError(f"AWS cluster '{alias}': default_partition '{wanted}' is not one of {', '.join(names)}")
+    # ParallelCluster makes the first queue Slurm's default partition.
+    queues.sort(key=lambda q: q["name"] != wanted)
+    for q in queues:
+        q["default"] = q["name"] == wanted
+    return queues
+
+
 def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mods: dict | None = None) -> dict:
     """Expand an AWS registry entry into the full config the CLI consumes."""
     if not is_derivable(entry):
@@ -485,22 +563,20 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
     dev = _dev(entry, alias)
     ident = f"{code}{zone_letter}{'-dev' if dev else ''}"
     cluster_name = entry.get("cluster_name") or f"cesm-{code}{zone_letter}{'-dev' if dev else '-prod'}"
-    compute_type = entry.get("compute")
-    if not compute_type:
-        # No default: which type to run is a capacity and cost decision for the
-        # operator (or a capacity hunt), not something climorc should pick for them.
-        raise ClimorcError(
-            f"AWS cluster '{alias}' names no compute instance type. Set `compute:` "
-            f"(known types: {', '.join(machines.AWS_FAMILIES)})."
-        )
-    tasks_per_node = entry.get("tasks_per_node") or AWS_TASKS_PER_NODE.get(compute_type)
-    if not tasks_per_node:
+    queues = _resolve_aws_partitions(alias, entry, "dev" if dev else "prod")
+    default = queues[0]
+    for q in queues:
         # A guessed rank count is the #223 failure: CESM would place the wrong number of
-        # ranks on every node.
-        raise ClimorcError(
-            f"AWS cluster '{alias}': climorc does not know how many cores {compute_type} "
-            "has. Set `tasks_per_node:`, or add the type to machines.AWS_FAMILIES."
-        )
+        # ranks on every node. `tasks_per_node:` vouches for the default queue only.
+        cores = AWS_TASKS_PER_NODE.get(q["instance_type"]) or (q["default"] and entry.get("tasks_per_node"))
+        if not cores:
+            raise ClimorcError(
+                f"AWS cluster '{alias}': climorc does not know how many cores {q['instance_type']} "
+                "has. Add the type to machines.AWS_FAMILIES (or, for the default partition only, "
+                "set `tasks_per_node:`)."
+            )
+        q["cores"] = cores
+    tasks_per_node = entry.get("tasks_per_node") or default["cores"]
 
     cfg = {
         "alias": alias,
@@ -519,9 +595,11 @@ def normalize_aws(alias: str, entry: dict, *, prefix: str, profile: str, cesm_mo
         "ssm_bucket": entry.get("ssm_bucket")
         or entry.get("bucket")
         or f"{prefix}-model-data-{code}{'-dev' if dev else ''}",
-        "compute_instance_type": compute_type,
+        "compute_instance_type": default["instance_type"],
         "tasks_per_node": tasks_per_node,
-        "compute_max_count": entry.get("nodes") or DEFAULT_AWS_MAX_NODES["dev" if dev else "prod"],
+        "default_partition": default["name"],
+        "partitions": [q["name"] for q in queues],
+        "aws_queues": queues,
         # Conventions, so a new cluster does not have to restate them. AGENTS.md
         # documents the secret name as {deployment_name}-scripts-checksums; the key
         # pair and project name follow the same shape. All three stay overridable

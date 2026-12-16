@@ -98,12 +98,13 @@ def render_cluster(
     raise typer.Exit(1)
 
 
-def _aws_running_compute_type(name: str, region: str) -> str:
-    """The instance type a running cluster's `production` queue uses, or ``""``.
+def _aws_running_partitions(name: str, region: str) -> dict:
+    """A running cluster's queues as a `partitions:` mapping, or ``{}``.
 
     Read from the cluster's own ParallelCluster configuration (``describe-cluster``
-    returns a presigned URL to it): an entry needs a `compute:`, and the type the cluster
-    was built with is the only correct one. Any failure yields ``""``, and the caller says so.
+    returns a presigned URL to it): the queues the cluster was built with are the only
+    correct ones, and their names are pinned so a redeploy does not rename them. Any
+    failure yields ``{}``, and the caller says so.
     """
     import urllib.request
 
@@ -119,11 +120,18 @@ def _aws_running_compute_type(name: str, region: str) -> str:
         url = json.loads(result.stdout)["clusterConfiguration"]["url"]
         with urllib.request.urlopen(url, timeout=30) as resp:  # noqa: S310 -- an https URL from pcluster
             conf = yaml.safe_load(resp.read())
-        queues = conf["Scheduling"]["SlurmQueues"]
-        queue = next((q for q in queues if q.get("Name") == "production"), queues[0])
-        return str(queue["ComputeResources"][0]["InstanceType"])
+        out = {}
+        for i, queue in enumerate(conf["Scheduling"]["SlurmQueues"]):
+            resource = queue["ComputeResources"][0]
+            opts: dict = {"type": str(resource["InstanceType"]), "max_nodes": int(resource["MaxCount"])}
+            if resource.get("Name") != queue["Name"]:
+                opts["compute_resource"] = resource["Name"]
+            if i == 0:
+                opts["default"] = True
+            out[queue["Name"]] = opts
+        return out
     except Exception:  # noqa: BLE001 -- a config we cannot read just means "ask the operator"
-        return ""
+        return {}
 
 
 def _discover_aws(region: str) -> dict:
@@ -145,12 +153,12 @@ def _discover_aws(region: str) -> dict:
         code, zone_letter = ident[:-1], ident[-1]
         alias = f"{code}-dev" if tier == "dev" else code
         entries[alias] = {"zone": f"{cluster['region']}{zone_letter}"}
-        compute = _aws_running_compute_type(name, cluster["region"])
-        if compute:
-            entries[alias]["compute"] = compute
+        partitions = _aws_running_partitions(name, cluster["region"])
+        if partitions:
+            entries[alias]["partitions"] = partitions
         else:
             console.print(
-                f"[yellow]{name}: could not read its compute instance type. Add `compute:` "
+                f"[yellow]{name}: could not read its queues. Add `partitions:` "
                 f"to the '{alias}' entry before using it.[/yellow]"
             )
     return entries

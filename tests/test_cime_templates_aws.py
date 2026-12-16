@@ -182,7 +182,7 @@ def test_gcp_render_is_byte_identical_to_before_the_mach_base_change(tmp_path):
 
 def test_aws_group_vars_emit_cluster_partitions_and_point_at_aws_templates():
     gv = workspace._aws_group_vars(settings.aws.cluster_configs["delta"])
-    assert [p["name"] for p in gv["cluster_partitions"]] == list(machines.AWS_QUEUES)
+    assert [p["name"] for p in gv["cluster_partitions"]] == ["production", "hpc7a-48xl", "hpc6a-48xl"]
     assert gv["mach_base"] == "aws-pcluster"
     assert gv["cime_machines_template"].endswith("templates/cime/config_machines.xml.j2")
 

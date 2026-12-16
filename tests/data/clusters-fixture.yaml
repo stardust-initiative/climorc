@@ -53,7 +53,12 @@ aws:
   clusters:
     delta:
       zone: xx-north-1b
-      compute: hpc7a.96xlarge
+      # Queue names pinned to an existing cluster's: renaming a queue (or its compute
+      # resource) on a running ParallelCluster means stopping its compute fleet.
+      partitions:
+        production: {type: hpc7a.96xlarge, compute_resource: hpc, default: true}
+        hpc7a-48xl: {type: hpc7a.48xlarge}
+        hpc6a-48xl: {type: hpc6a.48xlarge}
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
       bucket: myorg-cesm-data
       tfvars:
@@ -70,7 +75,7 @@ aws:
         enable_slurm_accounting: true
     delta-dev:
       zone: xx-north-1b
-      compute: hpc7a.96xlarge
+      partitions: [hpc7a.96xlarge, hpc6a.48xlarge]
       # Dev stages SSM transfers through prod's bucket (one per account).
       ssm_bucket: myorg-cesm-data
       tfvars:

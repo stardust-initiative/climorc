@@ -97,33 +97,31 @@ def parse_sacct(output: str) -> list[dict]:
     return rows
 
 
-def _aws_production_type(cluster: str) -> str:
-    """The instance type AWS cluster ``cluster`` (its cluster_name) runs `production` on."""
+def _aws_queue_types(cluster: str) -> dict[str, str]:
+    """Queue -> instance type for AWS cluster ``cluster`` (its cluster_name)."""
     try:
         configs = settings.aws.cluster_configs.values()
     except Exception:  # noqa: BLE001 -- no or broken registry: price it as unknown
-        return ""
-    return next((c.get("compute_instance_type", "") for c in configs if c.get("cluster_name") == cluster), "")
+        return {}
+    cfg = next((c for c in configs if c.get("cluster_name") == cluster), {})
+    return {q["name"]: q["instance_type"] for q in cfg.get("aws_queues", [])}
 
 
 def instance_for_partition(cloud: str, partition: str, cluster: str = "") -> str:
     """Map a Slurm partition to an instance type, or ``unknown``.
 
-    AWS's `production` queue runs the cluster's own `compute:`, so it needs the cluster.
+    AWS queues are per cluster (its `partitions:`), so AWS needs the cluster.
     """
-    if cloud == "aws" and partition == "production":
-        return _aws_production_type(cluster) or "unknown"
+    if cloud == "aws":
+        return _aws_queue_types(cluster).get(partition, "unknown")
     return settings.cost.partition_instance_types.get(cloud, {}).get(partition, "unknown")
 
 
 def partition_map(cloud: str, cluster: str = "") -> dict[str, str]:
     """Every partition of a cluster and the type it runs, for the epilog's env."""
-    out = dict(settings.cost.partition_instance_types.get(cloud, {}))
     if cloud == "aws":
-        production = _aws_production_type(cluster)
-        if production:
-            out = {"production": production, **out}
-    return out
+        return _aws_queue_types(cluster)
+    return dict(settings.cost.partition_instance_types.get(cloud, {}))
 
 
 def build_records(rows: list[dict], *, cloud: str, cluster: str, inserted_at: str | None = None) -> list[JobRecord]:
@@ -213,7 +211,7 @@ def list_config() -> None:
     console.print("\n[cyan]Partition → instance[/cyan]")
     for cloud, m in cost.partition_instance_types.items():
         console.print(f"  {cloud}: {m}")
-    console.print("  aws production: each cluster's `compute:`")
+    console.print("  aws: each cluster's own `partitions:` (`climorc cost epilog-env --cluster <name>`)")
     console.print(
         "\n[dim]GCP target: bq insert <project>:cost_monitoring.job_costs · "
         "AWS target: s3://<bucket>/per-job/ (Athena job_costs)[/dim]"

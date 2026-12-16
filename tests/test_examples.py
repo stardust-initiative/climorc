@@ -27,6 +27,7 @@ FILL = {
     "<family>": "h4d",
     "<availability-zone>": "xx-north-1b",
     "<instance-type>": "hpc7a.96xlarge",
+    "<another-instance-type>": "hpc6a.48xlarge",
     "<account-id>": "ACCOUNT_ID",
     "<pcluster-api-role>": "pcluster-api-role",
     "<sink-bucket>": "model-data-xxw1",

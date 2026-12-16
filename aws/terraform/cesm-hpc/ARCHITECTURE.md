@@ -182,39 +182,18 @@ DRAs provide bidirectional sync between specific FSx directories and S3 prefixes
 
 #### Compute Nodes
 
-Three SLURM queues are configured in the cluster template. The queue set and each
-queue's instance type are defined once in [`climorc/machines.py`](../../../climorc/machines.py)
-(`AWS_QUEUES`, `AWS_FAMILIES`), with their core counts:
+One SLURM queue per entry in the cluster's `partitions:` (as on GCP), rendered into the
+template's `compute_queues` input, the default queue first. Each type's core count is in
+[`climorc/machines.py`](../../../climorc/machines.py) (`AWS_FAMILIES`). Every queue has:
 
-**`production` queue (default)**
 | Setting | Value |
 |---------|-------|
-| Instance Type | the cluster entry's `compute:` (required, no default; rendered as `compute_instance_type`) |
+| Instance Type | the partition's instance type |
 | Physical Cores | per type, in `climorc/machines.py` (SMT disabled) |
-| EFA | Enabled (100 Gbps) |
-| Placement Group | Enabled |
-| Min Count | 0 (configurable via `compute_min_count`) |
-| Max Count | 50 (configurable via `compute_max_count`) |
-| Root Volume | 50 GB gp3 |
-
-**`hpc7a-48xl` queue**
-| Setting | Value |
-|---------|-------|
-| Instance Type | hpc7a.48xlarge |
-| Physical Cores | in `climorc/machines.py` (SMT disabled) |
 | EFA | Enabled |
 | Placement Group | Enabled |
-| Min/Max Count | 0-50 |
-| Root Volume | 50 GB gp3 |
-
-**`hpc6a-48xl` queue**
-| Setting | Value |
-|---------|-------|
-| Instance Type | hpc6a.48xlarge |
-| Physical Cores | in `climorc/machines.py` (SMT disabled) |
-| EFA | Enabled |
-| Placement Group | Enabled |
-| Min/Max Count | 0-50 |
+| Min Count | 0 |
+| Max Count | 50 prod / 5 dev (`nodes:`, or the partition's `max_nodes:`) |
 | Root Volume | 50 GB gp3 |
 
 ## Terraform Configuration
@@ -255,11 +234,10 @@ prints where.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `aws_region` | derived from the entry's `zone` | AWS region (must offer the `compute:` type) |
+| `aws_region` | derived from the entry's `zone` | AWS region (must offer the partitions' types) |
 | `cluster_name` | derived: `cesm-<code><zone-letter>-dev` / `-prod` | ParallelCluster name |
 | `key_name` | derived: `{prefix}-cesm-parallelcluster` | EC2 key pair name |
-| `compute_instance_type` | the entry's `compute:` (required) | Compute node instance type |
-| `compute_max_count` | 50 | Maximum compute nodes |
+| `compute_queues` | the entry's `partitions:` (required) | Slurm queues: name, compute resource, instance type, min/max nodes |
 | `fsx_storage_capacity` | 1200 | FSx storage in GB |
 | `fsx_deployment_type` | PERSISTENT_2 | FSx deployment type (SCRATCH_2, PERSISTENT_2) |
 | `fsx_per_unit_throughput` | 250 | Throughput per TiB (125, 250, 500, 1000) |
@@ -378,7 +356,7 @@ Clusters are entries in `clusters.yaml`; climorc renders each one's Terraform ro
 Overrides go in the entry's `tfvars:`.
 
 ```bash
-# Add an entry for the availability zone (AWS entries must set `compute:`)
+# Add an entry for the availability zone (fills `partitions:` from what it offers)
 climorc clusters add <alias> -z <availability-zone> --cloud aws --write
 
 # Review the rendered root
@@ -556,7 +534,7 @@ Example on-demand prices for one region; prices vary by region.
 
 ### Cost-Saving Strategies
 
-1. **Scale to zero**: `compute_min_count = 0` stops compute billing when idle
+1. **Scale to zero**: every queue's MinCount is 0, so compute bills only while jobs run
 
 2. **Stop cluster when not in use**:
    ```bash

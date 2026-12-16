@@ -101,23 +101,19 @@ AWS_FAMILIES: dict[str, dict] = {
 }
 
 
-#: The Slurm queues the AWS ParallelCluster template defines, and the instance type each
-#: runs. This is the SINGLE SOURCE for "which queues exist on AWS" -- previously the same
-#: fact was written down twice and disagreed with itself: `cluster-config.yaml.tftpl`
-#: defines three queues, `CostSettings.partition_instance_types` listed three, and the
-#: CIME machine file described one (192 cores) for all of them. A job on either 48xl queue
-#: was therefore told it had 192 ranks per node on 96-core hardware -- the #223/#225 bug,
-#: on AWS (#228).
-#:
-#: ``production`` runs whatever the registry's ``compute:`` names, so its type is resolved
-#: per cluster rather than fixed here; the two fallback queues are hardcoded in the
-#: template and fixed here to match. tests/test_machines.py asserts this agrees with the
-#: template, so the two cannot drift apart again.
-AWS_QUEUES: dict[str, str | None] = {
-    "production": None,  # resolved from the cluster's `compute:`
-    "hpc7a-48xl": "hpc7a.48xlarge",
-    "hpc6a-48xl": "hpc6a.48xlarge",
-}
+def aws_queue_name(instance_type: str) -> str:
+    """The Slurm queue name for an AWS instance type: ``hpc7a.96xlarge`` -> ``hpc7a-96xl``.
+
+    ParallelCluster queue names allow lowercase letters, digits and hyphens only, so the
+    type itself cannot be the name the way a GCP family is.
+    """
+    family, _, size = instance_type.partition(".")
+    return f"{family}-{size.replace('xlarge', 'xl')}" if size else family
+
+
+def aws_family(instance_type: str) -> dict:
+    """Capabilities of an AWS instance type, or ``{}`` when climorc does not know it."""
+    return AWS_FAMILIES.get(instance_type, {})
 
 
 def gcp_family(partition: str) -> dict:

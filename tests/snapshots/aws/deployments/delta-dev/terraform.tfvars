@@ -3,18 +3,22 @@ environment                    = "dev"
 project_name                   = "cesm-hpc-dev"
 cluster_name                   = "cesm-xxn1b-dev"
 compute_availability_zone      = "xx-north-1b"
-compute_instance_type          = "hpc7a.96xlarge"
-fallback_queues                = [
+compute_queues                 = [
   {
-    "name" = "hpc7a-48xl"
-    "instance_type" = "hpc7a.48xlarge"
+    "name" = "hpc7a-96xl"
+    "compute_resource" = "hpc7a-96xl"
+    "instance_type" = "hpc7a.96xlarge"
+    "min_count" = 0
+    "max_count" = 5
   },
   {
     "name" = "hpc6a-48xl"
+    "compute_resource" = "hpc6a-48xl"
     "instance_type" = "hpc6a.48xlarge"
+    "min_count" = 0
+    "max_count" = 5
   },
 ]
-compute_max_count              = 5
 key_name                       = "myorg-cesm-parallelcluster"
 s3_data_bucket                 = "myorg-model-data-xxn1-dev"
 scripts_checksums_secret_name  = "cesm-xxn1b-dev-scripts-checksums"

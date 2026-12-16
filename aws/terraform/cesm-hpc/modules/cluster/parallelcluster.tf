@@ -67,11 +67,8 @@ locals {
     init_script_s3_url            = module.storage.cesm_init_script_s3_url
     compute_subnet_id             = module.networking.private_subnet_id
     compute_security_group        = module.security_groups.compute_node_security_group_id
-    compute_instance_type         = var.compute_instance_type
     # JSON: the pcluster module takes template_vars as map(string).
-    fallback_queues          = jsonencode(var.fallback_queues)
-    compute_min_count        = var.compute_min_count
-    compute_max_count        = var.compute_max_count
+    compute_queues           = jsonencode(var.compute_queues)
     compute_root_volume_size = var.compute_root_volume_size
     fsx_file_system_id       = local.fsx_file_system_id
     fsx_storage_capacity     = var.fsx_storage_capacity

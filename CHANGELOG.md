@@ -23,8 +23,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unknown keys in a bucket-sync job are an error instead of being ignored.
 - The bucket-sync Terraform no longer falls back to `bucket-sync.yaml.example`.
 
+- **Breaking (AWS):** `partitions:` replaces the fixed queue set, in the same form as
+  GCP's: a list of instance types, or a mapping with `default`, `max_nodes`, and (to pin
+  an existing cluster's names) `type` and `compute_resource`. One Slurm queue each,
+  the default first; `nodes:` and `max_nodes` apply per queue. `compute: <type>` is now
+  shorthand for a one-queue `partitions: [<type>]`, with no hidden extra queues. To keep
+  a running cluster's queues exactly (as 0.2.0 built them), write
+  `production: {type: <compute>, compute_resource: hpc, default: true}`,
+  `hpc7a-48xl: {type: hpc7a.48xlarge, max_nodes: 50}` and
+  `hpc6a-48xl: {type: hpc6a.48xlarge, max_nodes: 50}`; the ParallelCluster config is then
+  byte-identical. The Terraform inputs `compute_instance_type`, `fallback_queues`,
+  `compute_min_count` and `compute_max_count` are replaced by `compute_queues`.
+- `climorc clusters add --cloud aws` writes one partition per instance family the zone
+  offers (its largest size), and `clusters discover` writes a running cluster's queues.
+
 ### Removed
 
+- `machines.AWS_QUEUES`: the queues are each cluster's own.
 - `retired_clusters` and `climorc clusters retired`. Retirement history belongs in your
   own docs; a sync job's source is any bucket and does not need a cluster record. A
   leftover `retired_clusters:` block is ignored; delete it.

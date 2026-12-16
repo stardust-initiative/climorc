@@ -82,9 +82,10 @@ aws:
   clusters:
     <alias>:
       zone: <availability-zone>
-      # Required: the `production` queue's instance type. `clusters add --cloud aws`
-      # picks the largest type climorc knows that the AZ offers.
-      compute: <instance-type>
+      # Required: the Slurm queues, one per instance type, the default first (same
+      # form as GCP's). `clusters add --cloud aws` fills them from what the AZ offers.
+      # A mapping pins queue names: `<queue>: {type: <instance-type>, default: true}`.
+      partitions: [<instance-type>, <another-instance-type>]
       # bucket: "{prefix}-<name>"              # a data bucket off the convention
       # Account-specific Terraform inputs that cannot be derived:
       tfvars:

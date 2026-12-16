@@ -4,7 +4,7 @@ AWS implementation for running CESM (Community Earth System Model) workloads on 
 
 ## Features
 
-- **HPC-optimized cluster**: AWS ParallelCluster with three queues — production (default; runs the instance type the cluster's `compute:` names), hpc7a-48xl (hpc7a.48xlarge), and hpc6a-48xl (hpc6a.48xlarge), all EFA-enabled; queues and core counts are defined in [`climorc/machines.py`](../climorc/machines.py)
+- **HPC-optimized cluster**: AWS ParallelCluster with one EFA-enabled Slurm queue per entry in the cluster's `partitions:` (the default first), as on GCP; core counts are in [`climorc/machines.py`](../climorc/machines.py)
 - **Auto-scaling**: Compute nodes scale from 0 to 50 based on SLURM queue demand
 - **High-performance storage**: FSx for Lustre with automatic S3 synchronization
 - **Keyless SSH**: SSM Session Manager for secure, keyless SSH access (default)
@@ -504,7 +504,7 @@ climorc aws cesm suggest-tasks I2000Clm50Sp f19_g17    # Land-only
 
 **Options:**
 - `--nodes, -n`: Override recommended number of nodes
-- `--tasks-per-node`: Tasks per node (default: the cores of the cluster's `compute:` type, from `climorc/machines.py`)
+- `--tasks-per-node`: Tasks per node (default: the cores of the cluster's default partition, from `climorc/machines.py`)
 - `--no-xmlchange`: Hide xmlchange command output
 
 ### Workstation Commands
@@ -656,9 +656,7 @@ The entire `acme-cesm-data` S3 bucket is mounted via s3fs at `/home/ubuntu/cesm-
 | AWS Profile | acme |
 | Cluster Name | `cesm-<code><zone-letter>-dev` / `-prod` (derived) |
 | Head Node | c5.2xlarge (100 GB root) |
-| Compute: `production` (default) | the cluster's `compute:` type (required; no default), 0-50 nodes, 50 GB root |
-| Compute: `hpc7a-48xl` | hpc7a.48xlarge (0-50 nodes, 50 GB root) |
-| Compute: `hpc6a-48xl` | hpc6a.48xlarge (0-50 nodes, 50 GB root) |
+| Compute queues | one per `partitions:` entry (required; no default), 0-50 nodes each (dev 0-5), 50 GB root |
 
 Core counts per instance type are in [`climorc/machines.py`](../climorc/machines.py).
 | Workstation Default | t3.xlarge |

@@ -201,7 +201,8 @@ climorc aws cluster deploy <alias>              # Terraform (review the plan) ->
 ```
 
 An alias ending in `-dev` gets dev defaults (small node ceilings, an isolated VPC).
-An AWS entry must name its `compute:` instance types; there is no default. Values that are genuinely account-specific (on AWS: `pcluster_role_arn`,
+An AWS entry must name its `partitions:` (instance types), as a GCP one names its machine
+families; there is no default, and `clusters add` fills them from what the zone offers. Values that are genuinely account-specific (on AWS: `pcluster_role_arn`,
 `custom_ami_id` from step 5, `secret_names` that exist) go in the entry's `tfvars:`
 block; see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 

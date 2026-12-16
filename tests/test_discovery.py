@@ -45,10 +45,11 @@ def test_a_zone_offering_nothing_usable_is_an_error_not_an_empty_entry():
         discovery.gcp_entry("nowhere-1-a", [])
 
 
-def test_aws_picks_the_largest_known_type_offered():
-    offered = {"hpc7a.48xlarge", "hpc7a.96xlarge", "t3.micro"}
-    assert discovery.aws_compute_for_az(offered)[0] == "hpc7a.96xlarge"
-    assert discovery.aws_entry("xx-north-1b", discovery.aws_compute_for_az(offered))["compute"] == "hpc7a.96xlarge"
+def test_aws_picks_the_largest_size_of_each_family_offered():
+    offered = {"hpc7a.48xlarge", "hpc7a.96xlarge", "hpc6a.48xlarge", "t3.micro"}
+    assert discovery.aws_compute_for_az(offered) == ["hpc7a.96xlarge", "hpc6a.48xlarge"]
+    entry = discovery.aws_entry("xx-north-1b", discovery.aws_compute_for_az(offered))
+    assert entry["partitions"] == {"hpc7a.96xlarge": {"default": True}, "hpc6a.48xlarge": {}}
 
 
 def test_writing_an_entry_preserves_the_rest_of_the_registry(tmp_path):
@@ -157,7 +158,7 @@ class _Resp:
         return False
 
 
-def test_discovered_aws_entry_carries_the_running_compute_type(monkeypatch):
+def test_discovered_aws_entry_pins_the_running_queues(monkeypatch):
     import urllib.request
 
     from climorc import clusters
@@ -168,14 +169,20 @@ def test_discovered_aws_entry_carries_the_running_compute_type(monkeypatch):
       ComputeResources:
         - Name: hpc
           InstanceType: hpc7a.48xlarge
+          MaxCount: 50
     - Name: other
       ComputeResources:
-        - Name: o
+        - Name: other
           InstanceType: hpc6a.48xlarge
+          MaxCount: 10
 """
     monkeypatch.setattr(clusters.subprocess, "run", _pcluster_stub())
     monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=0: _Resp(conf))
-    assert clusters._discover_aws("xx-north-1") == {"xxn1": {"zone": "xx-north-1b", "compute": "hpc7a.48xlarge"}}
+    partitions = {
+        "production": {"type": "hpc7a.48xlarge", "max_nodes": 50, "compute_resource": "hpc", "default": True},
+        "other": {"type": "hpc6a.48xlarge", "max_nodes": 10},
+    }
+    assert clusters._discover_aws("xx-north-1") == {"xxn1": {"zone": "xx-north-1b", "partitions": partitions}}
 
 
 def test_an_unreadable_aws_config_leaves_compute_for_the_operator(monkeypatch):

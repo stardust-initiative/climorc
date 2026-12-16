@@ -114,8 +114,8 @@ def test_intel_family_does_not_claim_the_amd_march():
 def test_aws_template_hardcodes_no_instance_type():
     """The template takes every queue's type as input: machines.py is the only source.
 
-    Before, the two fallback queues were literals in both the template and AWS_QUEUES,
-    and the CIME machine file described a third value for all of them (#223/#225/#228).
+    Before, two queues were literals in the template, and the CIME machine file described
+    a third value for all of them (#223/#225/#228).
     """
     import re
 
@@ -124,23 +124,24 @@ def test_aws_template_hardcodes_no_instance_type():
     assert literals == [], f"compute queues hardcode {literals}"
 
 
-def test_rendered_aws_queues_are_the_table():
-    """The rendered tfvars carry exactly AWS_QUEUES' fixed queues, in order."""
-    cfg = registry.normalize_aws("x", {"zone": "xx-north-1b", "compute": "hpc7a.96xlarge"}, prefix="p", profile="")
-    queues = workspace.aws_tfvars(cfg, prefix="p")["fallback_queues"]
-    assert [(q["name"], q["instance_type"]) for q in queues] == [(q, t) for q, t in machines.AWS_QUEUES.items() if t]
+def test_rendered_aws_queues_are_the_partitions():
+    """The rendered tfvars carry one queue per partition, the default first."""
+    entry = {"zone": "xx-north-1b", "partitions": {"hpc6a.48xlarge": {}, "hpc7a.96xlarge": {"default": True}}}
+    cfg = registry.normalize_aws("x", entry, prefix="p", profile="")
+    queues = workspace.aws_tfvars(cfg, prefix="p")["compute_queues"]
+    assert [(q["name"], q["instance_type"], q["compute_resource"]) for q in queues] == [
+        ("hpc7a-96xl", "hpc7a.96xlarge", "hpc7a-96xl"),
+        ("hpc6a-48xl", "hpc6a.48xlarge", "hpc6a-48xl"),
+    ]
 
 
-def test_every_aws_queue_type_is_in_the_capability_table():
-    """A queue whose type is untabulated could not be sized or priced."""
-    for queue, instance_type in machines.AWS_QUEUES.items():
-        if instance_type is None:
-            continue
-        assert instance_type in machines.AWS_FAMILIES, f"{queue}: {instance_type} missing from AWS_FAMILIES"
+def test_aws_queue_name_is_a_legal_parallelcluster_name():
+    assert machines.aws_queue_name("hpc7a.96xlarge") == "hpc7a-96xl"
+    assert machines.aws_queue_name("c7a.metal-48xl") == "c7a-metal-48xl"
 
 
-def test_the_fallback_queues_really_are_smaller():
-    """The whole point: they are 96-core, not 192. If this ever equalises, the bug is moot."""
+def test_the_48xl_types_really_are_smaller():
+    """96-core, not 192: a per-queue core count matters. If this equalises, #228 is moot."""
     assert machines.AWS_FAMILIES["hpc7a.48xlarge"]["cores"] == 96
     assert machines.AWS_FAMILIES["hpc6a.48xlarge"]["cores"] == 96
     assert machines.AWS_FAMILIES["hpc7a.96xlarge"]["cores"] == 192

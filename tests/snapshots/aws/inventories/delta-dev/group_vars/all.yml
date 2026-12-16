@@ -11,7 +11,7 @@ ansible_aws_ssm_profile: '{{ lookup(''env'', ''CLIMORC_AWS_DEFAULT_PROFILE'') | 
 cesm_input_bucket: s3://myorg-model-data-xxn1-dev/cesm-input
 cesm_output_bucket: s3://myorg-model-data-xxn1-dev
 cluster_partitions:
-- name: production
+- name: hpc7a-96xl
   machine_type: hpc7a.96xlarge
   cores: 192
   rdma: false
@@ -19,14 +19,6 @@ cluster_partitions:
   mtune: znver3
   max_nodes: 5
   default: true
-- name: hpc7a-48xl
-  machine_type: hpc7a.48xlarge
-  cores: 96
-  rdma: false
-  march: znver3
-  mtune: znver3
-  max_nodes: 5
-  default: false
 - name: hpc6a-48xl
   machine_type: hpc6a.48xlarge
   cores: 96

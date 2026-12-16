@@ -66,13 +66,12 @@ head_node_root_volume_size = 100
 # Compute Node Configuration
 # -----------------------------------------------------------------------------
 
-compute_instance_type    = "<instance type>" # the cluster's `compute:` in clusters.yaml
+# The Slurm queues: climorc renders them from the cluster's `partitions:`, the default
+# first. MinCount=0 means you only pay for compute while jobs run.
+compute_queues = [
+  { name = "<queue>", compute_resource = "<queue>", instance_type = "<instance type>", min_count = 0, max_count = 50 },
+]
 compute_root_volume_size = 50
-
-# Auto-scaling configuration
-# MinCount=0 ensures you only pay for compute when jobs are running
-compute_min_count = 0
-compute_max_count = 50
 
 # -----------------------------------------------------------------------------
 # Custom AMI (Optional)

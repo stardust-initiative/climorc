@@ -177,33 +177,24 @@ variable "existing_vpc_name" {
   default     = ""
 }
 
-variable "compute_instance_type" {
-  description = <<-EOT
-    Instance type for the `production` compute queue: the cluster's `compute:` in
-    clusters.yaml. Change it and change tasks-per-node with it.
-  EOT
-  type        = string
-}
-
-variable "fallback_queues" {
-  description = "Extra Slurm queues beside `production`, in order. climorc renders them from climorc/machines.py (AWS_QUEUES)."
-  type = list(object({
-    name          = string
-    instance_type = string
-  }))
-  default = []
-}
-
 variable "head_node_instance_type" {
   description = "Instance type for the head node"
   type        = string
   default     = "c5.2xlarge"
 }
 
-variable "compute_max_count" {
-  description = "Maximum number of compute nodes"
-  type        = number
-  default     = 50
+variable "compute_queues" {
+  description = <<-EOT
+    Slurm queues, the default first: one compute resource each, EFA, placement group.
+    climorc renders them from the cluster's `partitions:` in clusters.yaml.
+  EOT
+  type = list(object({
+    name             = string
+    compute_resource = string
+    instance_type    = string
+    min_count        = number
+    max_count        = number
+  }))
 }
 
 variable "custom_ami_id" {
@@ -362,10 +353,8 @@ module "cluster" {
   availability_zone_names   = data.aws_availability_zones.available.names
 
   # Sizing
-  compute_instance_type   = var.compute_instance_type
-  fallback_queues         = var.fallback_queues
+  compute_queues          = var.compute_queues
   head_node_instance_type = var.head_node_instance_type
-  compute_max_count       = var.compute_max_count
 
   # SSH
   key_name        = local.key_name

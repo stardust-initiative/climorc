@@ -43,10 +43,11 @@ def test_parse_sacct_drops_steps():
 
 def test_instance_for_partition():
     assert cost.instance_for_partition("gcp", "h4d") == "h4d-standard-192"
-    # `production` runs each cluster's own `compute:`, so it resolves per cluster.
+    # AWS queues are each cluster's own `partitions:`, so they resolve per cluster.
     assert cost.instance_for_partition("aws", "production", "cesm-xxn1b-prod") == "hpc7a.96xlarge"
+    assert cost.instance_for_partition("aws", "hpc6a-48xl", "cesm-xxn1b-prod") == "hpc6a.48xlarge"
+    assert cost.instance_for_partition("aws", "hpc7a-96xl", "cesm-xxn1b-dev") == "hpc7a.96xlarge"
     assert cost.instance_for_partition("aws", "production") == "unknown"
-    assert cost.instance_for_partition("aws", "hpc6a-48xl") == "hpc6a.48xlarge"
     assert cost.instance_for_partition("gcp", "nope") == "unknown"
 
 

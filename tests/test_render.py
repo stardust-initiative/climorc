@@ -243,7 +243,8 @@ def test_aws_entry_needs_only_a_zone_to_derive_a_working_cluster():
     assert cfg["cluster_name"] == "cesm-xxn1c-dev"
     assert cfg["compute_instance_type"] == "hpc7a.96xlarge"
     assert cfg["tasks_per_node"] == 192  # from machines.AWS_FAMILIES
-    assert cfg["compute_max_count"] == 5  # dev ceiling, mirroring GCP's
+    assert cfg["aws_queues"][0]["max_count"] == 5  # dev ceiling, mirroring GCP's
+    assert cfg["partitions"] == ["hpc7a-96xl"]  # `compute:` is a one-queue shorthand
     assert cfg["project_name"] == "cesm-hpc-dev"
     assert cfg["key_name"] == "acme-cesm-parallelcluster"
     assert cfg["scripts_checksums_secret_name"] == "cesm-xxn1c-dev-scripts-checksums"
@@ -257,7 +258,7 @@ def test_aws_availability_zone_is_emitted_not_just_derived():
     )
     values = workspace.aws_tfvars(cfg, prefix="acme")
     assert values["compute_availability_zone"] == "xx-north-1c"
-    assert values["compute_max_count"] == 50  # prod ceiling
+    assert values["compute_queues"][0]["max_count"] == 50  # prod ceiling
 
 
 def test_aws_compute_type_is_settable_and_moves_tasks_per_node_with_it():
@@ -271,7 +272,7 @@ def test_aws_compute_type_is_settable_and_moves_tasks_per_node_with_it():
     )
     assert cfg["compute_instance_type"] == "hpc7a.48xlarge"
     assert cfg["tasks_per_node"] == 96
-    assert workspace.aws_tfvars(cfg, prefix="acme")["compute_instance_type"] == "hpc7a.48xlarge"
+    assert workspace.aws_tfvars(cfg, prefix="acme")["compute_queues"][0]["instance_type"] == "hpc7a.48xlarge"
 
 
 def test_aws_tfvars_still_win_over_every_derived_value():
@@ -281,20 +282,51 @@ def test_aws_tfvars_still_win_over_every_derived_value():
         {
             "zone": "xx-north-1c",
             "compute": "hpc7a.96xlarge",
-            "tfvars": {"compute_instance_type": "hpc6a.48xlarge", "key_name": "legacy-key"},
+            "tfvars": {"cluster_name": "legacy-name", "key_name": "legacy-key"},
         },
         prefix="acme",
         profile="acme",
     )
     values = workspace.aws_tfvars(cfg, prefix="acme")
-    assert values["compute_instance_type"] == "hpc6a.48xlarge"
+    assert values["cluster_name"] == "legacy-name"
     assert values["key_name"] == "legacy-key"
 
 
 def test_aws_compute_type_has_no_default():
     """Which type to run is the operator's capacity/cost choice, not climorc's."""
-    with pytest.raises(ClimorcError, match="compute:"):
+    with pytest.raises(ClimorcError, match="partitions:"):
         registry.normalize_aws("x", {"zone": "xx-north-1c"}, prefix="a", profile="a")
+
+
+@pytest.mark.parametrize(
+    ("entry", "match"),
+    [
+        ({"compute": "hpc7a.96xlarge", "partitions": ["hpc6a.48xlarge"]}, "keep one"),
+        ({"partitions": {"prod": {}}}, "needs a `type:`"),
+        ({"partitions": {"hpc7a.96xlarge": {"typo": 1}}}, "unknown key"),
+        ({"partitions": {"Bad_Name": {"type": "hpc7a.96xlarge"}}}, "not a valid queue name"),
+        ({"partitions": ["hpc7a.96xlarge"], "default_partition": "nope"}, "is not one of"),
+        ({"partitions": ["m7a.large"]}, "how many cores"),
+    ],
+)
+def test_aws_partitions_are_validated(entry, match):
+    with pytest.raises(ClimorcError, match=match):
+        registry.normalize_aws("x", {"zone": "xx-north-1c", **entry}, prefix="a", profile="a")
+
+
+def test_aws_partitions_mirror_gcp():
+    """Same form as GCP: a list or a mapping; the default goes first; nodes per queue."""
+    entry = {
+        "zone": "xx-north-1c",
+        "partitions": {"hpc6a.48xlarge": {"max_nodes": 7}, "big": {"type": "hpc7a.96xlarge", "default": True}},
+        "nodes": 20,
+    }
+    cfg = registry.normalize_aws("x", entry, prefix="a", profile="a")
+    assert [(q["name"], q["max_count"], q["default"]) for q in cfg["aws_queues"]] == [
+        ("big", 20, True),
+        ("hpc6a-48xl", 7, False),
+    ]
+    assert cfg["default_partition"] == "big" and cfg["tasks_per_node"] == 192
 
 
 def test_aws_unknown_instance_type_needs_an_explicit_tasks_per_node():

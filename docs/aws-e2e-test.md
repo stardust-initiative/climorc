@@ -8,11 +8,10 @@ through CESM job completion and S3 sync. Referenced from the test mandate in
 **Test case**: X compset (dead components) on f19_g17 grid — builds in ~5 min (full build),
 runs in ~20s once a compute node is up.
 
-**Partitions** (all AMD): `production` (default; runs the cluster's `compute:` type),
-`hpc7a-48xl` and `hpc6a-48xl`. The queues and their instance types are `AWS_QUEUES`, and
-each type's cores `AWS_FAMILIES`, in `climorc/machines.py`. Use the
-default `production` queue — it spins up its own node pool (`production-dy-hpc-*`), so it
-won't interfere with jobs running on the `hpc7a-48xl` / `hpc6a-48xl` pools.
+**Partitions**: the cluster's `partitions:` in clusters.yaml, one Slurm queue each, the
+default first (`climorc clusters show <alias>` lists them); each type's cores are
+`AWS_FAMILIES` in `climorc/machines.py`. Use the default queue: each queue has its own
+node pool, so a test there won't interfere with jobs on the others.
 
 > **No `-march` trap here (unlike GCP).** `config_compilers.xml` builds with `-march=znver3`.
 > All three partitions are AMD (hpc6a = Zen 3, hpc7a = Zen 4, forward-compatible), so the

@@ -203,8 +203,8 @@ output "cluster_details" {
     cluster_name      = var.cluster_name
     region            = var.aws_region
     head_node_type    = var.head_node_instance_type
-    compute_node_type = var.compute_instance_type
-    max_nodes         = var.compute_max_count
+    compute_node_type = var.compute_queues[0].instance_type
+    max_nodes         = var.compute_queues[0].max_count
     fsx_capacity_gb   = var.fsx_storage_capacity
     fsx_mount         = "/shared"
   }

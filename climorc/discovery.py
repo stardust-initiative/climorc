@@ -32,9 +32,20 @@ def gcp_partitions_for_zone(offered: set[str]) -> list[str]:
 
 
 def aws_compute_for_az(offered: set[str]) -> list[str]:
-    """AWS compute types climorc knows, that this AZ offers, largest first."""
-    known = [t for t in machines.AWS_FAMILIES if t in offered]
-    return sorted(known, key=lambda t: machines.AWS_FAMILIES[t]["cores"], reverse=True)
+    """One AWS partition per family this AZ offers: its largest known size, largest first.
+
+    The AWS counterpart of ``gcp_partitions_for_zone``: a family is a partition, and the
+    biggest node of it is the one CESM wants.
+    """
+    known = sorted(
+        (t for t in machines.AWS_FAMILIES if t in offered),
+        key=lambda t: machines.AWS_FAMILIES[t]["cores"],
+        reverse=True,
+    )
+    best: dict[str, str] = {}
+    for t in known:
+        best.setdefault(t.partition(".")[0], t)
+    return list(best.values())
 
 
 def gcp_buildable_partitions(offered: list[str]) -> tuple[list[str], list[str]]:
@@ -74,7 +85,7 @@ def aws_entry(az: str, compute: list[str]) -> dict:
     """A ready-to-write `clusters.yaml` entry for an AWS cluster."""
     if not compute:
         raise ClimorcError(f"no compute type climorc knows is offered in {az}")
-    return {"zone": az, "compute": compute[0]}
+    return {"zone": az, "partitions": {t: ({"default": True} if i == 0 else {}) for i, t in enumerate(compute)}}
 
 
 def add_to_registry(path: Path, cloud: str, alias: str, entry: dict) -> None:

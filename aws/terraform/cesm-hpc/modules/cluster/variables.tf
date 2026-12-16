@@ -170,30 +170,18 @@ variable "enable_dcv" {
 # Compute Node Configuration
 # -----------------------------------------------------------------------------
 
-variable "compute_instance_type" {
-  description = "Instance type for the `production` queue's compute nodes"
-  type        = string
-}
-
-variable "fallback_queues" {
-  description = "Extra Slurm queues beside `production`, in order: one compute resource each, 0-50 nodes, EFA."
+variable "compute_queues" {
+  description = <<-EOT
+    Slurm queues, the default first: one compute resource each, EFA, placement group.
+    climorc renders them from the cluster's `partitions:` in clusters.yaml.
+  EOT
   type = list(object({
-    name          = string
-    instance_type = string
+    name             = string
+    compute_resource = string
+    instance_type    = string
+    min_count        = number
+    max_count        = number
   }))
-  default = []
-}
-
-variable "compute_min_count" {
-  description = "Minimum number of compute nodes"
-  type        = number
-  default     = 0
-}
-
-variable "compute_max_count" {
-  description = "Maximum number of compute nodes"
-  type        = number
-  default     = 50
 }
 
 variable "compute_root_volume_size" {

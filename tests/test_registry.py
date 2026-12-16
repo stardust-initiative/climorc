@@ -113,10 +113,10 @@ def test_aws_prod_keeps_the_state_key_of_the_running_cluster():
 
 
 def test_aws_tfvars_block_passes_through_verbatim():
-    cfg = aws(tfvars={"custom_ami_id": "ami-123", "compute_max_count": 5})
+    cfg = aws(tfvars={"custom_ami_id": "ami-123", "compute_root_volume_size": 80})
     values = workspace.aws_tfvars(cfg, prefix="acme")
     assert values["custom_ami_id"] == "ami-123"
-    assert values["compute_max_count"] == 5
+    assert values["compute_root_volume_size"] == 80
     assert values["cluster_name"] == "cesm-xxn1b-prod"
 
 
@@ -343,7 +343,7 @@ def test_gcp_allowlist_matches_what_normalize_actually_reads():
 
 
 def test_aws_allowlist_matches_what_normalize_actually_reads():
-    read = _keys_read_by(registry.normalize_aws, registry._dev)
+    read = _keys_read_by(registry.normalize_aws, registry._resolve_aws_partitions, registry._dev)
     assert read == set(registry.AWS_ENTRY_KEYS)
 
 

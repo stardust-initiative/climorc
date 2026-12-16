@@ -565,11 +565,11 @@ class CostSettings(BaseSettings):
         `sacct` partition. Derived from ``machines`` so it cannot disagree with what the
         clusters are built from (#228).
 
-        AWS's `production` queue runs each cluster's own `compute:`, so it is not in
-        this map: ``cost.instance_for_partition`` resolves it per cluster. Mirrored by
+        AWS queues are each cluster's own `partitions:`, so AWS is not in this map:
+        ``cost.instance_for_partition`` resolves them per cluster. Mirrored by
         `cost-epilog-env`, which writes COST_PARTITION_INSTANCE for the Slurm epilog."""
         return {
-            "aws": {q: t for q, t in machines.AWS_QUEUES.items() if t},
+            "aws": {},
             "gcp": {p: f["machine_type"] for p, f in machines.GCP_FAMILIES.items()},
         }
 

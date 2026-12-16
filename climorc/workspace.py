@@ -149,11 +149,12 @@ def aws_tfvars(cfg: dict, *, prefix: str = "") -> dict:
         # Derived from the entry's `zone`. It was previously computed and then never
         # emitted, so every AWS cluster had to restate its own AZ in `tfvars`.
         "compute_availability_zone": cfg["compute_az"],
-        "compute_instance_type": cfg["compute_instance_type"],
-        # The queues beside `production`, from the same table CIME is rendered from, so
-        # the cluster and the case cannot disagree about them (#228).
-        "fallback_queues": [{"name": q, "instance_type": t} for q, t in machines.AWS_QUEUES.items() if t],
-        "compute_max_count": cfg["compute_max_count"],
+        # Every Slurm queue, the default first, from the same list CIME is rendered
+        # from, so the cluster and the case cannot disagree about them (#228).
+        "compute_queues": [
+            {k: q[k] for k in ("name", "compute_resource", "instance_type", "min_count", "max_count")}
+            for q in cfg["aws_queues"]
+        ],
         "key_name": cfg["key_name"],
         "s3_data_bucket": cfg["s3_bucket"],
         "scripts_checksums_secret_name": cfg["scripts_checksums_secret_name"],
@@ -474,31 +475,26 @@ def _gcp_inventory(cfg: dict) -> dict:
 def _aws_partition_vars(cfg: dict) -> list[dict]:
     """The AWS cluster's Slurm queues as flat dicts, for the CIME config templates.
 
-    ParallelCluster defines three queues (`machines.AWS_QUEUES`), not one. `production`
-    runs whatever the registry's `compute:` names; the other two are fixed 48xl types at
-    **96** cores. The committed `config_machines.xml` described 192 for all of them, so a
-    case bound for either fallback queue was told it had double the ranks per node its
-    hardware has -- the #223/#225 failure, on AWS (#228).
+    One per entry in the cluster's `partitions:`, each with its own core count. A single
+    core count for every queue is the #223/#225 failure, on AWS (#228): a case bound for a
+    96-core queue was told it had 192 ranks per node.
 
     `rdma` is False for every entry: AWS uses EFA, which needs none of the ofi_rxm tuning
     the GCP templates gate on that flag, and the AWS templates do not reference it.
     """
-    compute = cfg["compute_instance_type"]
     out = []
-    for queue, fixed_type in machines.AWS_QUEUES.items():
-        instance_type = fixed_type or compute
-        fam = machines.AWS_FAMILIES.get(instance_type, {})
+    for q in cfg["aws_queues"]:
+        fam = machines.aws_family(q["instance_type"])
         out.append(
             {
-                "name": queue,
-                "machine_type": instance_type,
-                "cores": fam.get("cores", cfg.get("tasks_per_node")),
+                "name": q["name"],
+                "machine_type": q["instance_type"],
+                "cores": q["cores"],
                 "rdma": False,
                 "march": fam.get("march", ""),
                 "mtune": fam.get("mtune", ""),
-                # AWS ceilings are per cluster (compute_max_count), not per queue.
-                "max_nodes": cfg.get("compute_max_count"),
-                "default": fixed_type is None,
+                "max_nodes": q["max_count"],
+                "default": q["default"],
             }
         )
     return out

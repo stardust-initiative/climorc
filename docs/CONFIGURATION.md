@@ -172,7 +172,7 @@ aws:
   clusters:
     <alias>:
       zone: <availability-zone>
-      compute: hpc7a.96xlarge         # required on AWS: no default instance type
+      partitions: [hpc7a.96xlarge, hpc6a.48xlarge]  # required: no default
       bucket: acme-cesm-data          # a name that predates the convention
       tfvars: {custom_ami_id: ami-0…} # per-cluster Terraform inputs
 ```
@@ -185,12 +185,36 @@ aws:
 | gcluster blueprint | rendered from the declared `partitions:` (or the `shape:` shorthand — `multi`, `h4d`) |
 | Ansible inventory + `group_vars` | rendered from the entry |
 | tasks per node | **Physical cores** of the default partition (GCP) or the compute instance type (AWS), from `climorc/machines.py`. Cores, not vCPUs: on an SMT family the two differ, and CESM wants one rank per core |
-| node ceilings | GCP prod 50/20/20, dev 5/5/5. AWS prod 50, dev 5 |
-| AWS compute instance type | **Required**: set `compute:`. There is no default, because which type to run is a capacity and cost choice. Tasks-per-node follows from `climorc/machines.py`; for a type not listed there, also set `tasks_per_node:` |
+| node ceilings | GCP prod 50/20/20, dev 5/5/5. AWS prod 50, dev 5, per queue |
+| AWS partitions | **Required**: set `partitions:`. There is no default, because which types to run is a capacity and cost choice; `clusters add` fills them from what the zone offers. Core counts come from `climorc/machines.py`; a type not listed there is an error (or, for the default partition only, set `tasks_per_node:`) |
 | AWS availability zone, project name, key pair, checksums secret | from `zone` and the naming conventions |
 
+### Partitions, on both clouds
+
+`partitions:` is the same on GCP and AWS: a list, or a mapping with per-partition options,
+the default marked `default: true` (else the first). GCP keys are machine families
+(`h4d`, `h3`, …); AWS keys are instance types (`hpc7a.96xlarge`, queue `hpc7a-96xl`), or a
+queue name with a `type:`. Options: `default`, `max_nodes`; on AWS also `type` and
+`compute_resource`, which pin the names of queues that already exist (renaming a queue
+on a running ParallelCluster means stopping its compute fleet):
+
+```yaml
+gcp:  {clusters: {<alias>: {zone: <zone>, partitions: {h4d: {default: true}, h3: {}, c2d: {}}}}}
+aws:
+  clusters:
+    <alias>:
+      zone: <availability-zone>
+      partitions:
+        hpc7a.96xlarge: {default: true}
+        hpc6a.48xlarge: {max_nodes: 10}
+```
+
+On AWS, `compute: <type>` is shorthand for `partitions: [<type>]`. The one difference
+left is GCP's: a partition set must match a blueprint template (the RDMA wiring), while
+AWS takes any set.
+
 Every one of those accepts an explicit override (`cluster_name:`, `bucket:`,
-`nodes: {h4d: 7}`, `controller:`, `compute:`, `lustre_name:`, `backend_key:` …), and
+`nodes: {h4d: 7}`, `controller:`, `lustre_name:`, `backend_key:` …), and
 anything in `tfvars:` wins over a derived value, so a cluster that predates a
 convention keeps the name it was built with.
 

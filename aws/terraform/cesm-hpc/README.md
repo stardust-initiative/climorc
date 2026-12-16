@@ -100,7 +100,7 @@ per-cluster directory to `cd` into and no `.example` file to copy.
 # 1. Create the config root and add an entry for the availability zone.
 climorc init --prefix <prefix>
 climorc clusters add <alias> -z <availability-zone> --cloud aws --write
-#    AWS entries must name `compute: <instance-type>` (there is no default);
+#    `clusters add` fills `partitions:` (instance types) from what the AZ offers;
 #    known types are in climorc/machines.py.
 
 # 2. (Recommended) build the custom CESM AMI, then set it in the entry's
@@ -195,8 +195,7 @@ aws/bakery/cesm-hpc/
 
 ## Instance Types
 
-The `production` queue runs the instance type the cluster's `compute:` names; the
-fallback queues are fixed by the template. Core counts and build flags per type are in
+Each Slurm queue runs one of the cluster's `partitions:`, the default first. Core counts and build flags per type are in
 [`climorc/machines.py`](../../../climorc/machines.py). AWS HPC types ship with SMT
 disabled, so cores = MPI ranks per node. Prices vary by region: check the EC2 pricing page.
 
