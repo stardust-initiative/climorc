@@ -175,8 +175,15 @@ class TestEditRegistry:
         assert self._run(runner, cli_app, "job", "remove", name).exit_code == 0
         assert name not in yaml.safe_load(path.read_text())["jobs"]
 
+    @staticmethod
+    def _plain(output: str) -> str:
+        """The error text without colour codes, box borders or terminal-width wrapping."""
+        import re
+
+        return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", output).replace("│", " ").split())
+
     def test_add_needs_a_sink_and_a_known_cluster(self, runner, cli_app, tmp_path, monkeypatch):
         monkeypatch.setenv("CLIMORC_BUCKET_SYNC_FILE", str(tmp_path / "bucket-sync.yaml"))
-        assert "init --sink" in self._run(runner, cli_app, "job", "add", "alpha").output
+        assert "init --sink" in self._plain(self._run(runner, cli_app, "job", "add", "alpha").output)
         self._run(runner, cli_app, "init", "--sink", "s", "--project", "p")
-        assert "no cluster 'nope'" in self._run(runner, cli_app, "job", "add", "nope").output
+        assert "no cluster 'nope'" in self._plain(self._run(runner, cli_app, "job", "add", "nope").output)
