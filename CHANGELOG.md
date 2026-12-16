@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **AWS: every CESM build failed after `cluster configure`.** The rendered
+  `config_compilers.xml` put GCP's Intel MPI library directories first on the link
+  line. A ParallelCluster image has Intel MPI too, so OpenMPI's `mpif90` linked Intel's
+  `libmpi.so.12` and the link failed (`undefined reference to symbol 'ompi_mpi_byte'`).
+  The MPI directories are now `cime_mpi_lib_dirs`: Intel MPI on GCP (unchanged), EFA on
+  AWS, as AWS's hand-written file had. Re-run `climorc aws cluster configure` on any
+  AWS cluster configured with any earlier release (0.1.0 on). A case created after such a
+  configure keeps the bad flags in its own `Macros.*` files, which `case.setup --reset`
+  and a clean build do not replace: re-create the case.
+- The CESM 2.2.0 install runs in the background and is polled: a first install (~10 min)
+  outlived an AWS SSM session and `cluster configure` failed as `UNREACHABLE`.
+- `climorc aws cluster {deploy,configure,destroy}` checked credentials with the default
+  chain, which drops `AWS_PROFILE`, so on a machine with only a named profile they
+  stopped at the check. They now use `CLIMORC_AWS_DEFAULT_PROFILE`, as Terraform and
+  Ansible already did; with none set, the default chain is unchanged.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

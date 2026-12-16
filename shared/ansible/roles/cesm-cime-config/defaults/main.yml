@@ -41,6 +41,13 @@ cime_system_owner: ubuntu
 cime_system_group: ubuntu
 cime_system_dir: /shared/cesm/cime_config
 
+# The MPI's library directories, first on the link line. The default is GCP's Intel
+# MPI; AWS's inventory sets its EFA directory. On a node that has both, an Intel MPI
+# path here makes OpenMPI's mpif90 link Intel's libmpi.so.12 and the build fails.
+cime_mpi_lib_dirs:
+  - /opt/intel/mpi/latest/lib
+  - /opt/intel/mpi/latest/lib/release
+
 # CIME files installed both system-wide and per user.
 # `template` (rendered path) is set only where the cloud ships its own; the other two
 # resolve against this role's templates/. `src_var` is the copied path's source.

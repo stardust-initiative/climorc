@@ -28,4 +28,6 @@ cluster_partitions:
   max_nodes: 5
   default: false
 mach_base: aws-pcluster
+cime_mpi_lib_dirs:
+- /opt/amazon/efa/lib64
 cime_machines_template: '{{ playbook_dir }}/../templates/cime/config_machines.xml.j2'

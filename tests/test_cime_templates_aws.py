@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+import yaml
 from jinja2 import Environment, FileSystemLoader
 
 from climorc import machines, workspace
@@ -32,9 +33,19 @@ def _aws_parts():
     return workspace._aws_partition_vars(settings.aws.cluster_configs["delta"])
 
 
-def _render(name, parts=None, mach_base="aws-pcluster", path=None):
-    """Render a template. Cloud-specific ones live in that cloud's tree, not the role."""
-    return _env(path or SHARED).get_template(name).render(cluster_partitions=parts or _aws_parts(), mach_base=mach_base)
+ROLE_DEFAULTS = yaml.safe_load((SHARED.parent / "defaults/main.yml").read_text())
+
+
+def _render(name, parts=None, mach_base="aws-pcluster", path=None, **extra):
+    """Render a template as Ansible would for an AWS cluster: the role's defaults, then
+    the AWS inventory's group vars. Cloud-specific ones live in that cloud's tree."""
+    gv = workspace._aws_group_vars(settings.aws.cluster_configs["delta"])
+    tvars = {"cime_mpi_lib_dirs": gv["cime_mpi_lib_dirs"], **extra}
+    return (
+        _env(path or SHARED)
+        .get_template(name)
+        .render(cluster_partitions=parts or _aws_parts(), mach_base=mach_base, **tvars)
+    )
 
 
 def _stanza(xml_text, mach):
@@ -211,3 +222,59 @@ def test_emitting_cluster_partitions_is_what_brings_cpus_per_task_to_aws():
     and AWS reached the role's copy: branch purely by emitting no cluster_partitions."""
     assert "--cpus-per-task" not in (REPO / "aws/terraform/cesm-hpc/configs/config_batch.xml").read_text()
     assert "--cpus-per-task" in _render("config_batch.xml.j2")
+
+
+# --- the MPI on the link line ------------------------------------------------ #
+
+
+def _ldflags(xml_text):
+    return [[a.text.strip() for a in c.findall("LDFLAGS/append")] for c in ET.fromstring(xml_text).findall("compiler")]
+
+
+def test_aws_compilers_link_openmpi_not_gcp_intel_mpi():
+    """A ParallelCluster image carries Intel MPI too. With its lib dir first on the link
+    line, OpenMPI's mpif90 resolves -lmpi to Intel's libmpi.so.12 and every CESM build
+    fails ("DSO missing from command line"), as an AWS dev cluster did on 2026-12-16."""
+    flags = _ldflags(_render("config_compilers.xml.j2"))
+    assert flags
+    for stanza in flags:
+        assert not any("intel" in f for f in stanza), stanza
+        assert "-L/opt/amazon/efa/lib64" in stanza
+
+
+def test_aws_compilers_keep_the_committed_files_library_paths():
+    """Same library directories as the hand-written AWS file the render replaced."""
+    committed = ET.parse(REPO / "aws/terraform/cesm-hpc/configs/config_compilers.xml").getroot()
+    want = {a.text.strip() for c in committed.findall("compiler") for a in c.findall("LDFLAGS/append")}
+    for stanza in _ldflags(_render("config_compilers.xml.j2")):
+        assert set(stanza) == want
+
+
+def test_gcp_compilers_render_is_unchanged_by_the_mpi_variable():
+    """GCP takes the role default: its render is byte-identical to v0.4.0's template."""
+    import subprocess
+
+    r = subprocess.run(
+        ["git", "show", "v0.4.0:shared/ansible/roles/cesm-cime-config/templates/config_compilers.xml.j2"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        pytest.skip("v0.4.0 is not in this clone")
+    parts = workspace._partition_vars(settings.gcp.cluster_configs["alpha"])
+    gv = workspace._gcp_group_vars(settings.gcp.cluster_configs["alpha"])
+    assert "cime_mpi_lib_dirs" not in gv, "GCP should take the role default"
+    # As Ansible's template module renders: trim_blocks on.
+    ansible = {"trim_blocks": True, "keep_trailing_newline": True}
+    new = (
+        Environment(loader=FileSystemLoader(str(SHARED)), **ansible)
+        .get_template("config_compilers.xml.j2")
+        .render(
+            cluster_partitions=parts,
+            mach_base="gcp-cluster-toolkit",
+            cime_mpi_lib_dirs=ROLE_DEFAULTS["cime_mpi_lib_dirs"],
+        )
+    )
+    was = Environment(**ansible).from_string(r.stdout).render(cluster_partitions=parts, mach_base="gcp-cluster-toolkit")
+    assert new == was

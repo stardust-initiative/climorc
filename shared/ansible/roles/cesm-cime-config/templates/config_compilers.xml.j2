@@ -115,8 +115,9 @@ Key settings:
     <append> -DTYMOD </append>
   </FFLAGS>
   <LDFLAGS>
-    <append> -L/opt/intel/mpi/latest/lib </append>
-    <append> -L/opt/intel/mpi/latest/lib/release </append>
+{% for d in cime_mpi_lib_dirs %}
+    <append> -L{{ d }} </append>
+{% endfor %}
     <append> -L/opt/cesm/hdf5/lib </append>
     <append> -L/opt/cesm/netcdf/lib </append>
     <append> -L/opt/cesm/pnetcdf/lib </append>
@@ -152,8 +153,9 @@ Key settings:
     <append> -DTYMOD </append>
   </FFLAGS>
   <LDFLAGS>
-    <append> -L/opt/intel/mpi/latest/lib </append>
-    <append> -L/opt/intel/mpi/latest/lib/release </append>
+{% for d in cime_mpi_lib_dirs %}
+    <append> -L{{ d }} </append>
+{% endfor %}
     <append> -L/opt/cesm/hdf5/lib </append>
     <append> -L/opt/cesm/netcdf/lib </append>
     <append> -L/opt/cesm/pnetcdf/lib </append>
