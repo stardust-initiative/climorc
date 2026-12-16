@@ -611,7 +611,8 @@ To stand up `climorc` for a new organization:
    knob, commented), `.env.local` (secrets, mode 600) and `clusters.yaml` with your
    `prefix` and project.
 2. **Clusters** — `climorc clusters discover --save` for clusters that already run,
-   or `climorc clusters add --region <region> --write` for new ones.
+   or `climorc clusters zones <region>` and `climorc clusters add --zone <zone> --write`
+   for new ones.
 3. **`.env`** — set your AWS profile / service-account vars as needed (this is the
    single home for the admin knobs the CLI injects into ansible/gcluster/packer).
 4. **`bucket-sync.yaml`** — only if you use `climorc bucket-sync`; create it in your

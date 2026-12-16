@@ -236,7 +236,7 @@ def gcp_init(
 
     \b
       climorc gcp init --prefix acme --project acme-hpc
-      climorc clusters add --region us-central1 --write     # then: a cluster
+      climorc clusters zones us-central1                    # then: pick a zone
     """
     import subprocess
 
@@ -263,7 +263,7 @@ def gcp_init(
             f"gcloud storage buckets create gs://{prefix}-tfstate --project={project} --location=<region> "
             "--uniform-bucket-level-access",
         )
-    console.print("\nNext: climorc clusters add --region <region> --write")
+    console.print("\nNext: climorc clusters zones <region>, then climorc clusters add --zone <zone> --write")
 
 
 def aws_init(
@@ -275,7 +275,7 @@ def aws_init(
 
     \b
       climorc aws init --prefix acme --profile acme --region eu-north-1
-      climorc clusters add --region eu-north-1 --write       # then: a cluster
+      climorc clusters zones eu-north-1                      # then: pick a zone
     """
     from climorc.aws.query import make_aws_env
 
@@ -310,4 +310,6 @@ def aws_init(
         )
     else:
         console.print("  [dim]-[/dim] ParallelCluster API stack: pass --region to check it")
-    console.print(f"\nNext: climorc clusters add --region {region or '<region>'} --write")
+    console.print(
+        f"\nNext: climorc clusters zones {region or '<region>'}, then climorc clusters add --zone <zone> --write"
+    )

@@ -1,5 +1,6 @@
 """`climorc clusters zones/add/pin-names`: zones in, a registry entry out (cloud calls mocked)."""
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,11 @@ AWS_OFFERS = {
     "xx-south-1a": {"hpc6a.48xlarge"},
     "xx-south-1b": {"hpc7a.96xlarge", "hpc7a.48xlarge", "hpc6a.48xlarge"},
 }
+
+
+def plain(output: str) -> str:
+    """CLI output without colour codes or terminal wrapping (CI colours its output)."""
+    return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", output).replace("│", " ").split())
 
 
 @pytest.fixture
@@ -87,13 +93,13 @@ def test_a_fresh_registry_gets_zonal_names(runner, cli_app, clouds, registry_of,
     assert "# the org" in path.read_text()
     assert data["gcp"]["default_cluster"] == "xxm1b"  # the first cluster of a cloud is its default
     assert list(data["gcp"]["clusters"]["xxm1b"]["partitions"]) == ["h4d", "h3", "c2d"]
-    assert "cesm-xxm1b" in r.output and "p-model-data-xxm1b" in r.output
+    assert "cesm-xxm1b" in plain(r.output) and "p-model-data-xxm1b" in plain(r.output)
 
 
 def test_the_zone_is_required(runner, cli_app, clouds, registry_of):
     registry_of({})
     r = runner.invoke(cli_app, ["clusters", "add"])
-    assert r.exit_code != 0 and "--zone" in r.output
+    assert r.exit_code != 0 and "--zone" in plain(r.output)
     assert runner.invoke(cli_app, ["clusters", "add", "--region", "xx-mid1"]).exit_code != 0
 
 
@@ -109,7 +115,7 @@ def test_aws_zone_with_flags(runner, cli_app, clouds, registry_of, tmp_path, mon
     assert entry["partitions"] == {"hpc7a.96xlarge": {"default": True}, "hpc6a.48xlarge": {}}
     assert entry["lustre_size"] == 2400 and entry["controller"] == "t3.xlarge"
     assert "dev" not in entry  # the -dev alias already says so
-    assert "offered; the family's largest size is used" in r.output
+    assert "offered; the family's largest size is used" in plain(r.output)
 
 
 def test_a_zone_nothing_can_be_built_in_says_what_it_offers(runner, cli_app, clouds, registry_of):
@@ -141,7 +147,7 @@ def test_zones_lists_what_each_zone_offers_and_has_room_for(runner, cli_app, clo
     registry_of({"gcp": {"clusters": {"mine": {"zone": "xx-mid1-b"}}}})
     r = runner.invoke(cli_app, ["clusters", "zones", "xx-mid1"])
     assert r.exit_code == 0, r.output
-    out = " ".join(r.output.split())
+    out = plain(r.output)
     assert "naming: regional" in out
     assert "xx-mid1-c offers no HPC family" in out
     assert "xx-mid1-d offers c4d, c2d builds nothing (no blueprint template wires c4d+c2d" in out
