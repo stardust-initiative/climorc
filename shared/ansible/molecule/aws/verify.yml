@@ -209,3 +209,66 @@
           - '"<MAX_MPITASKS_PER_NODE>96</MAX_MPITASKS_PER_NODE>" in stanza_48xl'
           - '"<MAX_MPITASKS_PER_NODE>192</MAX_MPITASKS_PER_NODE>" not in stanza_48xl'
         fail_msg: "a 96-core queue is still told it has 192 ranks per node (#228)"
+
+    # --- Observability: native exporters, no credentials, job records ------------
+    - name: Read the collector config, its environment and the job-record config
+      ansible.builtin.slurp:
+        path: "{{ item }}"
+      loop:
+        - /etc/otelcol/config.yaml
+        - /etc/default/otelcol
+        - /etc/climorc/job-records.json
+      register: _obs
+
+    - name: The collector ships to this cloud's own services, with no credentials
+      vars:
+        collector: "{{ _obs.results[0].content | b64decode }}"
+        env: "{{ _obs.results[1].content | b64decode }}"
+        jobs: "{{ _obs.results[2].content | b64decode | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - '"awscloudwatchlogs" in collector'
+          - '"prometheusremotewrite" in collector'
+          - '"clickhouse" not in (collector | lower)'
+          - '"CLICKHOUSE" not in env'
+          - '"CLOUD=aws" in env'
+          - jobs.cloud == "aws"
+          - jobs.partitions | length > 0
+        fail_msg: "collector is not the aws variant, or still carries ClickHouse settings"
+
+    - name: Stat the job-record writer and its cron, and the retired files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/local/sbin/climorc-job-records
+        - /etc/cron.d/climorc-job-records
+        - /shared/.otelcol-env
+        - /etc/systemd/system/otelcol-compute-init.service
+      register: _obs_files
+
+    - name: The writer is installed and the ClickHouse-era files are gone
+      ansible.builtin.assert:
+        that:
+          - _obs_files.results[0].stat.exists and _obs_files.results[0].stat.executable
+          - _obs_files.results[1].stat.exists
+          - not _obs_files.results[2].stat.exists
+          - not _obs_files.results[3].stat.exists
+        fail_msg: "job-record writer missing, or a retired collector file is still present"
+
+    - name: Read slurm.conf after converge
+      ansible.builtin.slurp:
+        path: /opt/slurm/etc/slurm.conf
+      register: _slurm_conf
+
+    - name: Stat the retired cost epilog
+      ansible.builtin.stat:
+        path: /usr/local/sbin/cost_epilog.sh
+      register: _cost_epilog
+
+    - name: The retired cost epilog is out of slurm.conf and gone, the rest of slurm.conf kept
+      ansible.builtin.assert:
+        that:
+          - '"cost_epilog" not in (_slurm_conf.content | b64decode)'
+          - '"ClusterName=molecule" in (_slurm_conf.content | b64decode)'
+          - not _cost_epilog.stat.exists
+        fail_msg: "the v0.4.0 cost epilog is still configured or installed"

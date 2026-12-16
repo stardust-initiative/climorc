@@ -19,16 +19,7 @@ variable "attribution_label" {
   default     = "cluster"
 }
 
-variable "cost_dataset" {
-  description = "Per-job cost dataset (from the project deployment) to grant write on."
-  type        = string
-  default     = "cost_monitoring"
-}
 
-variable "controller_service_account" {
-  description = "Email of the cluster controller's service account (writes per-job rows)."
-  type        = string
-}
 
 variable "budget_amount_usd" {
   description = "Monthly budget for this cluster (USD)."

@@ -21,7 +21,7 @@ re-derive it:
 - [gcp/README.md](gcp/README.md) — GCP setup, workflow, command reference, troubleshooting
 - [aws/terraform/cesm-hpc/README.md](aws/terraform/cesm-hpc/README.md) — AWS infra deep dive
 - [gcp/terraform/cesm-hpc/README.md](gcp/terraform/cesm-hpc/README.md) — GCP infra deep dive
-- [shared/cost-monitoring/README.md](shared/cost-monitoring/README.md) — cost monitoring
+- [docs/observability.md](docs/observability.md) — what every cluster emits (logs, metrics, job records) and where
 
 Admin operations (image builds, cluster lifecycle, deploy keys) are `climorc`
 sub-commands — `climorc {aws,gcp} cluster`, `climorc {aws,gcp} image`, and
@@ -30,10 +30,16 @@ sub-app's `--help` are the full list. IaC validation is `pre-commit run --all-fi
 
 ## Directory Map
 
-**Observability & cost** span several dirs that fit together as one ClickHouse +
-Grafana stack — start at [observability/README.md](observability/README.md) for the
-end-to-end picture, then [shared/cost-monitoring/README.md](shared/cost-monitoring/README.md)
-for the cost deep dive.
+**Observability & cost**: climorc emits signals, it does not run a monitoring stack.
+[docs/observability.md](docs/observability.md) is the contract — every log stream,
+metric, job record and label, and where each lands on each cloud. The pieces: the
+collector template `shared/observability/otelcol/collector.yaml.j2` (one per cloud,
+controller only, no credentials), the `observability-config` and `job-records` Ansible
+roles, the `observability` Terraform module on both clouds (destinations + IAM), and
+the per-cluster budget root `{aws,gcp}/cost-monitoring/deployments/cluster`. Generic
+logs and GCP host metrics are left to each cloud's own agent (Ops Agent,
+ParallelCluster CloudWatch); don't re-ship them. Change the template and the doc
+together — `tests/test_otelcol_config.py` checks one against the other.
 
 Both clouds mirror the same Terraform module layout under `terraform/cesm-hpc/modules/`
 (`networking`, `iam`, `storage`, `cluster`, plus cloud-specific ones); shared CESM XML

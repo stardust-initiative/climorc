@@ -31,31 +31,31 @@ shared/ansible/                 # cloud-agnostic — the bulk of the logic
 │   ├── cesm-helpers            # install /usr/local/bin/ scripts (from shared/scripts/)
 │   ├── cesm-cime-config        # CIME XML configs, system-wide + per user
 │   ├── observability-base      # observability files, scripts, crons, systemd units
-│   └── observability-config    # render /etc/otelcol/*.yaml (head + compute)
+│   ├── observability-config    # render the collector's config + env for this cloud
+│   └── job-records             # one JSON record per finished Slurm job (cron, sacct)
 └── molecule/{aws,gcp}/         # per-role smoke tests (CI)
 
 aws/ansible/                    # AWS specifics
 ├── ansible.cfg
 ├── playbooks/site.yml          # the controller play (role list below)
 └── roles/
-    ├── aws-packages            # install observability packages (.deb, Ubuntu)
-    └── aws-secrets             # render /etc/default/otelcol from AWS Secrets Manager
+    └── aws-packages            # install observability packages (.deb, Ubuntu)
 
 gcp/ansible/                    # GCP specifics — same shape, distro-flipped
 ├── playbooks/site.yml
 └── roles/
-    ├── gcp-packages            # install observability packages (.rpm, Rocky)
-    └── gcp-secrets             # render /etc/default/otelcol from GCP Secret Manager
+    └── gcp-packages            # install observability packages (.rpm, Rocky)
 ```
 
 Inventories are not in the repo: each cluster's dynamic inventory (`aws_ec2.yml` /
 `gcp_compute.yml`) and `group_vars/all.yml` are rendered from its `clusters.yaml`
 entry into the workspace (`climorc clusters render <alias>` prints where).
 
-The shared roles are cloud-agnostic; the only cloud split is packaging
-(`{aws,gcp}-packages`) and secret retrieval (`{aws,gcp}-secrets`). Once a role
-sees `package: name=otelcol-contrib`, the Debian/RedHat difference is already
-encapsulated.
+The shared roles are cloud-agnostic; the cloud split is packaging
+(`{aws,gcp}-packages`) and the `otel_cloud` each `site.yml` passes to the
+observability roles, which picks the collector's exporters (docs/observability.md).
+Once a role sees `package: name=otelcol-contrib`, the Debian/RedHat difference is
+already encapsulated. The collector authenticates as the node: no secrets are fetched.
 
 ## What `site.yml` does
 
@@ -65,7 +65,7 @@ apply the roles in order:
 
 ```
 cesm-common → {aws,gcp}-packages → observability-base → observability-config
-            → {aws,gcp}-secrets → cesm-helpers → cesm-cime-config
+            → job-records → cesm-helpers → cesm-cime-config → cesm-install
 ```
 
 ## Installing controller-side dependencies

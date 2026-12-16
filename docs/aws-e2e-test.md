@@ -195,6 +195,24 @@ squeue -u ubuntu                  # no aws_e2e jobs
 sinfo -p production               # your node returns to idle, then idle~ (powered down)
 ```
 
+### Signals reached the cloud
+
+After the job finished (job records are written every 5 minutes; they need Slurm
+accounting). Read-only; `<cluster>` is the entry's `cluster_name`:
+
+```bash
+# On the head node: the collector is up and the writer has run without error
+systemctl is-active otelcol-contrib slurm-exporter
+sudo tail -3 /var/log/climorc/job-records.jsonl; sudo cat /var/log/climorc/job-records.err 2>/dev/null
+
+# From your workstation: the job record and CESM events in CloudWatch Logs
+aws logs tail /climorc/<cluster>/jobs --since 2h
+aws logs tail /climorc/<cluster>/cesm --since 2h | head
+```
+
+Slurm metrics: query the workspace (Terraform output `observability.prometheus_query_url`)
+for `slurm_cpus_total{cluster="<cluster>"}`, e.g. with `awscurl --service aps`.
+
 ## Step 8: Clean Up
 
 ```bash
@@ -228,6 +246,7 @@ aws s3 rm --profile acme s3://acme-cesm-data/output/runs/<RUN_FOLDER>.cesm.log
 | 11 | Archive | logs/ + hist dirs under DOUT_S_ROOT; timing files in case |
 | 12 | S3 sync | run folder with case/, logs/, archive/ + input re-cached |
 | 13 | No jobs left | squeue empty, node returns to idle~ |
+| 13b | Signals | job record in `/climorc/<cluster>/jobs`; CESM events in `/climorc/<cluster>/cesm`; `slurm_cpus_total` in the workspace ([observability.md](observability.md)) |
 | 14 | Cleanup | local dirs + S3 folder/markers removed |
 
 ## Known Issues / Notes

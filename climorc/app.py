@@ -12,7 +12,6 @@ from climorc.aws.deploy_key import app as aws_deploy_key_app
 from climorc.aws.images import app as aws_image_app
 from climorc.aws.ws import app as aws_ws_app
 from climorc.clusters import app as clusters_app
-from climorc.cost import app as cost_app
 from climorc.doctor import doctor as doctor_cmd
 from climorc.exceptions import ClimorcError
 from climorc.gcp.auth import login as gcp_login_cmd
@@ -25,7 +24,6 @@ from climorc.gcp.ws import app as gcp_ws_app
 from climorc.init import aws_init as aws_init_cmd
 from climorc.init import gcp_init as gcp_init_cmd
 from climorc.init import init as init_cmd
-from climorc.observe import app as observe_app
 from climorc.sync import app as sync_app
 from climorc.tf import app as tf_app
 
@@ -94,8 +92,6 @@ app.add_typer(clusters_app, name="clusters")
 app.add_typer(gcp_app, name="gcp")
 app.add_typer(aws_app, name="aws")
 app.add_typer(sync_app, name="bucket-sync")
-app.add_typer(cost_app, name="cost")
-app.add_typer(observe_app, name="observe")
 app.add_typer(tf_app, name="tf")
 app.command("init")(init_cmd)
 app.command("doctor")(doctor_cmd)

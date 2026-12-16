@@ -194,10 +194,10 @@ def test_tf_list_shows_every_root(config_root):
 
 def test_tf_render_prints_the_path_unwrapped(config_root):
     """The output feeds `terraform -chdir=$(...)`, so a narrow terminal must not wrap it."""
-    result = runner.invoke(app, ["tf", "render", "aws-cost-account"], env={"COLUMNS": "20"})
+    result = runner.invoke(app, ["tf", "render", "gcp-workstations"], env={"COLUMNS": "20"})
     assert result.exit_code == 0, result.output
     assert result.output.strip().splitlines()[-1] == str(
-        roots.workspace_root() / "roots" / roots.get_root("aws-cost-account").path
+        roots.workspace_root() / "roots" / roots.get_root("gcp-workstations").path
     )
 
 

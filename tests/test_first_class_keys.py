@@ -18,7 +18,7 @@ def test_keys_map_to_terraform_inputs():
     assert values["fsx_storage_capacity"] == 2400
     assert values["custom_ami_id"] == "ami-1"
     assert values["create_accounting_db"] is values["enable_slurm_accounting"] is True
-    assert values["secret_names"] == ["clickhouse-credentials", "extra"]
+    assert values["secret_names"] == ["extra"]
 
 
 def test_unset_keys_leave_terraform_defaults_alone():
@@ -42,7 +42,7 @@ def test_secret_names_start_with_the_cesm_mods_deploy_keys():
         profile="",
         cesm_mods=mods,
     )
-    assert cfg["secret_names"] == ["deploy", "x-key", "clickhouse-credentials"]
+    assert cfg["secret_names"] == ["deploy", "x-key"]
 
 
 def test_a_second_cluster_in_the_account_reuses_the_first_ones_resources():

@@ -150,7 +150,7 @@ def test_required_roles_not_disabled_with_integrations():
     assert "when" not in helper
     for role in play["roles"]:
         if isinstance(role, dict) and role["role"] in [
-            "gcp-secrets",
+            "job-records",
             "observability-base",
             "observability-config",
             "cesm-install",

@@ -242,22 +242,9 @@ metrics:
         receivers: [hostmetrics]
 EOF
 
-# Add CESM-specific logging as supplemental config
-mkdir -p /etc/google-cloud-ops-agent/config.d
-cat > /etc/google-cloud-ops-agent/config.d/cesm.yaml << 'EOF'
-logging:
-  receivers:
-    cesm_logs:
-      type: files
-      include_paths:
-        - /shared/cesm/cases/*/CaseStatus
-        - /shared/cesm/cases/*/timing/*.timing.*
-      record_log_file_path: true
-  service:
-    pipelines:
-      cesm_pipeline:
-        receivers: [cesm_logs]
-EOF
+# CESM files (CaseStatus, timing, run logs) are NOT shipped by the Ops Agent: every
+# node sees /shared, so each one would ship the same files again. The controller's
+# OpenTelemetry collector ships them once, structured (shared/observability).
 
 # Restart the agent to apply configuration
 systemctl restart google-cloud-ops-agent

@@ -30,7 +30,6 @@ key_name                      = "myorg-cesm-parallelcluster"
 s3_data_bucket                = "myorg-cesm-data"
 scripts_checksums_secret_name = "cesm-xxn1b-prod-scripts-checksums"
 secret_names                  = [
-  "clickhouse-credentials",
   "extra-mods-deploy-key",
 ]
 custom_ami_id                 = "ami-xxxxxxxxxxxxxxxxx"

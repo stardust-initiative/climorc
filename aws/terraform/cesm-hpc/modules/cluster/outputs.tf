@@ -255,3 +255,11 @@ output "quick_reference" {
     =========================================================================
   EOT
 }
+
+output "observability" {
+  description = "Where the collector ships: Managed Prometheus query URL and CloudWatch log groups"
+  value = {
+    prometheus_query_url = module.observability.prometheus_query_url
+    log_groups           = module.observability.log_groups
+  }
+}

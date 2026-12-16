@@ -1,0 +1,108 @@
+---
+# job-records — write one JSON record per finished Slurm job to
+# /var/log/climorc/job-records.jsonl, which the collector ships to the cloud's
+# logging service. The raw material for per-job cost and performance; see
+# docs/observability.md. Needs Slurm accounting (slurmdbd): without it the writer
+# logs the sacct error and writes nothing.
+
+- name: Ensure job-record directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+  loop:
+    - /etc/climorc
+    - /var/lib/climorc
+    - /var/log/climorc
+
+- name: Install the job-record writer
+  ansible.builtin.copy:
+    src: "{{ shared_scripts_dir }}/job_records.py"
+    dest: /usr/local/sbin/climorc-job-records
+    mode: "0755"
+    owner: root
+    group: root
+
+# Partition -> instance type, from the cluster's own partitions, so a record says
+# what hardware the job ran on. Nothing priced here: prices change, records do not.
+- name: Map partitions to instance types
+  ansible.builtin.set_fact:
+    _job_records_partitions: >-
+      {{ dict(_parts | map(attribute='name') | zip(_parts | map(attribute='machine_type'))) }}
+  vars:
+    _parts: "{{ cluster_partitions | default([]) }}"
+
+- name: Render the job-record config
+  ansible.builtin.copy:
+    dest: /etc/climorc/job-records.json
+    content: "{{ {'cluster': job_records_cluster, 'cloud': otel_cloud, 'partitions': _job_records_partitions} | to_nice_json }}\n"
+    mode: "0644"
+    owner: root
+    group: root
+
+# copy: rather than ansible.builtin.cron, as in observability-base (Molecule's
+# containers carry no crontab binary).
+- name: Install the job-record cron
+  ansible.builtin.copy:
+    dest: /etc/cron.d/climorc-job-records
+    content: |
+      PATH={{ job_records_path }}
+      {{ job_records_schedule }} * * * * root /usr/local/sbin/climorc-job-records >>/var/log/climorc/job-records.err 2>&1
+    mode: "0644"
+    owner: root
+    group: root
+
+# ~1 KB a job. The collector reads the .1 file too, so a rotation never drops a
+# line it had not shipped yet.
+- name: Rotate the job-record log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/climorc-job-records
+    content: |
+      /var/log/climorc/job-records.jsonl /var/log/climorc/job-records.err {
+          monthly
+          rotate 12
+          compress
+          delaycompress
+          missingok
+          notifempty
+          create 0644 root root
+      }
+    mode: "0644"
+    owner: root
+    group: root
+
+# Up to v0.4.0 a cost epilog could be installed by hand (EpilogSlurmctld=
+# /usr/local/sbin/cost_epilog.sh) to write to the per-job stores, which no longer
+# exist. It always exited 0, so it never failed a job; the records above replace
+# it. Take it out of slurm.conf first and reconfigure, then delete the script, so
+# slurmctld never points at a file that is gone.
+- name: Find slurm.conf files that still run the retired cost epilog
+  ansible.builtin.command:
+    argv: [grep, -lE, '^EpilogSlurmctld=.*cost_epilog\.sh', "{{ item }}"]
+  loop: "{{ job_records_slurm_confs }}"
+  register: _cost_epilog_confs
+  changed_when: false
+  failed_when: false
+
+- name: Stop running the retired cost epilog
+  ansible.builtin.lineinfile:
+    path: "{{ item.item }}"
+    regexp: '^EpilogSlurmctld=.*cost_epilog\.sh'
+    state: absent
+  loop: "{{ _cost_epilog_confs.results | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  notify: Reconfigure slurmctld
+
+- name: Apply the slurm.conf change before the epilog goes
+  ansible.builtin.meta: flush_handlers
+
+- name: Remove the retired cost epilog and its config
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/sbin/cost_epilog.sh
+    - /etc/default/cost-epilog

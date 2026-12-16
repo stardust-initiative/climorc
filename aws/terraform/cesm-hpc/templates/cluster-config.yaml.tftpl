@@ -43,6 +43,7 @@ HeadNode:
       - Policy: ${s3_access_policy_arn}
       - Policy: ${fsx_management_policy_arn}
       - Policy: ${head_node_policy_arn}
+      - Policy: ${observability_policy_arn}
       - Policy: arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
     S3Access:
       - BucketName: ${s3_data_bucket}
@@ -131,9 +132,9 @@ Tags:
     Value: ${environment}
   - Key: ManagedBy
     Value: terraform
-  # Per-cluster cost-allocation tag. Lets the CUR-based cost pipeline attribute
+  # Per-cluster cost-allocation tag: Cost Explorer, budgets and the CUR attribute
   # spend per cluster when several share an AWS account. Must be activated once under
-  # Billing -> Cost allocation tags before it appears in the CUR.
+  # Billing -> Cost allocation tags. Telemetry carries the same value (docs/observability.md).
   - Key: Cluster
     Value: ${cluster_name}
 

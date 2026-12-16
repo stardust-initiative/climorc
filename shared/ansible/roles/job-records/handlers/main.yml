@@ -1,0 +1,7 @@
+---
+- name: Reconfigure slurmctld
+  ansible.builtin.command: scontrol reconfigure
+  environment:
+    PATH: "{{ job_records_path }}"
+  changed_when: true
+  when: not in_molecule | default(false)

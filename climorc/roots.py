@@ -1,7 +1,7 @@
 """Terraform roots that are not clusters, rendered into the workspace like clusters are.
 
-A handful of roots sit beside the cluster ones: the bucket-sync transfer jobs, the cost
-pipeline, the GCP workstation scaffolding and the one-time AWS account bootstrap. Their
+A handful of roots sit beside the cluster ones: the bucket-sync transfer jobs, the cluster
+budgets, the GCP workstation scaffolding and the one-time AWS account bootstrap. Their
 ``.tf`` files ship with climorc and their inputs (``terraform.tfvars``, sometimes a
 ``backend.hcl``) belong to the operator. They used to be applied in place, with
 ``terraform -chdir=<climorc>/bucket-sync``, which put the operator's inputs and a
@@ -186,7 +186,7 @@ def roots() -> dict[str, Root]:
             found[name] = Root(
                 name,
                 f"{cloud}/cost-monitoring/deployments/{CLUSTER_TEMPLATE}",
-                f"budget + per-job cost access for {cfg.get('cluster_name', alias)}",
+                f"budget for {cfg.get('cluster_name', alias)}",
                 instance=alias,
                 state_prefix=f"{cloud}/cost-monitoring/{alias}",
                 auto=_cluster_auto(cloud, cfg),

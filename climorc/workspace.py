@@ -580,6 +580,9 @@ def _gcp_group_vars(cfg: dict) -> dict:
         '--format="value(posixAccounts[0].username)"\') }}',
         "deployment_name": inventory_name(cfg),
         "cluster_name": cfg["slurm_label"],
+        # The `cluster` label on every signal the collector ships: the value the
+        # cluster's billed resources carry, so telemetry and spend join on it.
+        "cluster_label": cfg["cluster_name"],
         "gcp_project": "{{ lookup('env', 'CLIMORC_GCP_PROJECT') | default('', true) }}",
         "gcp_region": cfg["region"],
         "gcp_zone": cfg["zone"],
@@ -641,6 +644,8 @@ def _aws_group_vars(cfg: dict) -> dict:
         "prefix": "{{ lookup('env', 'CLIMORC_PREFIX') | default('myorg', true) }}",
         "deployment_name": inventory_name(cfg),
         "cluster_name": cfg["cluster_name"],
+        # The `cluster` label on every signal (= the `Cluster` cost-allocation tag).
+        "cluster_label": cfg["cluster_name"],
         "aws_region": cfg["region"],
         "aws_profile": profile,
         "environment_tier": cfg["environment"],

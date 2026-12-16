@@ -8,7 +8,7 @@ surfaces: what it configures, and where each value belongs.
 
 Nothing here is a secret store. Cloud credentials are resolved at runtime from
 the provider credential chain (AWS profiles / GCP ADC) and long-lived secrets
-(deploy keys, ClickHouse credentials) live in cloud secret managers, never in the
+(deploy keys) live in cloud secret managers, never in the
 repo. See [SECURITY.md](../SECURITY.md).
 
 ## The five configuration surfaces
@@ -33,16 +33,15 @@ create, see [Terraform backends](#terraform-backends).
 `*.example` files are placeholder templates that document the schema; climorc never
 loads them, so with no registry there are no clusters.
 
-If you keep `.env` in a (private) config repo so a team shares it, put secrets —
-for example the ClickHouse API key that `climorc observe` uses — in a gitignored
-`.env.local` next to it. Values there override `.env`.
+If you keep `.env` in a (private) config repo so a team shares it, put secrets in a
+gitignored `.env.local` next to it. Values there override `.env`.
 
 > **GCP Ansible inventory note.** The `gcp_compute.yml` dynamic inventory needs
 > the GCP project as a **literal** in its `projects:` list — the
 > `google.cloud.gcp_compute` plugin does not template that field. So copy each
 > `gcp_compute.yml.example` to `gcp_compute.yml` and set your project there. The
 > project is *also* read from `CLIMORC_GCP_PROJECT` for the IAP-tunnel
-> ProxyCommand and the `gcp-secrets` role (via `group_vars`, which *do*
+> ProxyCommand (via `group_vars`, which *do*
 > template), so set `CLIMORC_GCP_PROJECT` in `.env` too — `climorc` exports it to
 > Ansible. Set the same project in both places.
 
@@ -114,8 +113,6 @@ The variables are grouped by section; the section name is part of the env prefix
 | GCP | `CLIMORC_GCP_` | `CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT`, `CLIMORC_GCP_DEFAULT_ZONE`, `CLIMORC_GCP_WS_DEFAULT_BUCKET` |
 | Paths | `CLIMORC_PATH_` | `CLIMORC_PATH_WS_OUTPUT_DIR`, `CLIMORC_PATH_SHARED_CESM_DIR` |
 | Sync | `CLIMORC_SYNC_` | `CLIMORC_SYNC_GCP_PROJECT` |
-| Cost | `CLIMORC_COST_` | `CLIMORC_COST_GCP_PROJECT`, `CLIMORC_COST_GCP_COST_DATASET` |
-| Observe | `CLIMORC_OBSERVE_` | `CLIMORC_OBSERVE_CLICKHOUSE_API_KEY_ID` (+ secret, org/service IDs) |
 | CESM mods (**deprecated**) | `CLIMORC_CESM_` | `CLIMORC_CESM_MODS_GH_ORG`, `CLIMORC_CESM_MODS_REPO`, `CLIMORC_CESM_MODS_SECRET`, `CLIMORC_CESM_MODS_ALIASES` — moved to `cesm_mods:` in [`clusters.yaml`](#cesm-mods-cesm_mods). Honoured for one more release, with a warning, only for a cluster whose `clusters.yaml` declares no `cesm_mods`; see [cesm-mods.md](cesm-mods.md) |
 
 Most `{prefix}-*` names (`CLIMORC_AWS_S3_BUCKET`, key name, …) are **composed
@@ -136,9 +133,7 @@ matching feature unused):
 | `CLIMORC_AWS_DEFAULT_PROFILE` | AWS CLI profile. Empty = default credential chain (env vars / instance role). |
 | `CLIMORC_GCP_DEFAULT_SERVICE_ACCOUNT` | Compute service-account email for GCP instances. |
 | `CLIMORC_GCP_PROJECT` | GCP project for admin ops (cluster deploy/destroy, image build). Empty = falls back to the active `gcloud config` project. |
-| `CLIMORC_COST_GCP_PROJECT` | GCP project holding the cost dataset (`climorc cost` backfill). |
 | `CLIMORC_SYNC_GCP_PROJECT` | GCP project that runs the Storage Transfer jobs. |
-| `CLIMORC_OBSERVE_CLICKHOUSE_*` | ClickHouse Cloud org-API key + org/service UUIDs (`climorc observe`). |
 
 ## Deployment registries (`clusters.yaml`, `bucket-sync.yaml`)
 
@@ -297,7 +292,7 @@ passed through untouched, as before.
 | --- | --- | --- |
 | (looked up) | `pcluster_role_arn` | the `ParallelClusterApiUserRole` output of the API stack |
 | `image:` | `custom_ami_id` | `clusters add` writes the newest CESM AMI; pinned, since a ParallelCluster's AMI cannot change in place |
-| (derived) + `secrets:` | `secret_names` | the `cesm_mods` deploy keys, `clickhouse-credentials`, then `secrets:` |
+| (derived) + `secrets:` | `secret_names` | the `cesm_mods` deploy keys, then `secrets:` |
 | `controller:` | `head_node_instance_type` | c5.2xlarge (GCP's `controller:` is the same idea) |
 | `lustre_size:` | `fsx_storage_capacity` | 1200 GiB (on GCP, `lustre_size_gib`) |
 | `accounting: true` | `create_accounting_db`, `enable_slurm_accounting` | off |
@@ -452,7 +447,7 @@ The roots and their key account-specific variables:
 | GCP cluster (`clusters.yaml`) | `project` and `zone`; the rest (`deployment_name`, buckets, service accounts) is derived and can be overridden in `tfvars:` |
 | `bucket-sync/` | `prefix`, `project_id`, `aws_profile` |
 | `aws/terraform/` (one-time account bootstrap) | `github_actions_sub` (`<org>:/<repo>:*`), `admin_email`, `admin_user_name` |
-| `aws/cost-monitoring/`, `gcp/cost-monitoring/` | account ID / project ID for the CUR→S3 / BigQuery→GCS cost export |
+| `<cloud>-cost-<alias>` (per-cluster budget) | AWS: `budget_amount_usd`, `subscriber_emails`; GCP: `billing_account`, `budget_amount_usd` |
 
 Per-cluster differences belong in the entry's `tfvars:`; the module trees
 themselves are shared (symlinked templates). A Terraform `default` can't reference
@@ -558,9 +553,8 @@ Long-lived secrets are fetched at runtime from cloud secret managers and are
   Only the secret *names* are configuration (`cesm_mods.secret` and each
   `cesm_mods.aliases.<name>.secret` in `clusters.yaml`) — see
   [cesm-mods.md](cesm-mods.md).
-- **ClickHouse credentials** — the data-plane credentials used by the OTel
-  collectors / `climorc cost` live in a secret; the control-plane org-API key used
-  by `climorc observe` is in `.env` (`CLIMORC_OBSERVE_*`).
+- **Telemetry needs none.** The collectors authenticate as the cluster's nodes
+  (GCP service account, AWS instance role); see [observability.md](observability.md).
 
 
 ## Whose config is it — climorc's, or yours?
@@ -618,11 +612,10 @@ To stand up `climorc` for a new organization:
 4. **`bucket-sync.yaml`** — only if you use `climorc bucket-sync`; create it in your
    config root, one job per cluster bucket (the job shape is shown in
    [new-deployment.md](new-deployment.md#3c-drain-the-new-clusters-output-into-the-sink)).
-5. **Hand-applied Terraform roots** (bucket-sync, cost monitoring, workstations) —
+5. **Hand-applied Terraform roots** (bucket-sync, per-cluster budgets, workstations) —
    copy them into your config repo and add your `terraform.tfvars` and backend
    ([config-repo.md](config-repo.md#terraform-you-apply-by-hand)).
-6. **Secrets** — store your GitHub deploy key(s) and ClickHouse credentials in the
-   cloud secret managers.
+6. **Secrets** — store your GitHub deploy key(s) in the cloud secret managers.
 
 Then follow the from-zero quickstart in the [README](../README.md) and the
 per-cloud guides.

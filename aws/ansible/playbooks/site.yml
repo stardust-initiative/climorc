@@ -33,8 +33,9 @@
     # in isolation (`--tags observability`) without re-running cesm-cime-config,
     # which would revert in-place per-user config_batch.xml (e.g. partition default).
     - { role: observability-base, tags: [observability] }
-    - { role: observability-config, tags: [observability] }
-    - aws-secrets
+    - { role: observability-config, otel_cloud: aws, tags: [observability] }
+    # One JSON record per finished Slurm job, shipped by the collector (per-job cost).
+    - { role: job-records, otel_cloud: aws, tags: [observability] }
     # Tagged so helper-script updates can be pushed to a running head node in
     # isolation (`--tags helpers`) without re-running cesm-cime-config.
     - { role: cesm-helpers, tags: [helpers] }

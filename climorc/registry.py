@@ -608,9 +608,9 @@ def _resolve_aws_partitions(alias: str, entry: dict, tier: str) -> list[dict]:
     return queues
 
 
-#: Secrets Manager secrets every AWS head node reads, beside the cesm_mods deploy keys:
-#: the observability credentials (aws/ansible/roles/aws-secrets).
-AWS_BASE_SECRETS = ("clickhouse-credentials",)
+#: Secrets Manager secrets every AWS head node reads, beside the cesm_mods deploy keys.
+#: None: the collector ships with the node's own role and needs no credentials.
+AWS_BASE_SECRETS: tuple[str, ...] = ()
 
 #: The analysis-workstation IAM role the first cluster in an account creates. IAM is
 #: account-wide, so every other cluster in the account names its own.

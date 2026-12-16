@@ -99,6 +99,17 @@ module "iam" {
 }
 
 # -----------------------------------------------------------------------------
+# Observability (Managed Prometheus + CloudWatch log groups for the collector)
+# -----------------------------------------------------------------------------
+
+module "observability" {
+  source = "../observability"
+
+  cluster_name = var.cluster_name
+  tags         = merge(var.additional_tags, { Cluster = var.cluster_name })
+}
+
+# -----------------------------------------------------------------------------
 # Storage
 # -----------------------------------------------------------------------------
 

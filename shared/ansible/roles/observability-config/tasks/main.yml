@@ -1,67 +1,115 @@
 ---
-# observability-config — install /etc/otelcol/*.yaml on the head node and
-# make the compute-node config available on /shared for compute consumers.
+# observability-config — render the collector's environment and config on the
+# controller / head node, for the cloud it runs on.
 #
-# Installs the configs from the repo, idempotently.
+# The collector authenticates as the node (GCP service account, AWS instance
+# role): there are no credentials to fetch or write. What it ships, and where, is
+# docs/observability.md.
 
-- name: Ensure /etc/otelcol directory exists
+- name: The cloud is known
+  ansible.builtin.assert:
+    that:
+      - otel_cloud in ['gcp', 'aws']
+    fail_msg: "otel_cloud must be gcp or aws (set by the cloud's site.yml), got '{{ otel_cloud }}'"
+
+- name: The cluster label is known
+  ansible.builtin.assert:
+    that:
+      - observability_cluster | length > 0
+    fail_msg: >-
+      No cluster label: re-render the inventory with this climorc
+      (`climorc clusters render <alias>`), which writes `cluster_label`.
+  when: not in_molecule | default(false)
+
+- name: Ensure collector directories exist
   ansible.builtin.file:
-    path: /etc/otelcol
+    path: "{{ item }}"
     state: directory
     mode: "0755"
     owner: root
     group: root
+  loop:
+    - /etc/otelcol
+    - /var/lib/otelcol
 
-- name: Install head-node otelcol config
+# --- AWS: the cluster's Managed Prometheus workspace -------------------------
+# Terraform creates it with the cluster's name as its alias. Looked up on the head
+# node with the node's own role, so the URL never passes through the operator.
+- name: Look up the cluster's Managed Prometheus workspace
+  ansible.builtin.command:
+    argv:
+      - aws
+      - amp
+      - list-workspaces
+      - --alias
+      - "{{ observability_cluster }}"
+      - --region
+      - "{{ aws_region }}"
+      - --query
+      - "workspaces[0].workspaceId"
+      - --output
+      - text
+  register: _amp_workspace
+  changed_when: false
+  check_mode: false
+  when:
+    - otel_cloud == 'aws'
+    - not in_molecule | default(false)
+
+- name: The workspace exists
+  ansible.builtin.assert:
+    that:
+      - _amp_workspace.stdout | trim not in ['', 'None']
+    fail_msg: >-
+      No Managed Prometheus workspace aliased {{ observability_cluster }} in {{ aws_region }}.
+      It is created with the cluster: run `climorc aws cluster deploy <alias>`.
+  when:
+    - otel_cloud == 'aws'
+    - not in_molecule | default(false)
+
+- name: Render the collector environment
   ansible.builtin.copy:
-    src: "{{ shared_observability_dir }}/otelcol/head-node.yaml"
-    dest: /etc/otelcol/head-node.yaml
+    dest: "{{ otelcol_env_file }}"
+    content: |
+      # Rendered by Ansible (observability-config). No secrets: the collector
+      # authenticates as this node.
+      CLUSTER_NAME={{ observability_cluster }}
+      CLOUD={{ otel_cloud }}
+      NODE_NAME={{ ansible_hostname | default('controller') }}
+      {% if otel_cloud == 'aws' %}
+      AWS_REGION={{ aws_region | default('') }}
+      AMP_REMOTE_WRITE_URL={{ _amp_url }}
+      {% endif %}
     mode: "0644"
     owner: root
     group: root
+  vars:
+    _amp_host: "aps-workspaces.{{ aws_region | default('') }}.amazonaws.com"
+    _amp_url: "https://{{ _amp_host }}/workspaces/{{ _amp_workspace.stdout | default('') | trim }}/api/v1/remote_write"
+  notify: Restart otelcol-contrib
 
-- name: Install compute-node otelcol config
-  ansible.builtin.copy:
-    src: "{{ shared_observability_dir }}/otelcol/compute.yaml"
-    dest: /etc/otelcol/compute.yaml
-    mode: "0644"
-    owner: root
-    group: root
-
-# /etc/otelcol/config.yaml is the file otelcol-contrib actually reads. On
-# the head node it holds head-node.yaml's content. Copying (rather than
-# symlinking) matches today's on-disk shape, so first apply is idempotent.
-- name: Install head-node config as active config
-  ansible.builtin.copy:
-    src: "{{ shared_observability_dir }}/otelcol/head-node.yaml"
+# /etc/otelcol/config.yaml is the file otelcol-contrib reads (see the drop-in
+# observability-base installs).
+- name: Render the collector config
+  ansible.builtin.template:
+    src: "{{ shared_observability_dir }}/otelcol/collector.yaml.j2"
     dest: /etc/otelcol/config.yaml
     mode: "0644"
     owner: root
     group: root
   notify: Restart otelcol-contrib
 
-- name: Ensure shared otelcol config directory exists
+- name: Remove the ClickHouse-era files
   ansible.builtin.file:
-    path: "{{ otelcol_shared_config_dir }}"
-    state: directory
-    mode: "0755"
-    owner: root
-    group: root
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ otelcol_retired_paths }}"
 
-# Compute nodes' otelcol-compute-init.service reads these out of
-# /shared/.otelcol-config/ at first boot.
-- name: Copy head-node config to shared FS
-  ansible.builtin.copy:
-    src: "{{ shared_observability_dir }}/otelcol/head-node.yaml"
-    dest: "{{ otelcol_shared_config_dir }}/head-node.yaml"
-    mode: "0644"
-    owner: root
-    group: root
-
-- name: Copy compute config to shared FS
-  ansible.builtin.copy:
-    src: "{{ shared_observability_dir }}/otelcol/compute.yaml"
-    dest: "{{ otelcol_shared_config_dir }}/compute.yaml"
-    mode: "0644"
-    owner: root
-    group: root
+# The image used to add a supplemental Ops Agent config that re-shipped CaseStatus
+# and timing files; the collector ships them structured now.
+- name: Remove the retired Ops Agent CESM config (GCP)
+  ansible.builtin.file:
+    path: /etc/google-cloud-ops-agent/config.d/cesm.yaml
+    state: absent
+  when: otel_cloud == 'gcp'
+  notify: Restart google-cloud-ops-agent

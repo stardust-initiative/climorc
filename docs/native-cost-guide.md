@@ -1,8 +1,8 @@
 # Cost Monitoring — User Guide (native billing + per-job)
 
 How to see **cloud spend, per-cluster cost, and per-resource cost** using each cloud's
-**native** cost tools, plus **per-job cost** in Grafana. This is the whole model — there is
-no custom billing pipeline to run.
+**native** cost tools, plus **per-job cost** from the cluster's job records. There is no
+custom billing pipeline to run.
 
 ## The model
 
@@ -12,11 +12,12 @@ no custom billing pipeline to run.
 | **Per-cluster cost** | same, grouped by the cluster **tag/label** | the `Cluster` tag (AWS) / `cluster` label (GCP) on resources |
 | **Per-resource cost** (storage / network / compute) | same, grouped by **Service** | the cloud's own service taxonomy |
 | **Budgets / alerts** | AWS **Budgets** · GCP **Billing budgets** | filtered by the same tag/label |
-| **Per-job cost** | **Grafana** `Cost — GCP` dashboard | Slurm epilog → `job_costs` → `v_job_costs` |
+| **Per-job cost** | the cluster's **job records** (Cloud Logging / CloudWatch Logs) | `node_seconds` × the instance type's rate |
 
 **Why native:** Cost Explorer and Billing Reports already compute cloud/cluster/per-resource
-spend, always-on and free. The only genuinely custom thing is per-Slurm-job cost, which no
-cloud tool does — that's the one pipeline climorc runs (the "adapter").
+spend, always-on and free, so they are the dashboard for a long-running cluster's spend.
+The only thing no cloud tool does is per-Slurm-job cost; for that every cluster emits one
+job record per job ([observability.md](observability.md#job-records)).
 
 ## How attribution is wired (tags/labels)
 
@@ -82,17 +83,18 @@ Report** Looker Studio template. Not required — the Reports console covers day
 
 ---
 
-## Per-job cost (the one custom piece)
+## Per-job cost
 
-Open the **Cost — GCP** Grafana dashboard: https://acme.grafana.net/d/cost-gcp — pick a
-**Cluster** and **Job**, set the time range. Backed by `cost_monitoring.v_job_costs`
-(node-seconds × instance rate). This is a *compute estimate per job* — a subset of billing,
-so it's always less than the cluster's Cost-Explorer/Billing-Reports total.
+Each cluster writes one JSON record per finished Slurm job (`partition`, `instance_type`,
+`user`, `elapsed_s`, `alloc_nodes`, `node_seconds`, `state`, …) to Cloud Logging (log
+`climorc-jobs`) or CloudWatch Logs (`/climorc/<cluster>/jobs`). Per-job compute cost is
+`node_seconds / 3600 × the instance type's hourly rate`, priced when you query, so nothing
+goes stale when prices change. It is an *estimate* (compute only, on-demand rates), always
+less than the cluster's billed total. Query examples: [observability.md](observability.md#looking-at-it).
 
-**Requirements:** the cluster must have **Slurm accounting** enabled (GCP clusters have it;
-on AWS it is opt-in per cluster, and a cluster without it has no job data) and the
-epilog installed (`shared/cost-monitoring/adapters/slurm/cost_epilog.sh`). See the
-[go-live runbook](cost-monitoring-go-live.md).
+**Requirements:** Slurm accounting (GCP clusters have it; on AWS set `accounting: true` on
+the cluster). Records start when `climorc <cloud> cluster configure` installs the writer;
+backfill earlier jobs with `sudo climorc-job-records --since <time>` on the controller.
 
 ## Making per-cluster attribution complete (optional Terraform)
 

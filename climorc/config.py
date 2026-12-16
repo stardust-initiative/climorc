@@ -11,7 +11,7 @@ import yaml
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from climorc import machines, registry
+from climorc import registry
 from climorc.exceptions import ClimorcError
 from climorc.utils.paths import config_search_path, writable_root
 
@@ -34,8 +34,8 @@ def _find_config(name: str) -> Path | None:
 
 _env_file = _find_config(".env")
 # `.env.local` beside `.env` layers over it (pydantic-settings: later files win). It is
-# where secrets go when `.env` itself is tracked in a config repo -- e.g. an API key
-# for `climorc observe` -- so the shared file stays secret-free.
+# where secrets go when `.env` itself is tracked in a config repo, so the shared file
+# stays secret-free.
 _env_local = (_env_file.parent if _env_file else writable_root()) / ".env.local"
 _env_file_cfg = {
     "env_file": (_env_file or ".env", _env_local),
@@ -518,95 +518,6 @@ class SyncSettings(BaseSettings):
         return self.sync_jobs[alias]
 
 
-def _aws_cluster_configs() -> dict:
-    """Expanded AWS cluster configs, without importing settings at module scope."""
-    return settings.aws.cluster_configs
-
-
-def _gcp_cluster_configs() -> dict:
-    """Expanded GCP cluster configs."""
-    return settings.gcp.cluster_configs
-
-
-class CostSettings(BaseSettings):
-    """Cost backfill config — cluster aliases + Slurm partition→instance maps.
-
-    Production cost is native (BigQuery/Athena + the Slurm epilog); this only
-    configures `climorc cost backfill`. The GCP target defaults to
-    <gcp_project>:<gcp_cost_dataset>.job_costs and is overridable per invocation.
-    """
-
-    model_config = SettingsConfigDict(env_prefix="CLIMORC_COST_", **_env_file_cfg)
-
-    # GCP project holding the cost dataset (account-specific — no default; set via
-    # CLIMORC_COST_GCP_PROJECT). The GCP backfill target is overridable per invocation.
-    gcp_project: str = ""
-    gcp_cost_dataset: str = "cost_monitoring"
-    # Historical billing aliases not in the deployment registry — renamed clusters
-    # whose old billing rows still carry the old name. Empty by default: such a
-    # name is org data, not a tool default, and a default would show a cluster
-    # that does not exist in every fresh org's `climorc cost list`.
-    #
-    # Set CLIMORC_COST_HISTORICAL_CLUSTERS to JSON to retain your own, e.g.
-    #   {"<old-cluster-name>": {"cloud": "aws", "region": "<region>"}}
-    historical_clusters: dict[str, dict] = {}
-
-    @property
-    def clusters(self) -> dict:
-        """cluster_name -> {cloud, region} for every cluster in the deployment
-        registry (used to validate the `cluster` billing tag and drive
-        dashboards), plus any retained historical aliases."""
-        # Read the EXPANDED configs, not the raw registry entries. `cluster_name` and
-        # `region` are derived, so a short-form entry (`{zone: ..., partitions: ...}`)
-        # does not spell either -- and every real registry is short-form. Reading the
-        # raw entry made `climorc cost list` raise KeyError('region') against any
-        # derived cluster; it only looked fine because the suite pinned itself to a
-        # clusters.yaml.example still written in the legacy explicit schema.
-        out = dict(self.historical_clusters)
-        for cloud, configs in (("aws", _aws_cluster_configs()), ("gcp", _gcp_cluster_configs())):
-            for cfg in configs.values():
-                out[cfg["cluster_name"]] = {"cloud": cloud, "region": cfg["region"]}
-        return out
-
-    @property
-    def partition_instance_types(self) -> dict:
-        """Slurm partition -> instance type, per cloud: what a job is priced by, from its
-        `sacct` partition. Derived from ``machines`` so it cannot disagree with what the
-        clusters are built from (#228).
-
-        AWS queues are each cluster's own `partitions:`, so AWS is not in this map:
-        ``cost.instance_for_partition`` resolves them per cluster. Mirrored by
-        `cost-epilog-env`, which writes COST_PARTITION_INSTANCE for the Slurm epilog."""
-        return {
-            "aws": {},
-            "gcp": {p: f["machine_type"] for p, f in machines.GCP_FAMILIES.items()},
-        }
-
-
-class ObserveSettings(BaseSettings):
-    """ClickHouse Cloud control-plane API — used by `climorc observe` to start/stop
-    the shared ClickHouse service so it only bills compute while a long job is
-    being observed or someone is actively debugging in Grafana.
-
-    A *stopped* service (unlike an *idle* one) is NOT woken by the always-on OTel
-    collectors' inserts, so stopping it is a hard $0-compute cutoff that needs no
-    node-side config changes.
-
-    Credentials are the ClickHouse Cloud **organization API key** (key id +
-    secret) — NOT the data-plane CLICKHOUSE_* vars the collectors/`climorc cost`
-    use. They and the org/service UUIDs are read from the repo-root .env
-    (CLIMORC_OBSERVE_* vars). The API key is a secret and has no default.
-    """
-
-    model_config = SettingsConfigDict(env_prefix="CLIMORC_OBSERVE_", **_env_file_cfg)
-
-    clickhouse_api_url: str = "https://api.clickhouse.cloud/v1"
-    clickhouse_org_id: str = ""
-    clickhouse_service_id: str = ""
-    clickhouse_api_key_id: str = ""
-    clickhouse_api_key_secret: str = ""
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
@@ -616,8 +527,6 @@ class Settings(BaseSettings):
     terraform: TerraformSettings = TerraformSettings()
     paths: PathSettings = PathSettings()
     sync: SyncSettings = SyncSettings()
-    cost: CostSettings = CostSettings()
-    observe: ObserveSettings = ObserveSettings()
 
 
 settings = Settings()

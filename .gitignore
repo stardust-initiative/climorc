@@ -183,7 +183,6 @@ tfplan
 .gcp/
 *.json
 !**/config/*.json
-!observability/grafana/dashboards/*.json
 tfplan
 
 # Ansible

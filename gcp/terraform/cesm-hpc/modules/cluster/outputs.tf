@@ -203,3 +203,8 @@ output "quick_reference" {
     =========================================================================
   EOT
 }
+
+output "job_records_bucket" {
+  description = "Log bucket holding the cluster's job records"
+  value       = module.observability.job_records_bucket
+}

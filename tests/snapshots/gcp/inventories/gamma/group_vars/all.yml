@@ -4,6 +4,7 @@ prefix: '{{ lookup(''env'', ''CLIMORC_PREFIX'') | default(''myorg'', true) }}'
 ansible_user: '{{ lookup(''pipe'', ''gcloud compute os-login describe-profile --format="value(posixAccounts[0].username)"'') }}'
 deployment_name: gamma-prod
 cluster_name: cesmxxe1a
+cluster_label: cesm-xxe1a
 gcp_project: '{{ lookup(''env'', ''CLIMORC_GCP_PROJECT'') | default('''', true) }}'
 gcp_region: xx-east1
 gcp_zone: xx-east1-a

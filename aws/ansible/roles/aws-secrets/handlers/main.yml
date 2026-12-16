@@ -1,5 +1,0 @@
----
-- name: Restart otelcol-contrib
-  ansible.builtin.systemd:
-    name: otelcol-contrib.service
-    state: restarted
