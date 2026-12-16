@@ -21,15 +21,25 @@ GCP  gs://{prefix}-<bucket>/...            ─┘   (every 3h, staggered)    out
 The sync jobs are **your topology, not the tool's**, so they live in an external registry:
 `bucket-sync.yaml` in your config root, with `bucket-sync.yaml.example` (climorc's root)
 shipped as a placeholder template that is never loaded. Resolution:
-`$CLIMORC_BUCKET_SYNC_FILE` → `bucket-sync.yaml`. Write yours from the example: `project`,
-`dest_bucket`, and one job per cluster bucket (`climorc clusters show <alias>` prints each).
+`$CLIMORC_BUCKET_SYNC_FILE` → `bucket-sync.yaml`. Sync is explicit: a cluster's bucket
+is synced only if a job names it. The CLI writes the file for you:
+
+```bash
+climorc bucket-sync init --sink "{prefix}-model-data"   # sink, project, schedule
+climorc bucket-sync job add <cluster-alias>             # sync a cluster's data bucket
+climorc bucket-sync job add <alias> --dest-bucket "{prefix}-team-b"   # into another bucket
+climorc bucket-sync job remove <job>
+climorc tf apply bucket-sync                            # create/update the transfer jobs
+```
 
 This **one file drives both sides** so job definitions live in exactly one place:
 
 - this Terraform `yamldecode`s it to **create** the STS transfer jobs, and
 - `climorc bucket-sync` reads it to **trigger/monitor** those jobs.
 
-Each job entry is `{cloud: aws|gcs, source_bucket, dest_prefix, minute}`, keyed by an alias.
+Each job entry is `{cloud: aws|gcs, source_bucket, dest_prefix}`, keyed by an alias, with
+two optional keys: `dest_bucket` (default: the top-level sink) and `minute` (default: 10
+minutes apart, in alias order).
 The alias is the job's stable identity: Terraform names each job `transferJobs/<prefix>-<alias>`
 (a stable custom name), so the CLI derives the job reference from the alias — no GCP-assigned
 numeric IDs are stored anywhere.
@@ -43,9 +53,10 @@ numeric IDs are stored anywhere.
 
 ## Sync jobs
 
-Each job copies `output/runs/` from its source bucket into a per-job prefix on the sink
-bucket, on a recurring schedule (`interval_hours`, default 3, base 02:00 UTC), staggered
-by each job's `minute`. A typical job set, one per cluster bucket:
+Each job copies `output/runs/` from its source bucket into a per-job prefix on its
+destination (the sink unless the job names its own `dest_bucket`), on a recurring schedule
+(`interval_hours`, default 3, from `start_hour`, default 02:00 UTC), staggered by each
+job's `minute`. A typical job set, one per cluster bucket:
 
 | Job (alias) | Source | Destination prefix |
 |---|---|---|

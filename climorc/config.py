@@ -106,27 +106,7 @@ def _resolve_prefix(cfg: dict, prefix: str) -> dict:
 
 
 def _cloud_clusters(cloud: str) -> dict:
-    entries = (_CLUSTERS.get(cloud) or {}).get("clusters") or {}
-    retired = (_CLUSTERS.get(cloud) or {}).get("retired_clusters") or {}
-    if isinstance(retired, dict) and entries.keys() & retired.keys():
-        raise ClimorcError(f"{cloud}: an alias cannot be both active and retired.")
-    return entries
-
-
-def retired_clusters(cloud: str) -> dict:
-    """Historical inventory only; never part of active deployment lookup."""
-    if cloud not in ("gcp", "aws"):
-        raise ClimorcError(f"Unknown cloud '{cloud}'.")
-    records = (_CLUSTERS.get(cloud) or {}).get("retired_clusters") or {}
-    if not isinstance(records, dict):
-        raise ClimorcError(f"{cloud}.retired_clusters must be a mapping.")
-    overlap = records.keys() & _cloud_clusters(cloud).keys()
-    if overlap:
-        raise ClimorcError(f"Cluster aliases cannot be both active and retired: {', '.join(sorted(overlap))}")
-    for alias, record in records.items():
-        if not isinstance(record, dict) or not record.get("cluster_name"):
-            raise ClimorcError(f"Retired cluster '{alias}' needs a cluster_name.")
-    return records
+    return (_CLUSTERS.get(cloud) or {}).get("clusters") or {}
 
 
 def _cloud_default_cluster(cloud: str) -> str:
@@ -214,6 +194,17 @@ def bucket_sync_file() -> Path | None:
     if override:
         return Path(override)
     return _find_config("bucket-sync.yaml")
+
+
+#: Keys a bucket-sync job may set. `dest_bucket` defaults to the top-level sink and
+#: `minute` to a 10-minute stagger in job-name order (bucket-sync/main.tf).
+SYNC_JOB_KEYS = frozenset({"cloud", "source_bucket", "dest_prefix", "dest_bucket", "minute"})
+
+
+def bucket_sync_write_path() -> Path:
+    """The bucket-sync registry `climorc bucket-sync init/job` edits: the one being read,
+    else bucket-sync.yaml in the writable config root."""
+    return bucket_sync_file() or writable_root() / "bucket-sync.yaml"
 
 
 def _load_bucket_sync() -> dict:
@@ -486,10 +477,17 @@ class SyncSettings(BaseSettings):
         Terraform as ``transferJobs/{prefix}-{alias}``), so the reference the CLI
         needs is derived from the alias — no GCP-assigned IDs are stored here.
         """
-        dest = _BUCKET_SYNC.get("dest_bucket", "").replace("{prefix}", self.prefix)
+        sink = _BUCKET_SYNC.get("dest_bucket", "")
         jobs = {}
         for alias, job in (_BUCKET_SYNC.get("jobs") or {}).items():
+            unknown = set(job) - SYNC_JOB_KEYS
+            if unknown:
+                raise ClimorcError(
+                    f"bucket-sync job '{alias}': unknown key(s) {', '.join(sorted(unknown))} "
+                    f"(known: {', '.join(sorted(SYNC_JOB_KEYS))})"
+                )
             src = job.get("source_bucket", "").replace("{prefix}", self.prefix)
+            dest = (job.get("dest_bucket") or sink).replace("{prefix}", self.prefix)
             cloud = str(job.get("cloud", "")).upper()
             jobs[alias] = {
                 "job_name": f"transferJobs/{self.prefix}-{alias}",

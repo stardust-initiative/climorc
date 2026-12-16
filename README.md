@@ -115,7 +115,6 @@ climorc gcp login                    # or: aws sso login --profile <profile>
 climorc init                         # creates ~/.config/climorc (found from any directory)
 climorc clusters discover --save     # writes ~/.config/climorc/clusters.yaml
 climorc clusters list
-climorc clusters retired            # historical inventory; never a deploy target
 ```
 
 `discover` asks ParallelCluster and slurm-gcp what is running and writes a registry

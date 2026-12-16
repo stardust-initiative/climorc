@@ -7,39 +7,32 @@ dest_bucket: "{prefix}-model-data-xxw1"
 # GCP project that runs the Storage Transfer Service jobs.
 project: my-gcp-project
 
-# Sync interval in hours (all jobs share it; start minutes are staggered below).
+# Sync interval in hours (all jobs share it; start minutes are staggered automatically).
 interval_hours: 3
 
-# Each job: cloud (aws|gcs source), source_bucket, dest_prefix under the sink,
-# and the staggered schedule minute. The alias is the job's stable identity.
+# Each job: cloud (aws|gcs source), source_bucket, dest_prefix under the sink. The alias is the job's stable identity.
 jobs:
   aws-xxn1b-prod:
     cloud: aws
     source_bucket: "{prefix}-cesm-data"
     dest_prefix: output/runs-aws-xxn1b-prod/
-    minute: 0
   aws-xxn1b-dev:
     cloud: aws
     source_bucket: "{prefix}-model-data-xxn1-dev"
     dest_prefix: output/runs-aws-xxn1b-dev/
-    minute: 10
   gcp-xxe1b-prod:
     cloud: gcs
     source_bucket: "{prefix}-model-data-xxe1"
     dest_prefix: output/runs-gcp-xxe1b-prod/
-    minute: 20
   gcp-xxe1b-dev:
     cloud: gcs
     source_bucket: "{prefix}-model-data-xxe1-dev"
     dest_prefix: output/runs-gcp-xxe1b-dev/
-    minute: 30
   gcp-xxw1b-dev:
     cloud: gcs
     source_bucket: "{prefix}-model-data-xxw1-dev"
     dest_prefix: output/runs-gcp-xxw1b-dev/
-    minute: 40
   gcp-gamma:
     cloud: gcs
     source_bucket: "{prefix}-model-data-gamma"
     dest_prefix: output/runs-gcp-gamma/
-    minute: 50

@@ -1,38 +1,48 @@
 # =============================================================================
 # Bucket Sync via Storage Transfer Service
 # =============================================================================
-# Syncs CESM run output from every cluster whose data bucket is not the sink into
-# the GCS EU bucket. Each cluster's output lands in output/runs-PROVIDER-ALIAS-ENV/
-# for consistent naming across clouds.
+# Syncs CESM run output from cluster buckets into GCS: by default one sink bucket
+# (`dest_bucket`), or a job's own `dest_bucket`. Each job writes under its
+# `dest_prefix`.
 #
 # Which jobs exist is NOT listed here -- it is bucket-sync.yaml's `jobs:` map, read
-# below. A copy of the list in this header would be one more thing to forget when a
-# cluster is added; tests/test_config.py asserts the registry covers every cluster.
+# below. Sync is explicit: a cluster has a job only if one is written down.
 #
-# All run on recurring schedules (`interval_hours`), staggered by the per-job minute.
+# All run on recurring schedules (`interval_hours`) from `start_hour` UTC, staggered
+# by each job's `minute` (default: 10 minutes apart, in job-name order).
 # =============================================================================
 
 locals {
   # Topology comes from the shared bucket-sync registry (issue #152) — the SAME
   # file `climorc bucket-sync` reads, so job definitions live in exactly one place.
-  # Resolution: bucket-sync.yaml (gitignored) → bucket-sync.yaml.example.
-  # var.bucket_sync_file wins so the registry can live in a config repo (or a user
-  # config dir) rather than beside this root; the relative fallback keeps a plain
-  # `terraform apply` from inside a checkout working unchanged.
-  bsync_file = var.bucket_sync_file != "" ? var.bucket_sync_file : (fileexists("${path.module}/../bucket-sync.yaml") ? "${path.module}/../bucket-sync.yaml" : "${path.module}/../bucket-sync.yaml.example")
+  # `climorc tf` passes var.bucket_sync_file. The relative fallback keeps a plain
+  # `terraform apply` from inside a checkout working; the .example template is
+  # never read (it is placeholders).
+  bsync_file = var.bucket_sync_file != "" ? var.bucket_sync_file : "${path.module}/../bucket-sync.yaml"
   bsync      = yamldecode(file(local.bsync_file))
 
   gcs_data_bucket           = var.gcs_data_bucket != "" ? var.gcs_data_bucket : replace(local.bsync.dest_bucket, "{prefix}", var.prefix)
   schedule_interval_seconds = try(local.bsync.interval_hours, var.schedule_hours) * 3600
   iam_user_name             = "cesm-s3-sync-reader"
 
-  # Resolve {prefix} in every job's source bucket, keyed by alias (the job's
-  # stable identity — becomes the custom transfer-job name below).
+  start_hour = try(local.bsync.start_hour, 2)
+
+  # Resolve {prefix} in every job's buckets, keyed by alias (the job's stable
+  # identity — becomes the custom transfer-job name below). A job without its own
+  # `dest_bucket` drains into the sink; one without a `minute` is staggered 10
+  # minutes after the previous job, in alias order.
+  job_order = sort(keys(local.bsync.jobs))
   sync_jobs = {
     for alias, job in local.bsync.jobs : alias => merge(job, {
       source_bucket = replace(job.source_bucket, "{prefix}", var.prefix)
+      dest_bucket   = try(replace(job.dest_bucket, "{prefix}", var.prefix), local.gcs_data_bucket)
+      minute        = try(job.minute, (index(local.job_order, alias) * 10) % 60)
     })
   }
+
+  # Destination buckets other than the sink. The sink keeps its own IAM resources
+  # (below) so adding per-job destinations never moves existing state.
+  extra_dest_buckets = toset([for alias, job in local.sync_jobs : job.dest_bucket if job.dest_bucket != local.gcs_data_bucket])
 
   aws_sync_jobs = { for alias, job in local.sync_jobs : alias => job if job.cloud == "aws" }
   gcs_sync_jobs = { for alias, job in local.sync_jobs : alias => job if job.cloud == "gcs" }
@@ -136,6 +146,21 @@ resource "google_storage_bucket_iam_member" "sts_dest_reader" {
   member = "serviceAccount:${data.google_storage_transfer_project_service_account.default.email}"
 }
 
+# The same two bindings on every other destination a job names.
+resource "google_storage_bucket_iam_member" "sts_extra_dest_admin" {
+  for_each = local.extra_dest_buckets
+  bucket   = each.value
+  role     = "roles/storage.objectAdmin"
+  member   = "serviceAccount:${data.google_storage_transfer_project_service_account.default.email}"
+}
+
+resource "google_storage_bucket_iam_member" "sts_extra_dest_reader" {
+  for_each = local.extra_dest_buckets
+  bucket   = each.value
+  role     = "roles/storage.legacyBucketReader"
+  member   = "serviceAccount:${data.google_storage_transfer_project_service_account.default.email}"
+}
+
 # NOTE: read access on the GCS *source* buckets is granted by the cluster
 # storage module (gcp/terraform/cesm-hpc/modules/storage), co-located with each
 # bucket so a recreated bucket is born with the binding and bucket-sync never
@@ -153,7 +178,7 @@ resource "google_storage_transfer_job" "aws" {
   # the job by alias without needing the GCP-assigned numeric ID (issue #152).
   name        = "transferJobs/${var.prefix}-${each.key}"
   project     = var.project_id
-  description = "Sync s3://${each.value.source_bucket}/output/runs/ → gs://${local.gcs_data_bucket}/${each.value.dest_prefix}"
+  description = "Sync s3://${each.value.source_bucket}/output/runs/ → gs://${each.value.dest_bucket}/${each.value.dest_prefix}"
 
   transfer_spec {
     aws_s3_data_source {
@@ -167,7 +192,7 @@ resource "google_storage_transfer_job" "aws" {
     }
 
     gcs_data_sink {
-      bucket_name = local.gcs_data_bucket
+      bucket_name = each.value.dest_bucket
       path        = each.value.dest_prefix
     }
   }
@@ -180,7 +205,7 @@ resource "google_storage_transfer_job" "aws" {
     }
 
     start_time_of_day {
-      hours   = 2
+      hours   = local.start_hour
       minutes = each.value.minute
       seconds = 0
       nanos   = 0
@@ -193,6 +218,8 @@ resource "google_storage_transfer_job" "aws" {
     google_project_service.storagetransfer,
     google_storage_bucket_iam_member.sts_dest_admin,
     google_storage_bucket_iam_member.sts_dest_reader,
+    google_storage_bucket_iam_member.sts_extra_dest_admin,
+    google_storage_bucket_iam_member.sts_extra_dest_reader,
   ]
 
   lifecycle {
@@ -209,7 +236,7 @@ resource "google_storage_transfer_job" "gcs" {
 
   name        = "transferJobs/${var.prefix}-${each.key}"
   project     = var.project_id
-  description = "Sync gs://${each.value.source_bucket}/output/runs/ → gs://${local.gcs_data_bucket}/${each.value.dest_prefix}"
+  description = "Sync gs://${each.value.source_bucket}/output/runs/ → gs://${each.value.dest_bucket}/${each.value.dest_prefix}"
 
   transfer_spec {
     gcs_data_source {
@@ -218,7 +245,7 @@ resource "google_storage_transfer_job" "gcs" {
     }
 
     gcs_data_sink {
-      bucket_name = local.gcs_data_bucket
+      bucket_name = each.value.dest_bucket
       path        = each.value.dest_prefix
     }
   }
@@ -231,7 +258,7 @@ resource "google_storage_transfer_job" "gcs" {
     }
 
     start_time_of_day {
-      hours   = 2
+      hours   = local.start_hour
       minutes = each.value.minute
       seconds = 0
       nanos   = 0
@@ -244,6 +271,8 @@ resource "google_storage_transfer_job" "gcs" {
     google_project_service.storagetransfer,
     google_storage_bucket_iam_member.sts_dest_admin,
     google_storage_bucket_iam_member.sts_dest_reader,
+    google_storage_bucket_iam_member.sts_extra_dest_admin,
+    google_storage_bucket_iam_member.sts_extra_dest_reader,
   ]
 
   lifecycle {

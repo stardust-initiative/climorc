@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A bucket-sync job may name its own `dest_bucket`; the top-level one is the default.
+  The Terraform grants the transfer service access to each extra destination.
+- `start_hour` in bucket-sync.yaml (default 2, UTC), the hour every job's schedule starts.
+- `climorc bucket-sync init` and `climorc bucket-sync job add/remove`, which write
+  bucket-sync.yaml so nobody has to learn its keys. `job add <alias>` fills the source
+  bucket, cloud and destination prefix from the cluster.
+
+### Changed
+
+- A bucket-sync job's `minute` is optional: jobs without one start 10 minutes apart, in
+  job-name order. Explicit minutes are kept, so existing schedules do not move.
+- Unknown keys in a bucket-sync job are an error instead of being ignored.
+- The bucket-sync Terraform no longer falls back to `bucket-sync.yaml.example`.
+
+### Removed
+
+- `retired_clusters` and `climorc clusters retired`. Retirement history belongs in your
+  own docs; a sync job's source is any bucket and does not need a cluster record. A
+  leftover `retired_clusters:` block is ignored; delete it.
+- The test asserting every cluster bucket has a sync job: sync is explicit.
+
 ## [0.2.0] - 2026-12-14
 
 ### Removed

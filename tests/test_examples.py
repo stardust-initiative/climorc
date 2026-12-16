@@ -30,6 +30,7 @@ FILL = {
     "<account-id>": "ACCOUNT_ID",
     "<pcluster-api-role>": "pcluster-api-role",
     "<sink-bucket>": "model-data-xxw1",
+    "<other-bucket>": "team-b-data",
     "<bucket>": "model-data-xxn1",
     "<job>": "aws-demo",
     "<another-job>": "gcp-demo",

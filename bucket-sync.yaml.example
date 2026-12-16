@@ -14,25 +14,33 @@
 # (CLIMORC_PREFIX overrides it). `climorc clusters show <alias>` prints each
 # cluster's derived data bucket.
 
-# Central destination (sink) bucket that every source syncs into.
+# Easiest: let climorc write this file.
+#   climorc bucket-sync init --sink "{prefix}-<sink-bucket>"
+#   climorc bucket-sync job add <cluster-alias>
+#   climorc bucket-sync job remove <job>
+# Sync is explicit: a cluster's bucket is synced only if a job names it.
+
+# Bucket every job drains into, unless the job names its own dest_bucket.
 dest_bucket: "{prefix}-<sink-bucket>"
 
 # GCP project that runs the Storage Transfer Service jobs.
 project: <gcp-project-id>
 
-# Sync interval in hours (all jobs share it; start minutes are staggered below).
+# Every job runs every interval_hours, starting at start_hour (UTC, default 2).
 interval_hours: 3
+start_hour: 2
 
-# Each job: cloud (aws | gcs source), source_bucket, dest_prefix under the sink, and
-# the schedule minute (stagger them). The job name is its stable identity.
+# Each job: cloud (aws | gcs source), source_bucket, and dest_prefix (the path in
+# the destination). Optional: dest_bucket (default: the one above) and minute (the
+# start minute; default: 10 minutes apart, in job-name order). The job name is its
+# stable identity.
 jobs:
   <job>:                                  # e.g. aws-<cluster>
     cloud: aws
     source_bucket: "{prefix}-<bucket>"    # an AWS cluster's data bucket
     dest_prefix: output/runs-<job>/
-    minute: 0
   <another-job>:                          # e.g. gcp-<cluster>
     cloud: gcs
     source_bucket: "{prefix}-<bucket>"    # a GCP cluster's data bucket
     dest_prefix: output/runs-<another-job>/
-    minute: 10
+    dest_bucket: "{prefix}-<other-bucket>"

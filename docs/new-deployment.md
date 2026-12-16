@@ -152,20 +152,12 @@ sync topology — so a new cluster quietly accumulates run output that nobody ev
 into the central sink. That is invisible until someone goes looking for results that
 were never copied.
 
-Add a matching job to `bucket-sync.yaml`:
+If you want its output in the sink, add a job (sync is explicit; nothing adds one for you):
 
-```yaml
-jobs:
-  gcp-<code><zone-letter>-dev:
-    cloud: gcs
-    source_bucket: "{prefix}-model-data-<code>-dev"
-    dest_prefix: output/runs-gcp-<code><zone-letter>-dev/
-    minute: 5        # stagger: the jobs share one interval
+```bash
+climorc bucket-sync job add <alias>
+climorc tf apply bucket-sync
 ```
-
-The test suite enforces this — every cluster's bucket must either *be* the sink or have
-a job draining it — so a cluster added without one turns the suite red rather than
-losing data silently.
 
 ## 4. Deploy
 

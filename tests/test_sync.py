@@ -140,3 +140,43 @@ def test_list_without_check_makes_no_gcp_calls(mock_live):
     result = runner.invoke(app, ["bucket-sync", "list"])
     assert result.exit_code == 0
     mock_live.assert_not_called()
+
+
+class TestEditRegistry:
+    """`bucket-sync init` and `job add/remove` write bucket-sync.yaml for the operator."""
+
+    def _run(self, runner, cli_app, *args):
+        return runner.invoke(cli_app, ["bucket-sync", *args])
+
+    def test_init_then_add_cluster_and_remove(self, runner, cli_app, tmp_path, monkeypatch):
+        import yaml
+
+        path = tmp_path / "bucket-sync.yaml"
+        monkeypatch.setenv("CLIMORC_BUCKET_SYNC_FILE", str(path))
+        r = self._run(runner, cli_app, "init", "--sink", "{prefix}-sink", "--project", "proj")
+        assert r.exit_code == 0, r.output
+        r = self._run(runner, cli_app, "job", "add", "alpha")
+        assert r.exit_code == 0, r.output
+        r = self._run(runner, cli_app, "job", "add", "delta", "--dest-bucket", "other", "--minute", "7")
+        assert r.exit_code == 0, r.output
+        doc = yaml.safe_load(path.read_text())
+        assert doc["dest_bucket"] == "{prefix}-sink" and doc["start_hour"] == 2
+        gcp = next(j for n, j in doc["jobs"].items() if n.startswith("gcp-"))
+        aws = next(j for n, j in doc["jobs"].items() if n.startswith("aws-"))
+        assert gcp["cloud"] == "gcs" and "dest_bucket" not in gcp and "minute" not in gcp
+        assert aws["cloud"] == "aws" and aws["dest_bucket"] == "other" and aws["minute"] == 7
+
+        # Re-running init keeps the jobs; a duplicate add is refused.
+        assert self._run(runner, cli_app, "init", "--sink", "s2", "--project", "proj").exit_code == 0
+        assert len(yaml.safe_load(path.read_text())["jobs"]) == 2
+        assert self._run(runner, cli_app, "job", "add", "alpha").exit_code != 0
+
+        name = next(iter(yaml.safe_load(path.read_text())["jobs"]))
+        assert self._run(runner, cli_app, "job", "remove", name).exit_code == 0
+        assert name not in yaml.safe_load(path.read_text())["jobs"]
+
+    def test_add_needs_a_sink_and_a_known_cluster(self, runner, cli_app, tmp_path, monkeypatch):
+        monkeypatch.setenv("CLIMORC_BUCKET_SYNC_FILE", str(tmp_path / "bucket-sync.yaml"))
+        assert "init --sink" in self._run(runner, cli_app, "job", "add", "alpha").output
+        self._run(runner, cli_app, "init", "--sink", "s", "--project", "p")
+        assert "no cluster 'nope'" in self._run(runner, cli_app, "job", "add", "nope").output

@@ -675,65 +675,32 @@ class TestBucketSyncRegistry:
             monkeypatch.delenv("CLIMORC_BUCKET_SYNC_FILE", raising=False)
             importlib.reload(cfg)  # restore the default registry for other tests
 
-    def test_every_cluster_bucket_is_covered(self, monkeypatch):
-        """Every cluster's data bucket either IS the sink or has a sync job draining it.
-
-        The two registries describe one topology from two sides, and nothing else
-        connects them: adding a cluster to clusters.yaml creates a bucket that quietly
-        accumulates run output nobody ever pulls into the sink. That is invisible until
-        someone goes looking for results that were never copied -- which is how a
-        cluster can ship without a transfer job. Checked through climorc's own derivation, not by
-        reading the YAML, because most entries never spell their bucket out.
-        """
+    def test_job_dest_bucket_and_unknown_key(self, tmp_path, monkeypatch):
         import importlib
-        from pathlib import Path
 
         import climorc.config as cfg
+        from climorc.exceptions import ClimorcError
 
-        root = Path(__file__).resolve().parents[1]
-        # The suite's fictional pair always; a local real pair too, when one sits
-        # beside the checkout.
-        pairs = [(root / "tests/data/clusters-fixture.yaml", root / "tests/data/bucket-sync-fixture.yaml")]
-        real = (root / "clusters.yaml", root / "bucket-sync.yaml")
-        if all(f.is_file() for f in real):
-            pairs.append(real)
-
-        for clusters_file, bsync_file in pairs:
-            monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(clusters_file))
-            monkeypatch.setenv("CLIMORC_BUCKET_SYNC_FILE", str(bsync_file))
-            try:
-                importlib.reload(cfg)
-                prefix = cfg.SyncSettings(_env_file=None).prefix
-                registry = cfg._BUCKET_SYNC
-                sink = registry["dest_bucket"].replace("{prefix}", prefix)
-                sources = {j["source_bucket"].replace("{prefix}", prefix) for j in registry["jobs"].values()}
-                buckets = {
-                    f"aws/{alias}": c["s3_bucket"]
-                    for alias, c in cfg.AWSSettings(_env_file=None).cluster_configs.items()
-                }
-                buckets |= {
-                    f"gcp/{alias}": c["gcs_bucket"]
-                    for alias, c in cfg.GCPSettings(_env_file=None).cluster_configs.items()
-                }
-                uncovered = {k: b for k, b in buckets.items() if b != sink and b not in sources}
-                assert not uncovered, f"{clusters_file.name}: no bucket-sync job drains {uncovered}"
-
-                # Retired compute can leave persistent science buckets and ongoing
-                # consolidation jobs. Still reject sources absent from both inventories.
-                retired_buckets = {
-                    record["persistent_bucket"].replace("{prefix}", prefix)
-                    for cloud in ("aws", "gcp")
-                    for record in cfg.retired_clusters(cloud).values()
-                    if record.get("persistent_bucket")
-                }
-                known_buckets = set(buckets.values()) | retired_buckets
-                assert not (sources - known_buckets), (
-                    f"{bsync_file.name}: sync sources match no active or retired bucket"
-                )
-            finally:
-                monkeypatch.delenv("CLIMORC_CLUSTERS_FILE", raising=False)
-                monkeypatch.delenv("CLIMORC_BUCKET_SYNC_FILE", raising=False)
-                importlib.reload(cfg)
+        reg = tmp_path / "bs.yaml"
+        reg.write_text(
+            'dest_bucket: "{prefix}-sink"\n'
+            "jobs:\n"
+            '  own: {cloud: gcs, source_bucket: src, dest_prefix: p/, dest_bucket: "{prefix}-own"}\n'
+            "  sunk: {cloud: gcs, source_bucket: src2, dest_prefix: q/}\n"
+        )
+        monkeypatch.setenv("CLIMORC_BUCKET_SYNC_FILE", str(reg))
+        importlib.reload(cfg)
+        try:
+            jobs = cfg.SyncSettings(_env_file=None, prefix="acme").sync_jobs
+            assert "GCS acme-own/p/" in jobs["own"]["description"]
+            assert "GCS acme-sink/q/" in jobs["sunk"]["description"]
+            reg.write_text("dest_bucket: s\njobs:\n  bad: {cloud: gcs, source_bucket: x, dest_prefx: p/}\n")
+            importlib.reload(cfg)
+            with pytest.raises(ClimorcError, match="dest_prefx"):
+                cfg.SyncSettings(_env_file=None).sync_jobs
+        finally:
+            monkeypatch.delenv("CLIMORC_BUCKET_SYNC_FILE", raising=False)
+            importlib.reload(cfg)  # restore the default registry for other tests
 
     def test_missing_registry_is_graceful(self, tmp_path, monkeypatch):
         import importlib

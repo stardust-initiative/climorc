@@ -570,22 +570,3 @@ The `multi-c4d` shape adds C4D to the existing multi-family deployment. See
 [C4D wiring, retention, and safe deployment](c4d-partition.md). Existing shapes
 are unchanged; adopting C4D on a live cluster requires state/plan review.
 
-### Retired cluster inventory
-
-Use `gcp.retired_clusters` or `aws.retired_clusters` for historical records that
-must remain discoverable without becoming operational targets. Each alias maps
-to a record with a required `cluster_name`; additional fields document retirement
-date, location, former resources and persistent evidence. Inspect with
-`climorc clusters retired [alias] --cloud gcp`. These records are excluded from
-active lookup, rendering and lifecycle commands. An alias cannot be present in
-both active and retired mappings. For example:
-
-```yaml
-gcp:
-  retired_clusters:
-    old1:
-      cluster_name: cesm-old1
-      zone: <zone>
-      retired_on: "2025-06-30"
-      notes: Compute torn down; the data bucket and base network were kept.
-```

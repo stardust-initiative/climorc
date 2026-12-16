@@ -19,7 +19,7 @@ from pathlib import Path
 import typer
 import yaml
 
-from climorc import config, discovery, machines
+from climorc import discovery, machines
 from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.utils.console import console
@@ -35,27 +35,6 @@ def _all_clusters() -> list[tuple[str, str, dict]]:
         for cloud, section in (("aws", settings.aws), ("gcp", settings.gcp))
         for alias, cfg in section.cluster_configs.items()
     ]
-
-
-@app.command("retired")
-def list_retired_clusters(
-    alias: str | None = typer.Argument(None, help="Historical alias; omit to list all"),
-    cloud: str | None = typer.Option(None, "--cloud", help="aws or gcp"),
-) -> None:
-    """Inspect retired inventory. These records cannot be rendered or deployed."""
-    clouds = (cloud,) if cloud else ("aws", "gcp")
-    records = {
-        f"{provider}/{name}": record
-        for provider in clouds
-        for name, record in config.retired_clusters(provider).items()
-        if alias is None or name == alias
-    }
-    if not records:
-        console.print("No matching retired clusters recorded.")
-        if alias:
-            raise typer.Exit(1)
-        return
-    console.print(yaml.safe_dump(records, sort_keys=False, width=10_000).rstrip())
 
 
 @app.command("list")

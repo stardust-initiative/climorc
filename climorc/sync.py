@@ -1,14 +1,19 @@
 """Bucket sync commands for cross-cloud data transfer."""
 
 import subprocess
+from pathlib import Path
 
 import typer
+import yaml
 
+from climorc import config
 from climorc.config import settings
 from climorc.gcp.auth import check_gcp_authentication
 from climorc.utils.console import console
 
 app = typer.Typer(help="Cross-cloud bucket sync commands")
+job_app = typer.Typer(help="Add or remove sync jobs in bucket-sync.yaml (apply with `climorc tf apply bucket-sync`)")
+app.add_typer(job_app, name="job")
 
 
 def _has_active_operation(job_name: str, project: str) -> bool:
@@ -227,3 +232,124 @@ def run_job(
     except FileNotFoundError:
         console.print("[red]Error: gcloud CLI not found. Please install Google Cloud SDK first.[/red]")
         raise typer.Exit(1)
+
+
+# --- editing bucket-sync.yaml ------------------------------------------------ #
+#
+# Sync is explicit: a cluster's bucket is synced only once a job names it. These
+# commands write that down so nobody has to learn the file's keys. They rewrite the
+# YAML, so hand-written comments in it are not kept.
+
+
+def _read(path: Path) -> dict:
+    return (yaml.safe_load(path.read_text()) or {}) if path.is_file() else {}
+
+
+def _write(path: Path, doc: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(doc, sort_keys=False, width=10_000))
+    console.print(f"[green]Wrote {path}[/green]")
+    console.print(f"[dim]Create or update the transfer jobs with: {_apply_command()}[/dim]")
+
+
+@app.command("init")
+def init_registry(
+    sink: str = typer.Option(
+        ..., "--sink", help="Bucket every job drains into unless it names its own (may use {prefix})"
+    ),
+    project: str = typer.Option(
+        "", "--project", help="GCP project that runs the transfer jobs (default: clusters.yaml's)"
+    ),
+    interval_hours: int = typer.Option(3, "--interval-hours", help="How often every job runs"),
+    start_hour: int = typer.Option(2, "--start-hour", min=0, max=23, help="UTC hour the schedule starts from"),
+) -> None:
+    """Create bucket-sync.yaml, or change its sink, project and schedule (jobs are kept)."""
+    path = config.bucket_sync_write_path()
+    doc = _read(path)
+    project = project or doc.get("project") or settings.gcp.project
+    if not project:
+        raise typer.BadParameter("no GCP project: pass --project, or set `gcp.project` in clusters.yaml")
+    doc = {
+        "dest_bucket": sink,
+        "project": project,
+        "interval_hours": interval_hours,
+        "start_hour": start_hour,
+        "jobs": doc.get("jobs") or {},
+    }
+    _write(path, doc)
+
+
+def _cluster_source(cluster: str) -> tuple[str, str, str]:
+    """(job name, cloud, source bucket) for a cluster in clusters.yaml."""
+    for cloud, section in (("aws", settings.aws), ("gcp", settings.gcp)):
+        configs = section.cluster_configs
+        match = configs.get(cluster) or next((c for c in configs.values() if c.get("cluster_name") == cluster), None)
+        if match:
+            name = match["cluster_name"].removeprefix("cesm-")
+            if not name.endswith(("-dev", "-prod")):
+                name += "-prod"
+            bucket = match["s3_bucket"] if cloud == "aws" else match["gcs_bucket"]
+            return f"{cloud}-{name}", "aws" if cloud == "aws" else "gcs", bucket
+    raise typer.BadParameter(f"no cluster '{cluster}' in clusters.yaml (`climorc clusters list`)")
+
+
+@job_app.command("add")
+def add_job(
+    cluster: str = typer.Argument(None, help="Cluster whose data bucket to sync (alias or cluster name)"),
+    name: str = typer.Option("", "--name", help="Job name (default: <cloud>-<cluster>, e.g. gcp-usw2a-prod)"),
+    source_bucket: str = typer.Option("", "--source-bucket", help="Sync this bucket instead of a cluster's"),
+    cloud: str = typer.Option("", "--cloud", help="aws or gcs; needed with --source-bucket"),
+    dest_bucket: str = typer.Option("", "--dest-bucket", help="Drain into this bucket instead of the sink"),
+    dest_prefix: str = typer.Option(
+        "", "--dest-prefix", help="Path under the destination (default: output/runs-<job>/)"
+    ),
+    minute: int | None = typer.Option(None, "--minute", min=0, max=59, help="Start minute (default: staggered)"),
+) -> None:
+    """Sync a cluster's data bucket (or any bucket) into the sink.
+
+    \b
+    Examples:
+      climorc bucket-sync job add usw2a
+      climorc bucket-sync job add usw2a --dest-bucket "{prefix}-team-b"
+      climorc bucket-sync job add --source-bucket old-data --cloud aws --name aws-archive
+    """
+    if bool(cluster) == bool(source_bucket):
+        raise typer.BadParameter("name a cluster, or pass --source-bucket (not both)")
+    if cluster:
+        derived, job_cloud, bucket = _cluster_source(cluster)
+        name = name or derived
+    else:
+        if cloud not in ("aws", "gcs"):
+            raise typer.BadParameter("--source-bucket needs --cloud aws or --cloud gcs")
+        if not name:
+            raise typer.BadParameter("--source-bucket needs --name")
+        job_cloud, bucket = cloud, source_bucket
+
+    path = config.bucket_sync_write_path()
+    doc = _read(path)
+    if not doc.get("dest_bucket") and not dest_bucket:
+        raise typer.BadParameter(
+            "bucket-sync.yaml has no sink yet: run `climorc bucket-sync init --sink <bucket>` first"
+        )
+    jobs = doc.setdefault("jobs", {}) or {}
+    doc["jobs"] = jobs
+    if name in jobs:
+        raise typer.BadParameter(f"job '{name}' already exists; remove it first or pass --name")
+    job = {"cloud": job_cloud, "source_bucket": bucket, "dest_prefix": dest_prefix or f"output/runs-{name}/"}
+    if dest_bucket:
+        job["dest_bucket"] = dest_bucket
+    if minute is not None:
+        job["minute"] = minute
+    jobs[name] = job
+    _write(path, doc)
+
+
+@job_app.command("remove")
+def remove_job(name: str = typer.Argument(..., help="Job name (`climorc bucket-sync list`)")) -> None:
+    """Stop syncing a job. The next `climorc tf apply bucket-sync` deletes its transfer job."""
+    path = config.bucket_sync_write_path()
+    doc = _read(path)
+    if name not in (doc.get("jobs") or {}):
+        raise typer.BadParameter(f"no job '{name}' in {path}")
+    del doc["jobs"][name]
+    _write(path, doc)
