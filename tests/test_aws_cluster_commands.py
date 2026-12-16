@@ -133,3 +133,16 @@ def test_unknown_alias_errors(aws_env):
     assert result.exit_code != 0
     assert isinstance(result.exception, ClimorcError)
     aws_env.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["configure", "deploy", "destroy"])
+def test_lifecycle_checks_the_configured_profile(mocker, command):
+    """The auth check uses the same profile Terraform and Ansible do: with the default
+    chain it drops AWS_PROFILE and fails on a machine that has only that profile."""
+    from climorc.config import settings
+
+    mocker.patch.object(settings.aws, "default_profile", "my-sso")
+    auth = mocker.patch("climorc.aws.cluster.check_aws_authentication")
+    mocker.patch("climorc.aws.cluster.run")
+    runner.invoke(app, ["aws", "cluster", command, "delta-dev"])
+    auth.assert_called_once_with("my-sso")

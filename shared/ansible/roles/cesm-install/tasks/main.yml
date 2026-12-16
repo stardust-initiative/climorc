@@ -32,6 +32,10 @@
     CESM_USER: "{{ cesm_install_user }}"
     CESM_DATA_ROOT: "{{ cesm_data_root }}"
     CESM_WRITE_BASHRC: "false"
+  # A first install takes ~10 min, longer than an AWS SSM session survives in one
+  # command: run it in the background and poll, so each round trip is short.
+  async: 3600
+  poll: 30
   # Can't clone/checkout CESM inside the molecule container; the wait_for stub in
   # the playbook is likewise molecule-gated.
   when: not (in_molecule | default(false))

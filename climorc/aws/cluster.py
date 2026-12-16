@@ -59,7 +59,7 @@ def aws_cluster_configure(
     alias: str | None = typer.Argument(None, help="Cluster alias (default: the default cluster)"),
 ) -> None:
     """Run the Ansible config layer against a deployed head node (idempotent)."""
-    check_aws_authentication()
+    check_aws_authentication(settings.aws.default_profile)
     _, cfg = _resolve(alias)
     try:
         _run_configure(cfg)
@@ -77,7 +77,7 @@ def aws_cluster_deploy(
     Prod reviews the Terraform plan interactively; dev reattaches its data bucket
     and auto-approves.
     """
-    check_aws_authentication()
+    check_aws_authentication(settings.aws.default_profile)
     resolved, cfg = _resolve(alias)
     dep = deployment_dir(cfg)
     console.print(f"[blue]Deploying AWS cluster '{cfg['cluster_name']}' ({resolved})...[/blue]")
@@ -101,7 +101,7 @@ def aws_cluster_destroy(
     alias: str | None = typer.Argument(None, help="Dev cluster alias (prod has no destroy path)"),
 ) -> None:
     """Destroy a dev cluster (detach its data bucket first). Prod is not destroyable."""
-    check_aws_authentication()
+    check_aws_authentication(settings.aws.default_profile)
     resolved, cfg = _resolve(alias)
     if is_prod(resolved):
         console.print(

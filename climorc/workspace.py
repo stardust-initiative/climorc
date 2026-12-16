@@ -656,6 +656,9 @@ def _aws_group_vars(cfg: dict) -> dict:
         "cluster_partitions": _aws_partition_vars(cfg),
         # The CIME machine name every stanza attaches to.
         "mach_base": "aws-pcluster",
+        # OpenMPI over EFA: the rendered compilers must not search GCP's Intel MPI first,
+        # or mpif90 links the image's Intel libmpi.so.12 and every CESM build fails.
+        "cime_mpi_lib_dirs": ["/opt/amazon/efa/lib64"],
         # config_machines.xml is the one CIME file that genuinely differs per cloud, so
         # each cloud keeps its own beside its playbooks rather than in the shared role:
         # GCP is the cesm-mpirun wrapper over Cloud RDMA, AWS is OpenMPI over EFA.
