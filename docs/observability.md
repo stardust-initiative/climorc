@@ -149,7 +149,7 @@ nothing grows with simulated time except the two progress lines per model day.
 **Only recent data is shipped.** On its first run on a cluster with history, the
 collector skips files untouched for 7 days, and nothing older than 13 days leaves
 the controller on either cloud (CloudWatch refuses entries over 14 days old, and its
-exporter would drop the whole batch, recent lines included). A cluster's older runs
+exporter would retry the whole batch, writing its accepted entries again). A cluster's older runs
 stay on Lustre and in the object store; this is a monitoring feed, not an archive.
 
 ## Looking at it
