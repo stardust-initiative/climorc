@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Coupler memory reaches the cloud's logs.** CESM prints its memory highwater as
+  `-0.00 MB` on our images, which the collector's pattern did not accept, so every
+  `cesm_progress` memory line shipped without `model_date`, `highwater_mb` or `usage_mb`,
+  on both clouds. Use `usage_mb` where the highwater is zero. Run `cluster configure` to
+  pick up the fix.
+
 ## [0.5.1] - 2026-12-17
 
 ### Fixed

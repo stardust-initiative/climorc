@@ -290,7 +290,7 @@ receivers:
       - type: regex_parser
         id: memory
         if: 'body matches "memory_write"'
-        regex: 'memory_write: model date =\s*(?P<model_date>\d+)\s+(?P<model_sec>\d+)\s+memory =\s*(?P<highwater_mb>[\d.]+) MB \(highwater\)\s+(?P<usage_mb>[\d.]+) MB \(usage\)'
+        regex: 'memory_write: model date =\s*(?P<model_date>\d+)\s+(?P<model_sec>\d+)\s+memory =\s*(?P<highwater_mb>-?[\d.]+) MB \(highwater\)\s+(?P<usage_mb>-?[\d.]+) MB \(usage\)'
       - {type: add, field: attributes.kind, value: tstamp, if: 'body matches "tStamp_write"'}
       - {type: add, field: attributes.kind, value: memory, if: 'body matches "memory_write"'}
       - type: regex_parser
