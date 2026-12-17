@@ -361,8 +361,8 @@ processors:
       - {key: host.name, value: "${env:NODE_NAME}", action: upsert}
 
   # Nothing older than 13 days leaves the controller. CloudWatch refuses entries over
-  # 14 days old and the exporter then retries and drops the whole batch, recent
-  # entries with it. Old lines come from the first collector run on a cluster with
+  # 14 days old and the exporter then retries the whole batch, writing its accepted
+  # entries again on every try. Old lines come from the first collector run on a cluster with
   # history (the receivers skip files untouched for 7 days, `exclude_older_than`,
   # but a live CaseStatus keeps every line since the case began) and from the first
   # sacct pass. Same on both clouds, so they carry the same data.
