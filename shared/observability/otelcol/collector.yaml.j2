@@ -84,6 +84,7 @@ receivers:
   filelog/job_records:
     include: [/var/log/climorc/job-records.jsonl, /var/log/climorc/job-records.jsonl.1]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     operators:
       - type: json_parser
@@ -97,6 +98,7 @@ receivers:
   filelog/cesm_casestatus:
     include: [/shared/cesm/cases/*/CaseStatus]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     include_file_path: true
     operators:
@@ -122,6 +124,7 @@ receivers:
     include:
       - /shared/cesm/logs/*.log
       - /var/log/cesm-init.log
+    exclude_older_than: 168h
     storage: file_storage
     operators:
       - type: add
@@ -134,6 +137,7 @@ receivers:
   filelog/cesm_build:
     include: [/shared/cesm/logs/detailed/builds/*.bldlog.*]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     operators:
@@ -148,6 +152,7 @@ receivers:
   filelog/cesm_timing:
     include: [/shared/cesm/cases/*/timing/cesm_timing.*]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 60s
     operators:
@@ -167,6 +172,7 @@ receivers:
   filelog/darshan:
     include: [/shared/cesm/logs/darshan-parsed/*.log]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 60s
     operators:
@@ -185,6 +191,7 @@ receivers:
   filelog/cesm_event_cam_history:
     include: [/shared/cesm/logs/detailed/runs/*/atm.log.*]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
@@ -210,6 +217,7 @@ receivers:
   filelog/cesm_event_cism_write:
     include: [/shared/cesm/logs/detailed/runs/*/cesm.log.*]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
@@ -235,6 +243,7 @@ receivers:
   filelog/cesm_event_mem:
     include: [/shared/cesm/logs/detailed/runs/*/cesm.log.*]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
@@ -266,6 +275,7 @@ receivers:
       - /shared/cesm/CESM2.*/output/*/run/cpl.log.*
     exclude: ["**/*.gz"]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
@@ -307,6 +317,7 @@ receivers:
       - /shared/cesm/CESM2.*/output/*/run/ocn.log.*
     exclude: ["**/*.gz"]
     start_at: beginning
+    exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
@@ -348,6 +359,18 @@ processors:
       - {key: cloud, value: "${env:CLOUD}", action: upsert}
       - {key: role, value: controller, action: upsert}
       - {key: host.name, value: "${env:NODE_NAME}", action: upsert}
+
+  # Nothing older than 13 days leaves the controller. CloudWatch refuses entries over
+  # 14 days old and the exporter then retries and drops the whole batch, recent
+  # entries with it. Old lines come from the first collector run on a cluster with
+  # history (the receivers skip files untouched for 7 days, `exclude_older_than`,
+  # but a live CaseStatus keeps every line since the case began) and from the first
+  # sacct pass. Same on both clouds, so they carry the same data.
+  filter/too_old:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'time_unix_nano > 0 and time_unix_nano < UnixNano(Now()) - 1123200000000000'
 
   # One event per signature per file per minute, carrying `log_count`.
   logdedup:
@@ -442,15 +465,15 @@ service:
   pipelines:
     logs:
       receivers: [filelog/cesm_casestatus, filelog/cesm_logs, filelog/cesm_build, filelog/cesm_timing, filelog/darshan, filelog/cesm_event_cam_history, filelog/cesm_event_cism_write, filelog/cesm_event_mem, filelog/cesm_progress]
-      processors: [resource, batch]
+      processors: [filter/too_old, resource, batch]
       exporters: [{{ 'googlecloud/logs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/logs' }}]
     logs/errors:
       receivers: [filelog/cesm_errors]
-      processors: [logdedup, resource, batch]
+      processors: [filter/too_old, logdedup, resource, batch]
       exporters: [{{ 'googlecloud/logs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/logs' }}]
     logs/jobs:
       receivers: [filelog/job_records]
-      processors: [resource, batch]
+      processors: [filter/too_old, resource, batch]
       exporters: [{{ 'googlecloud/jobs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/jobs' }}]
     metrics:
 {% if otel_cloud == 'aws' %}

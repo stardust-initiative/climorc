@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
+### Fixed
+
+- **The collector's first run on a cluster with history no longer loses recent data.**
+  It read every CESM log on `/shared` from the beginning, and CloudWatch refuses
+  entries over 14 days old; the exporter then retried and dropped each whole batch,
+  this week's lines with the old ones (about 1,900 batches in an hour on a cluster with
+  months of runs). File receivers now skip files untouched for 7 days, and every logs
+  pipeline drops records older than 13 days before export, on both clouds.
+
 ## [0.5.0] - 2026-12-16
 
 ### Changed
