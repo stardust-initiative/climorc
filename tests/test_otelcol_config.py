@@ -142,6 +142,9 @@ def test_progress_is_parsed_from_the_live_coupler_log(config):
     m = re.search(ops["memory"]["regex"], memory).groupdict()
     assert (t["model_date"], t["dt"], t["wall_clock"]) == ("00010102", "22.10", "2026-12-16 10:01:00")
     assert (m["highwater_mb"], m["usage_mb"]) == ("1234.56", "567.89")
+    # What CESM 2.1.5 prints on both clouds' images: no highwater, as a negative zero.
+    m = re.search(ops["memory"]["regex"], memory.replace("   1234.56", "     -0.00")).groupdict()
+    assert (m["highwater_mb"], m["usage_mb"]) == ("-0.00", "567.89")
     path = re.search(
         ops["progress_case_from_path"]["regex"], "/shared/cesm/CESM2.2.0/output/b1850.f09/run/cpl.log.261216-100000"
     ).groupdict()
