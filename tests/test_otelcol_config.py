@@ -84,7 +84,22 @@ def test_error_events_are_deduplicated(config):
     """A NaN storm is thousands of lines; it must stay one event per minute."""
     errors = config["service"]["pipelines"]["logs/errors"]
     assert errors["receivers"] == ["filelog/cesm_errors"]
-    assert errors["processors"][0] == "logdedup"
+    assert errors["processors"][:2] == ["filter/too_old", "logdedup"]
+
+
+def test_nothing_older_than_cloudwatch_accepts_is_exported(config):
+    """CloudWatch refuses entries over 14 days old, and the exporter then drops the
+    whole batch with them: every logs pipeline filters them first, and every file
+    receiver skips files untouched for a week (a cluster's history on first run)."""
+    too_old = config["processors"]["filter/too_old"]["logs"]["log_record"]
+    assert too_old == ["time_unix_nano > 0 and time_unix_nano < UnixNano(Now()) - 1123200000000000"]
+    assert 1123200000000000 == 13 * 24 * 3600 * 10**9
+    for name, pipeline in config["service"]["pipelines"].items():
+        if name.startswith("logs"):
+            assert pipeline["processors"][0] == "filter/too_old", name
+    for name, receiver in config["receivers"].items():
+        if name.startswith("filelog/"):
+            assert receiver.get("exclude_older_than") == "168h", name
 
 
 def test_raw_run_logs_are_not_shipped(config):

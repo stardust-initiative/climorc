@@ -146,6 +146,12 @@ stream, which keeps queries over them cheap. Metrics have a fixed series count.
 Nothing here grows with the number of finished jobs except the job records, and
 nothing grows with simulated time except the two progress lines per model day.
 
+**Only recent data is shipped.** On its first run on a cluster with history, the
+collector skips files untouched for 7 days, and nothing older than 13 days leaves
+the controller on either cloud (CloudWatch refuses entries over 14 days old, and its
+exporter would drop the whole batch, recent lines included). A cluster's older runs
+stay on Lustre and in the object store; this is a monitoring feed, not an archive.
+
 ## Looking at it
 
 **GCP.** Logs Explorer: `logName="projects/<project>/logs/climorc" labels.cluster="<cluster>" labels.stream="cesm_error"`.
