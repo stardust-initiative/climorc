@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **GCP nodes no longer update their own packages.** The image masks Rocky's
+  `dnf-makecache` and `dnf-automatic` timers, which ran on compute nodes in the middle
+  of jobs, with `apply_updates = yes`. Every node now runs exactly the packages of its
+  image, so security fixes arrive only with a rebuilt image and a redeploy. Takes effect
+  on clusters deployed from an image built with this release.
+
 ### Fixed
+
+- **sackd no longer fails in a loop on GCP nodes.** The image enabled `sackd`, which is
+  for login nodes only, on every node. Without a `--conf-server` it timed out and
+  restarted every ~90 s for the life of each node, about two-thirds of the syslog that
+  compute nodes shipped to Cloud Logging. slurm-gcp still enables it on login nodes.
+  Also takes effect only with a rebuilt image.
 
 - **Coupler memory reaches the cloud's logs.** CESM prints its memory highwater as
   `-0.00 MB` on our images, which the collector's pattern did not accept, so every
