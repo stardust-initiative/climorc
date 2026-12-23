@@ -66,10 +66,17 @@ def terraform_init_cmd(dep: Path) -> list[str]:
     # that reloads climorc.config still sees the current settings instance.
     settings = climorc.config.settings
     cmd.append(f"-backend-config=bucket={settings.terraform.state_bucket}")
-    if backend_type(dep) == "s3" and settings.aws.default_profile:
-        # Empty profile = default credential chain; passing profile="" would
-        # instead make Terraform look for a profile literally named "".
-        cmd.append(f"-backend-config=profile={settings.aws.default_profile}")
+    if backend_type(dep) == "s3":
+        # backend.tf names the cluster's own region, but the one state bucket lives in
+        # one region, and S3 answers any other with a 301 that Terraform does not
+        # follow: a cluster outside the bucket's region could not even init.
+        state_region = settings.terraform.state_region or settings.aws.default_region
+        if state_region:
+            cmd.append(f"-backend-config=region={state_region}")
+        if settings.aws.default_profile:
+            # Empty profile = default credential chain; passing profile="" would
+            # instead make Terraform look for a profile literally named "".
+            cmd.append(f"-backend-config=profile={settings.aws.default_profile}")
     return cmd
 
 

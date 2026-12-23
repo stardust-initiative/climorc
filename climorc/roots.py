@@ -17,10 +17,12 @@ Now each one is rendered on demand into ``<workspace>/roots/<path>``:
 * Values climorc already knows are written to ``climorc.auto.tfvars`` (bucket-sync's
   registry path, a cluster's name and project).
 
-A few roots are templates applied once per cluster: the per-cluster cost root
-``<cloud>/cost-monitoring/deployments/cluster`` becomes ``<cloud>-cost-<alias>`` for every
-cluster in clusters.yaml, each rendered into its own directory with its own state
-prefix (written to ``climorc.backend.hcl``).
+A few roots are templates applied once per cluster or per region: the per-cluster cost
+root ``<cloud>/cost-monitoring/deployments/cluster`` becomes ``<cloud>-cost-<alias>`` for
+every cluster in clusters.yaml, and the ParallelCluster API root
+``aws/terraform/pcluster-api/region`` becomes ``aws-pcluster-api-<region>`` for every
+region an AWS cluster is in. Each renders into its own directory with its own state
+location (written to ``climorc.backend.hcl``).
 
 Every root here has a remote backend, so nothing authoritative lives in the workspace
 and deleting it costs a re-render, as for clusters. A root without one would keep its
@@ -52,6 +54,9 @@ _GENERATED = ("climorc.auto.tfvars", "climorc.backend.hcl")
 
 #: Cost deployment directory that is a per-cluster template, not a root of its own.
 CLUSTER_TEMPLATE = "cluster"
+
+#: The ParallelCluster API root: a template rendered once per AWS cluster region.
+PCLUSTER_API_TEMPLATE = "aws/terraform/pcluster-api/region"
 
 _SOURCE_RE = re.compile(r'^\s*source\s*=\s*"(\.{1,2}/[^"]+)"', re.MULTILINE)
 _BACKEND_RE = re.compile(r'^\s*backend\s+"(\w+)"', re.MULTILINE)
@@ -157,6 +162,33 @@ def _cluster_configs(cloud: str) -> dict[str, dict]:
         return {}
 
 
+def _pcluster_api_roots() -> list[Root]:
+    """One ``aws-pcluster-api-<region>`` per region an AWS cluster is in.
+
+    The API stack is per region and shared by every cluster there, so it is its own
+    root rather than part of a cluster's state, which a cluster destroy would take with
+    it. climorc fills the region and profile; nothing else needs an input.
+    """
+    if not (tool_root() / PCLUSTER_API_TEMPLATE / "main.tf").is_file():
+        return []
+    by_region: dict[str, str | None] = {}
+    for cfg in _cluster_configs("aws").values():
+        region = cfg.get("region")
+        if region and region not in by_region:
+            by_region[region] = cfg.get("profile")
+    return [
+        Root(
+            f"aws-pcluster-api-{region}",
+            PCLUSTER_API_TEMPLATE,
+            f"ParallelCluster API stack in {region}",
+            instance=region,
+            state_prefix=f"aws/pcluster-api/{region}",
+            auto=tuple((k, v) for k, v in {"aws_region": region, "aws_profile": profile}.items() if v),
+        )
+        for region, profile in sorted(by_region.items())
+    ]
+
+
 def roots() -> dict[str, Root]:
     """Every hand-applied root, by name.
 
@@ -166,6 +198,7 @@ def roots() -> dict[str, Root]:
     clusters in clusters.yaml, never a root of its own.
     """
     found = {r.name: r for r in _fixed()}
+    found.update({r.name: r for r in _pcluster_api_roots()})
     for cloud in ("aws", "gcp"):
         base = tool_root() / cloud / "cost-monitoring" / "deployments"
         if not base.is_dir():
@@ -314,9 +347,13 @@ def render_root(name: str) -> Path:
             "# Written by climorc from your configuration. Edits are overwritten.\n" + tfvars_body(auto)
         )
     if root.state_prefix:
+        # gcs takes a prefix (a folder); s3 takes the object's key.
+        if root.backend() == "s3":
+            assignment = f'key = "{root.state_prefix}/terraform.tfstate"'
+        else:
+            assignment = f'prefix = "{root.state_prefix}"'
         (dest / "climorc.backend.hcl").write_text(
-            "# Written by climorc: this root's own state prefix. Edits are overwritten.\n"
-            f'prefix = "{root.state_prefix}"\n'
+            f"# Written by climorc: this root's own state location. Edits are overwritten.\n{assignment}\n"
         )
 
     return dest

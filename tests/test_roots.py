@@ -290,3 +290,54 @@ def test_an_operator_tfvars_value_is_not_overridden_by_a_derived_one(config_root
     auto = _auto(roots.render_root("bucket-sync"))
     assert "aws_region" not in auto
     assert "project_id" in auto, "keys the operator leaves unset are still filled"
+
+
+# --- the ParallelCluster API: one root per AWS region ----------------------------- #
+
+
+def _api_roots():
+    return {n: r for n, r in roots.roots().items() if n.startswith("aws-pcluster-api-")}
+
+
+def test_one_pcluster_api_root_per_aws_cluster_region():
+    """The API stack is per region, shared by every cluster there: never in a cluster's
+    own state, which a cluster destroy would take with it."""
+    import climorc.config
+
+    regions = {c["region"] for c in climorc.config.settings.aws.cluster_configs.values() if c.get("region")}
+    assert regions, "the example registry should define AWS clusters"
+    assert {r.instance for r in _api_roots().values()} == regions
+    assert set(_api_roots()) == {f"aws-pcluster-api-{r}" for r in regions}
+
+
+def test_pcluster_api_root_renders_with_an_s3_key_and_its_region(config_root):
+    name, root = next(iter(sorted(_api_roots().items())))
+    dep = roots.render_root(name)
+    assert dep == roots.workspace_root() / "roots" / "aws" / "terraform" / "pcluster-api" / root.instance
+    # s3 takes an object key, not gcs's prefix.
+    backend = (dep / "climorc.backend.hcl").read_text()
+    assert f'key = "aws/pcluster-api/{root.instance}/terraform.tfstate"' in backend
+    assert "prefix" not in backend.split("\n", 1)[1]
+    assert f"-backend-config={dep / 'climorc.backend.hcl'}" in terraform_init_cmd(dep)
+    assert re.search(rf'^aws_region\s+= "{root.instance}"$', _auto(dep), re.MULTILINE), _auto(dep)
+
+
+def test_pcluster_api_cannot_take_admin_iam_by_default():
+    text = (tool_root() / roots.PCLUSTER_API_TEMPLATE / "variables.tf").read_text()
+    block = text[text.index('variable "enable_iam_admin_access"') :]
+    assert re.search(r"default\s*=\s*false", block.split("}", 1)[0])
+
+
+def test_pcluster_versions_agree():
+    """API stack, cluster and AMI must be the same ParallelCluster version, or a
+    cluster create fails ('This AMI was created with X, but is trying to be used with Y')."""
+
+    def default(path, var):
+        text = (tool_root() / path).read_text()
+        block = text[text.index(f'variable "{var}"') :].split("}", 1)[0]
+        return re.search(r'default\s*=\s*"([^"]+)"', block).group(1)
+
+    api = default(f"{roots.PCLUSTER_API_TEMPLATE}/variables.tf", "pcluster_version")
+    cluster = default("aws/terraform/cesm-hpc/deployment-main.tf", "pcluster_version")
+    ami = default("aws/bakery/cesm-hpc/cesm-slurm.pkr.hcl", "parallelcluster_version")
+    assert api == cluster == ami, (api, cluster, ami)

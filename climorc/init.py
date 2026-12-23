@@ -305,7 +305,10 @@ def aws_init(
                 ["aws", "cloudformation", "describe-stacks", "--stack-name", "ParallelClusterApi", "--region", region],
                 env,
             ),
-            "see 'ParallelCluster API' in aws/terraform/cesm-hpc/README.md (one CloudFormation stack per region)",
+            # The root exists once clusters.yaml has a cluster in the region, so the
+            # hint comes after `clusters add`; the stack is first needed at deploy.
+            f"once a cluster in {region} is in clusters.yaml: climorc tf apply aws-pcluster-api-{region} "
+            "(one stack per region, shared by its clusters)",
         )
     else:
         console.print("  [dim]-[/dim] ParallelCluster API stack: pass --region to check it")

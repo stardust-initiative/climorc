@@ -472,8 +472,14 @@ org-specific state bucket is supplied at `init` time.
 ```
 terraform -chdir=<root> init -input=false \
   -backend-config=bucket=<prefix>-tfstate \
+  [-backend-config=region=<state bucket region>]           # s3 backends only
   [-backend-config=profile=<CLIMORC_AWS_DEFAULT_PROFILE>]   # s3 backends only
 ```
+
+One S3 state bucket serves every AWS cluster, whatever its region, and S3 refuses a
+request sent to the wrong region. So the backend's region is the bucket's, not the
+cluster's: the default AWS cluster's region, where `climorc aws init` has you create
+the bucket. Set `CLIMORC_TF_STATE_REGION` if the bucket is somewhere else.
 
 On GCP the CLI exports the same value as `TFSTATE_BUCKET`, so `deploy.sh` places
 the **gcluster** (cluster-layer) state in that bucket too — both state layers
@@ -484,7 +490,8 @@ in `.env` and everything above follows it.
 
 ### Roots that are not clusters
 
-`bucket-sync`, the cost roots and `gcp-workstations` go through
+`bucket-sync`, the cost roots, the per-region ParallelCluster API
+(`aws-pcluster-api-<region>`) and `gcp-workstations` go through
 `climorc tf {plan,apply} <root>`, which passes the same backend settings. Their inputs
 live in `terraform/<root>/` in your config root ([config-repo.md](config-repo.md#terraform-you-apply-by-hand)).
 

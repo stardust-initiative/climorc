@@ -114,8 +114,9 @@ aws s3api create-bucket --bucket acme-tfstate --region <region> \
   --create-bucket-configuration LocationConstraint=<region> --profile acme
 ```
 
-AWS also needs the ParallelCluster API stack (`ParallelClusterApi`); Terraform reads
-its user role from the stack, so you never copy the ARN. If you use the repo's account bootstrap
+AWS also needs the ParallelCluster API stack (`ParallelClusterApi`), one per region:
+after `climorc clusters add`, `climorc tf apply aws-pcluster-api-<region>` creates it.
+Terraform reads its user role from the stack, so you never copy the ARN. If you use the repo's account bootstrap
 (`aws/terraform/` — GitHub-OIDC runner role + IAM Identity Center admin), copy
 its `terraform.tfvars.example` and apply it; otherwise create the role per the
 AWS README. This is the one AWS step with a real account-IAM prerequisite.

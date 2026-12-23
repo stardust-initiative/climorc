@@ -57,17 +57,24 @@ unzip packer.zip && sudo mv packer /usr/local/bin/
 
 ### 2. ParallelCluster API
 
-Deploy the ParallelCluster API CloudFormation stack:
+Every region needs one ParallelCluster API stack (an API Gateway, a Lambda and their
+IAM roles), shared by all the clusters there. It is a Terraform root of its own, so
+destroying a cluster never takes it away from the others: once clusters.yaml has a
+cluster in the region,
 
 ```bash
-aws cloudformation create-stack \
-  --stack-name ParallelClusterApi \
-  --template-url https://parallelcluster.s3.amazonaws.com/parallelcluster/3.10.0/api/parallelcluster-api.yaml \
-  --capabilities CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND \
-  --parameters ParameterKey=EnableIamAdminAccess,ParameterValue=true
+climorc tf plan  aws-pcluster-api-<region>
+climorc tf apply aws-pcluster-api-<region>
+```
 
-# Wait for stack creation
-aws cloudformation wait stack-create-complete --stack-name ParallelClusterApi
+It deploys AWS's template for the same ParallelCluster version as the clusters and
+the AMI (3.14.1; a test keeps the three in step), with IAM admin access off. A stack
+created by hand earlier can be adopted instead of recreated:
+
+```bash
+climorc tf init aws-pcluster-api-<region>
+terraform -chdir=$(climorc tf render aws-pcluster-api-<region>) \
+  import aws_cloudformation_stack.pcluster_api ParallelClusterApi
 ```
 
 ### 3. Terraform State Bucket
@@ -240,8 +247,8 @@ mount | grep fsx
 # Destroy a dev cluster (detaches its data bucket first; prod has no destroy path)
 climorc aws cluster destroy <alias>
 
-# Delete ParallelCluster API (optional)
-aws cloudformation delete-stack --stack-name ParallelClusterApi
+# Delete the region's ParallelCluster API (only once no cluster in the region is left)
+climorc tf destroy aws-pcluster-api-<region>
 ```
 
 ## References

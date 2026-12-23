@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The ParallelCluster API is a Terraform root.** `aws-pcluster-api-<region>`, one per
+  region with an AWS cluster in clusters.yaml, creates the region's API stack (same
+  ParallelCluster version as the clusters and the AMI, IAM admin access off) with its
+  own state, so no cluster's destroy can take it away. `climorc aws init` points at it
+  instead of a hand-run CloudFormation command. A stack created by hand can be imported
+  (aws/terraform/cesm-hpc/README.md).
+
 ### Fixed
+
+- **AWS clusters outside the state bucket's region can deploy.** The S3 backend took
+  the cluster's region, and S3 answers a request to the wrong region with a 301, so
+  `terraform init` failed for any cluster outside the bucket's region. Init now passes
+  the bucket's region: the default AWS cluster's, or `CLIMORC_TF_STATE_REGION`.
 
 - **Coupler memory reaches the cloud's logs.** CESM prints its memory highwater as
   `-0.00 MB` on our images, which the collector's pattern did not accept, so every

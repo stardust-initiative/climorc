@@ -87,6 +87,32 @@ class TestTerraformInitCmd:
         mocker.patch.object(climorc.config.settings.aws, "default_profile", "acme")
         assert "-backend-config=profile=acme" in terraform_init_cmd(tmp_path)
 
+    def test_s3_state_region_is_the_buckets_not_the_clusters(self, tmp_path, mocker):
+        """backend.tf carries the cluster's region; the state bucket may be elsewhere,
+        and S3 refuses a request to the wrong region (301), so init overrides it."""
+        import climorc.config
+        from climorc.common.lifecycle import terraform_init_cmd
+
+        (tmp_path / "backend.tf").write_text(
+            'terraform {\n  backend "s3" {\n    key = "x"\n    region = "xx-west-1"\n  }\n}\n'
+        )
+        mocker.patch.object(climorc.config.settings.aws, "default_region", "xx-north-1")
+        mocker.patch.object(climorc.config.settings.terraform, "state_region", None)
+        assert "-backend-config=region=xx-north-1" in terraform_init_cmd(tmp_path)
+
+        mocker.patch.object(climorc.config.settings.terraform, "state_region", "xx-south-2")
+        cmd = terraform_init_cmd(tmp_path)
+        assert "-backend-config=region=xx-south-2" in cmd
+        assert "-backend-config=region=xx-north-1" not in cmd
+
+    def test_gcs_backend_gets_no_region(self, tmp_path, mocker):
+        import climorc.config
+        from climorc.common.lifecycle import terraform_init_cmd
+
+        (tmp_path / "backend.tf").write_text('terraform {\n  backend "gcs" {}\n}\n')
+        mocker.patch.object(climorc.config.settings.aws, "default_region", "xx-north-1")
+        assert not any(c.startswith("-backend-config=region=") for c in terraform_init_cmd(tmp_path))
+
     def test_empty_aws_profile_is_omitted(self, tmp_path, mocker):
         """profile="" would make Terraform look for a profile literally named ""."""
         import climorc.config
