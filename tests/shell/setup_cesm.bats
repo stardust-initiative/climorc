@@ -135,3 +135,11 @@ setup() {
     run grep -E 'CESM_WRITE_BASHRC' "${SCRIPT}"
     assert_success
 }
+
+@test "the final chown is fatal only as root; as the CESM user a foreign file only warns" {
+    local script="${REPO_ROOT}/shared/scripts/setup_cesm.sh"
+    run grep -E '^if \[ "\$\(id -u\)" -eq 0 \]; then' "${script}"
+    assert_success
+    run grep -E '^elif ! chown -R "\$\{CESM_USER\}:\$\{CESM_USER\}" "\$\{CESM_DATA_ROOT\}" 2>/dev/null; then' "${script}"
+    assert_success
+}

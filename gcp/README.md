@@ -328,13 +328,25 @@ Or use the climorc CLI:
 climorc gcp image build
 ```
 
+**Build, test, promote.** A build lands in `cesm-slurm-rocky9-test`, which dev
+clusters boot. Prod clusters boot `cesm-slurm-rocky9`, and their instance templates
+follow the family: every node they create boots its newest image. So an image
+reaches prod only once a dev cluster has run it:
+
+```bash
+climorc gcp image build                  # -> cesm-slurm-rocky9-test
+climorc gcp cluster deploy <alias>-dev   # then run docs/gcp-e2e-test.md on it
+climorc gcp image promote                # newest tested image -> cesm-slurm-rocky9 (asks first)
+```
+
 **Nodes never update their own packages.** The image masks Rocky's `dnf-makecache`
 and `dnf-automatic` timers, so the controller and every compute node run exactly the
 packages the image was built with, and nothing changes under a running job. The
-price is that **security fixes reach a cluster only through a new image**: rebuild it
-(`climorc gcp image build`) and redeploy the cluster onto it. A cluster keeps the
-packages of the image it was deployed from for as long as it lives. AWS behaves the
-same way: ParallelCluster turns off Ubuntu's unattended upgrades on its AMIs.
+price is that **security fixes reach a cluster only through a new image**: build,
+test and promote it as above. Compute nodes a prod cluster creates after the promote
+boot it; the controller keeps the image it was deployed from until the cluster is
+redeployed. AWS behaves the same way: ParallelCluster turns off Ubuntu's unattended
+upgrades on its AMIs, and a cluster keeps its AMI for life.
 
 ### 2. Register the Cluster and Deploy Base Infrastructure
 

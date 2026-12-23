@@ -155,7 +155,6 @@ def aws_tfvars(cfg: dict, *, prefix: str = "") -> dict:
             {k: q[k] for k in ("name", "compute_resource", "instance_type", "min_count", "max_count")}
             for q in cfg["aws_queues"]
         ],
-        "key_name": cfg["key_name"],
         "s3_data_bucket": cfg["s3_bucket"],
         "scripts_checksums_secret_name": cfg["scripts_checksums_secret_name"],
         "secret_names": cfg["secret_names"],
@@ -166,6 +165,12 @@ def aws_tfvars(cfg: dict, *, prefix: str = "") -> dict:
         "image": "custom_ami_id",
     }
     values.update({tf: cfg[key] for key, tf in optional.items() if cfg.get(key)})
+    # Keyless unless the entry names a key; then the cluster creates that key pair
+    # from ~/.ssh/<key>.pub (or reuses the account owner's, below).
+    if cfg.get("key_name"):
+        values["key_name"] = cfg["key_name"]
+    else:
+        values["create_key_pair"] = False
     if cfg.get("accounting"):
         values.update({"create_accounting_db": True, "enable_slurm_accounting": True})
     if cfg.get("workstation_role", registry.AWS_WORKSTATION_ROLE) != registry.AWS_WORKSTATION_ROLE:

@@ -50,8 +50,21 @@ hand**: if the CLI cannot express something, say so.
    short name; buckets are `<prefix>-*`) and the GCP project or AWS profile.
    Ask the user for whichever is missing; init says so when it errors.
    - A ✗ on credentials: ask the user to log in (see Rules), then rerun init.
-   - A ✗ on the state bucket or the API stack: show the printed command, and
-     run it only once the user agrees. Then rerun init until every check is ✓.
+   - A ✗ on the state bucket: show the printed command, and run it only once
+     the user agrees. Then rerun init.
+   - A ✗ on the ParallelCluster API stack (AWS, one per region): it is the
+     Terraform root `aws-pcluster-api-<region>`, which exists once clusters.yaml
+     has a cluster in the region. Leave it for step 5.
+   - A ✗ on the CESM AMI (AWS; AMIs are regional): show
+     `climorc aws image copy --to-region <region>` and run it once the user agrees,
+     before step 4, so `clusters add` writes the copy into the entry. It waits until
+     the AMI is available (often 15–30 min).
+   - A ✗ on a deploy key (AWS; secrets are regional): show
+     `climorc aws deploy-key replicate --to-region <region>` and run it once the user
+     agrees. Without it the cluster deploys, but `apply-cesm-mods` cannot clone.
+
+   AWS checks the region only when given one: once the user has named a region or
+   zone, rerun `climorc aws init --region <region>`.
 
 3. **Choose the zone.** If the user named a zone, use it. If they named a
    region, run
@@ -84,7 +97,16 @@ hand**: if the CLI cannot express something, say so.
 
 5. **Show it.** Run `climorc clusters show <alias>` and summarise for the user:
    the zone, the partitions (the default first), the cluster name and the
-   bucket. Ask whether to deploy.
+   bucket. On AWS, if init showed the API stack missing, run
+   `climorc tf plan aws-pcluster-api-<region>`, show the plan, and apply it
+   (`climorc tf apply aws-pcluster-api-<region>`) only once the user agrees.
+   Ask whether to deploy.
+
+   **No SSH key.** Every connection is SSM (`climorc aws cesm ssh`), so a new
+   AWS cluster has no key pair, and there is nothing to ask about one. Only if
+   the user asks for key-based SSH: they set `key_name:` on the entry and keep
+   the public key at `~/.ssh/<key_name>.pub`, which the deploy imports. A key
+   cannot be added to or removed from a running cluster.
 
 6. **Deploy**, once the user agrees:
 
@@ -96,6 +118,11 @@ hand**: if the CLI cannot express something, say so.
    it fails, report the step and the error, and stop. Don't destroy anything;
    offer `climorc <cloud> cluster destroy <alias>` only if the user asks to
    clean up.
+
+   A GCP dev cluster boots the test image family (`<family>-test`), where
+   `climorc gcp image build` publishes; a prod cluster boots the family itself, which
+   gets an image only through `climorc gcp image promote`. If the deploy finds no
+   image in the family, say so and stop: building (or promoting) is the user's call.
 
 7. **Done.** Tell the user the alias, and that commands without `--cluster`
    use the cloud's default cluster (`climorc clusters list` marks it).

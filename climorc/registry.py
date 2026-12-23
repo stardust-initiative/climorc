@@ -65,6 +65,14 @@ DEFAULT_CONTROLLER_MACHINE_TYPE = "c3-standard-8"
 #: The Packer bakery's output family (gcp/bakery/cesm-hpc). Rocky 9 / slurm-gcp 6.12
 #: images live here; the Rocky 8 `cesm-slurm` family is retired (issue #91).
 DEFAULT_GCP_IMAGE_FAMILY = "cesm-slurm-rocky9"
+#: Builds land in ``<family>-test`` and dev clusters boot it. Prod clusters boot the
+#: family itself, which their instance templates follow (every new node boots its
+#: newest image), so an image reaches it only once tested: `climorc gcp image promote`.
+GCP_TEST_FAMILY_SUFFIX = "-test"
+
+
+def gcp_test_family(family: str) -> str:
+    return family if family.endswith(GCP_TEST_FAMILY_SUFFIX) else family + GCP_TEST_FAMILY_SUFFIX
 
 
 #: How a registry derives the names of each cluster's own resources, set by the top-level
@@ -490,7 +498,9 @@ def normalize_gcp(
         "max_nodes": max_nodes,
         "controller_machine_type": entry.get("controller") or DEFAULT_CONTROLLER_MACHINE_TYPE,
         # The custom image family every controller and compute node boots from (#238).
-        "image_family": entry.get("image_family") or image_family or DEFAULT_GCP_IMAGE_FAMILY,
+        # Dev boots images under test, prod the promoted ones; `image_family:` wins.
+        "image_family": entry.get("image_family")
+        or (gcp_test_family if dev else str)(image_family or DEFAULT_GCP_IMAGE_FAMILY),
         # The VPC may predate the naming convention on an existing cluster, so it can
         # be named rather than derived; the subnet does follow the deployment name.
         "network_name": entry.get("network") or f"cesm-vpc-{scope}",
@@ -617,11 +627,16 @@ AWS_BASE_SECRETS: tuple[str, ...] = ()
 AWS_WORKSTATION_ROLE = "ParallelClusterS3Access"
 
 
+def cesm_mods_secret_names(mods: dict | None) -> list[str]:
+    """The deploy-key secrets a ``cesm_mods`` block names: the default repo's, then each alias's."""
+    mods = mods or {}
+    names = [mods.get("secret"), *(a.get("secret") for a in (mods.get("aliases") or {}).values())]
+    return list(dict.fromkeys(n for n in names if n))
+
+
 def _aws_secret_names(cfg: dict, extra) -> list[str]:
     """Secrets the head node may read: cesm_mods deploy keys, the base set, then `secrets:`."""
-    mods = cfg.get("cesm_mods") or {}
-    names = [mods.get("secret"), *(a.get("secret") for a in (mods.get("aliases") or {}).values())]
-    names += [*AWS_BASE_SECRETS, *(extra or [])]
+    names = [*cesm_mods_secret_names(cfg.get("cesm_mods")), *AWS_BASE_SECRETS, *(extra or [])]
     return list(dict.fromkeys(n for n in names if n))
 
 
@@ -743,7 +758,10 @@ def normalize_aws(
         or (f"cesm-hpc-{ident}" if zonal else ("cesm-hpc-dev" if dev else "cesm-hpc")),
         "scripts_checksums_secret_name": entry.get("scripts_checksums_secret_name")
         or f"{cluster_name}-scripts-checksums",
-        "key_name": entry.get("key_name") or f"{prefix}-cesm-parallelcluster",
+        # No key by default: every connection is SSM (keyless), and ParallelCluster
+        # needs no key pair. A cluster created with one keeps it (ParallelCluster cannot
+        # change a head node's key), so such an entry pins `key_name:`.
+        "key_name": entry.get("key_name") or "",
         # ParallelCluster state lives under the suffix-free key for prod; changing the
         # derivation would orphan existing clusters' state.
         "backend_key": entry.get("backend_key") or f"aws/cesm-hpc/{ident}/terraform.tfstate",

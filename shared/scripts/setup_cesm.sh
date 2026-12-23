@@ -418,7 +418,15 @@ fi
 # -----------------------------------------------------------------------------
 
 echo "Setting ownership for ${CESM_USER}..."
-chown -R "${CESM_USER}:${CESM_USER}" "${CESM_DATA_ROOT}"
+if [ "$(id -u)" -eq 0 ]; then
+    chown -R "${CESM_USER}:${CESM_USER}" "${CESM_DATA_ROOT}"
+elif ! chown -R "${CESM_USER}:${CESM_USER}" "${CESM_DATA_ROOT}" 2>/dev/null; then
+    # Not root (AWS runs this as the CESM user): it cannot take files root owns, such
+    # as init_cesm.sh's CESM_INSTALL_FAILED sentinel from an earlier attempt. The
+    # checkout itself is done and verified by now, so this must not fail the install.
+    echo "Warning: some files under ${CESM_DATA_ROOT} are not ${CESM_USER}'s and could not be changed:"
+    find "${CESM_DATA_ROOT}" ! -user "${CESM_USER}" -print 2>/dev/null | head -5
+fi
 
 # -----------------------------------------------------------------------------
 # Summary

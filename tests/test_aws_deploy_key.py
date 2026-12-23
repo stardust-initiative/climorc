@@ -79,3 +79,28 @@ def test_put_failure_exits_1(mocker, tmp_path):
     result = runner.invoke(app, ["aws", "deploy-key", "create", "--file", str(key)])
     assert result.exit_code == 1
     assert "Storing deploy key failed" in result.output
+
+
+def test_replicate_every_cesm_mods_key_to_the_new_region(mocker):
+    mocker.patch("climorc.aws.deploy_key.check_aws_authentication")
+    mocker.patch("climorc.aws.deploy_key.registry_deploy_key_names", return_value=["k1", "k2"])
+    run_mock = mocker.patch("climorc.aws.deploy_key.run")
+    result = runner.invoke(
+        app, ["aws", "deploy-key", "replicate", "--to-region", "xx-west-1", "--region", "xx-north-1", "--profile", ""]
+    )
+    assert result.exit_code == 0, result.output
+    cmds = [c.args[0] for c in run_mock.call_args_list]
+    assert [c[c.index("--secret-id") + 1] for c in cmds] == ["k1", "k2"]
+    for c in cmds:
+        assert c[:3] == ["aws", "secretsmanager", "replicate-secret-to-regions"]
+        assert "Region=xx-west-1" in c and c[c.index("--region") + 1] == "xx-north-1"
+        # The value never passes through climorc: no get-secret-value anywhere.
+        assert "get-secret-value" not in c
+
+
+def test_registry_deploy_key_names_come_from_cesm_mods():
+    from climorc.registry import cesm_mods_secret_names
+
+    mods = {"secret": "a", "aliases": {"x": {"url": "u", "secret": "b"}, "y": {"url": "v"}, "z": {"secret": "a"}}}
+    assert cesm_mods_secret_names(mods) == ["a", "b"]
+    assert cesm_mods_secret_names(None) == []
