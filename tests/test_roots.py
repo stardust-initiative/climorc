@@ -322,10 +322,16 @@ def test_pcluster_api_root_renders_with_an_s3_key_and_its_region(config_root):
     assert re.search(rf'^aws_region\s+= "{root.instance}"$', _auto(dep), re.MULTILINE), _auto(dep)
 
 
-def test_pcluster_api_cannot_take_admin_iam_by_default():
+def test_pcluster_api_creates_cluster_roles_but_only_attaches_climorcs_policies():
+    """ParallelCluster always creates roles of its own (head node, compute, cleanup
+    Lambda), so a cluster cannot deploy without IAM access; AWS scopes it to
+    role/parallelcluster/*. The extra grant attaches only climorc's cesm-* policies."""
     text = (tool_root() / roots.PCLUSTER_API_TEMPLATE / "variables.tf").read_text()
     block = text[text.index('variable "enable_iam_admin_access"') :]
-    assert re.search(r"default\s*=\s*false", block.split("}", 1)[0])
+    assert re.search(r"default\s*=\s*true", block.split("}", 1)[0])
+    main = (tool_root() / roots.PCLUSTER_API_TEMPLATE / "main.tf").read_text()
+    assert ":role/parallelcluster/*" in main and ":policy/cesm-*" in main
+    assert '"iam:CreateRole"' not in main and "Resource = \"*\"" not in main
 
 
 def test_pcluster_versions_agree():

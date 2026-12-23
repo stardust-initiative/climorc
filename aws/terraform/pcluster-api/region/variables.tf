@@ -22,7 +22,7 @@ variable "stack_name" {
 }
 
 variable "enable_iam_admin_access" {
-  description = "Let the API's Lambda create and change IAM roles itself. Off: climorc's cluster module creates the cluster's roles, so the API never needs IAM admin."
+  description = "Let the API create each cluster's own IAM roles. ParallelCluster always creates some (head node, compute, cleanup Lambda), so a cluster cannot deploy without it. AWS scopes it to role/parallelcluster/* and to parallelcluster* policies."
   type        = bool
-  default     = false
+  default     = true
 }

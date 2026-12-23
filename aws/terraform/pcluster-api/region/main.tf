@@ -27,3 +27,33 @@ resource "aws_cloudformation_stack" "pcluster_api" {
     delete = "30m"
   }
 }
+
+# AWS's IAM admin policy lets the API attach only `parallelcluster*` policies to the
+# roles it creates. climorc's own policies (S3, FSx, head node, observability: all
+# named cesm-*) go on those roles too, through AdditionalIamPolicies, so allow
+# attaching exactly those, to exactly those roles.
+data "aws_caller_identity" "current" {}
+
+data "aws_lambda_function" "api" {
+  count         = var.enable_iam_admin_access ? 1 : 0
+  function_name = aws_cloudformation_stack.pcluster_api.outputs["ParallelClusterLambdaArn"]
+}
+
+resource "aws_iam_role_policy" "attach_climorc_policies" {
+  count = var.enable_iam_admin_access ? 1 : 0
+  name  = "climorc-attach-cluster-policies"
+  role  = element(split("/", data.aws_lambda_function.api[0].role), length(split("/", data.aws_lambda_function.api[0].role)) - 1)
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "AttachClimorcPoliciesToClusterRoles"
+      Effect   = "Allow"
+      Action   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+      Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/parallelcluster/*"
+      Condition = {
+        ArnLike = { "iam:PolicyARN" = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/cesm-*" }
+      }
+    }]
+  })
+}
