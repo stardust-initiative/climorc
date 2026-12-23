@@ -28,32 +28,46 @@ resource "aws_cloudformation_stack" "pcluster_api" {
   }
 }
 
-# AWS's IAM admin policy lets the API attach only `parallelcluster*` policies to the
-# roles it creates. climorc's own policies (S3, FSx, head node, observability: all
-# named cesm-*) go on those roles too, through AdditionalIamPolicies, so allow
-# attaching exactly those, to exactly those roles.
+# Two grants AWS's own policies lack, each limited to climorc's clusters (all named
+# cesm-*, as are climorc's IAM policies):
+#  - AWS's IAM admin policy attaches only `parallelcluster*` policies to the roles it
+#    creates; climorc's own (S3, FSx, head node, observability) go on them too, through
+#    AdditionalIamPolicies.
+#  - ParallelCluster copies the cluster's tags onto its CloudWatch alarms, and
+#    CloudFormation now refuses that without cloudwatch:TagResource, which AWS's
+#    policies do not grant: every new cluster rolled back on HeadNodeAlarm.
 data "aws_caller_identity" "current" {}
 
 data "aws_lambda_function" "api" {
-  count         = var.enable_iam_admin_access ? 1 : 0
   function_name = aws_cloudformation_stack.pcluster_api.outputs["ParallelClusterLambdaArn"]
 }
 
-resource "aws_iam_role_policy" "attach_climorc_policies" {
-  count = var.enable_iam_admin_access ? 1 : 0
-  name  = "climorc-attach-cluster-policies"
-  role  = element(split("/", data.aws_lambda_function.api[0].role), length(split("/", data.aws_lambda_function.api[0].role)) - 1)
+locals {
+  account     = data.aws_caller_identity.current.account_id
+  lambda_role = element(split("/", data.aws_lambda_function.api.role), length(split("/", data.aws_lambda_function.api.role)) - 1)
+  attach_statement = {
+    Sid      = "AttachClimorcPoliciesToClusterRoles"
+    Effect   = "Allow"
+    Action   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+    Resource = "arn:aws:iam::${local.account}:role/parallelcluster/*"
+    Condition = {
+      ArnLike = { "iam:PolicyARN" = "arn:aws:iam::${local.account}:policy/cesm-*" }
+    }
+  }
+  tag_alarms_statement = {
+    Sid      = "TagClusterAlarms"
+    Effect   = "Allow"
+    Action   = ["cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"]
+    Resource = "arn:aws:cloudwatch:${var.aws_region}:${local.account}:alarm:cesm-*"
+  }
+}
+
+resource "aws_iam_role_policy" "climorc_cluster_grants" {
+  name = "climorc-cluster-grants"
+  role = local.lambda_role
 
   policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid      = "AttachClimorcPoliciesToClusterRoles"
-      Effect   = "Allow"
-      Action   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-      Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/parallelcluster/*"
-      Condition = {
-        ArnLike = { "iam:PolicyARN" = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/cesm-*" }
-      }
-    }]
+    Version   = "2012-10-17"
+    Statement = concat([local.tag_alarms_statement], var.enable_iam_admin_access ? [local.attach_statement] : [])
   })
 }
