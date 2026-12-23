@@ -143,7 +143,7 @@ variable "prefix" {
 }
 
 variable "key_name" {
-  description = "EC2 key-pair name for SSH access. Empty composes {prefix}-cesm-parallelcluster."
+  description = "EC2 key-pair name for SSH to the head node. Empty: no key (access is SSM, keyless). A literal {prefix} is resolved."
   type        = string
   default     = ""
 }
@@ -216,9 +216,9 @@ variable "custom_ami_id" {
 }
 
 variable "compute_root_volume_size" {
-  description = "Root volume size in GB for compute nodes"
+  description = "Root volume size in GB for compute nodes. At least the AMI's own volume (100 GB, aws/bakery volume_size), or ParallelCluster rejects the cluster."
   type        = number
-  default     = 50
+  default     = 100
 }
 
 variable "enable_guardduty" {
@@ -261,6 +261,12 @@ variable "secret_names" {
   description = "Secrets Manager secret names the head node can read. climorc derives them (cesm_mods deploy keys, `secrets:`)."
   type        = list(string)
   default     = []
+}
+
+variable "rollback_on_failure" {
+  description = "Roll back (delete) a cluster whose create fails. False keeps the failed head node and its CloudWatch logs for debugging; the stack must then be deleted before the next deploy."
+  type        = bool
+  default     = true
 }
 
 variable "create_key_pair" {
@@ -326,7 +332,7 @@ locals {
   # var.prefix — the same templating clusters.yaml and bucket-sync.yaml use — so a
   # deployment whose name does not fit the default convention (e.g. the dev data
   # bucket) can still be written without naming the org.
-  _key_name        = var.key_name != "" ? var.key_name : "${var.prefix}-cesm-parallelcluster"
+  _key_name        = var.key_name
   _public_key_path = var.public_key_path != "" ? var.public_key_path : "~/.ssh/${var.prefix}-cesm-parallelcluster.pub"
   _s3_data_bucket  = var.s3_data_bucket != "" ? var.s3_data_bucket : "${var.prefix}-cesm-data"
 
@@ -398,6 +404,7 @@ module "cluster" {
 
   # Shared resource control
   create_key_pair                = var.create_key_pair
+  rollback_on_failure            = var.rollback_on_failure
   create_ssm_document            = var.create_ssm_document
   analysis_workstation_role_name = var.analysis_workstation_role_name
   shared_ssm_kms_key_alias       = var.shared_ssm_kms_key_alias

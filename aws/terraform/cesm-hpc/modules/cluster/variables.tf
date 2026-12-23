@@ -134,8 +134,9 @@ variable "availability_zone_names" {
 # -----------------------------------------------------------------------------
 
 variable "key_name" {
-  description = "Name of the EC2 key pair for SSH access"
+  description = "Name of the EC2 key pair for SSH to the head node; empty for none (SSM only)"
   type        = string
+  default     = ""
 }
 
 variable "public_key_path" {
@@ -158,6 +159,12 @@ variable "head_node_root_volume_size" {
   description = "Root volume size in GB for head node"
   type        = number
   default     = 100
+}
+
+variable "rollback_on_failure" {
+  description = "Roll back (delete) a cluster whose create fails. False keeps the failed head node and its CloudWatch logs for debugging; the stack must then be deleted before the next deploy."
+  type        = bool
+  default     = true
 }
 
 variable "enable_dcv" {
@@ -185,9 +192,9 @@ variable "compute_queues" {
 }
 
 variable "compute_root_volume_size" {
-  description = "Root volume size in GB for compute nodes"
+  description = "Root volume size in GB for compute nodes. At least the AMI's own volume (100 GB, aws/bakery volume_size), or ParallelCluster rejects the cluster."
   type        = number
-  default     = 50
+  default     = 100
 }
 
 # -----------------------------------------------------------------------------

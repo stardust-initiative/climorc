@@ -236,7 +236,7 @@ prints where.
 |----------|---------|-------------|
 | `aws_region` | derived from the entry's `zone` | AWS region (must offer the partitions' types) |
 | `cluster_name` | derived: `cesm-<code><zone-letter>[-dev]` | ParallelCluster name |
-| `key_name` | derived: `{prefix}-cesm-parallelcluster` | EC2 key pair name |
+| `key_name` | `key_name:` on the entry, else none (SSM only) | EC2 key pair name |
 | `compute_queues` | the entry's `partitions:` (required) | Slurm queues: name, compute resource, instance type, min/max nodes |
 | `fsx_storage_capacity` | 1200 | FSx storage in GB |
 | `fsx_deployment_type` | PERSISTENT_2 | FSx deployment type (SCRATCH_2, PERSISTENT_2) |
@@ -320,19 +320,11 @@ aws cloudformation describe-stacks \
   --profile acme
 ```
 
-### 3. Create SSH Key Pair
+### 3. No SSH key
 
-```bash
-# Generate key pair
-ssh-keygen -t rsa -b 4096 -f ~/.ssh/acme-cesm-parallelcluster -N ""
-
-# Import to AWS
-aws ec2 import-key-pair \
-  --key-name acme-cesm-parallelcluster \
-  --public-key-material fileb://~/.ssh/acme-cesm-parallelcluster.pub \
-  --region <region> \
-  --profile acme
-```
+Access is SSM, so there is no key pair to create. For key-based SSH, set `key_name:`
+on the cluster's entry and keep the public key at `~/.ssh/<key_name>.pub`; the deploy
+imports it.
 
 ### 4. Create CESM Deploy Key (Optional)
 

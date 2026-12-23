@@ -38,12 +38,12 @@ setup() {
     # a built-in fallback would name somebody's bucket or region.
     run grep -E 'model-data-|cesm-data|xx-north-1|xx-west1|xx-east1' "${SCRIPT}"
     assert_failure
-    run grep -E 'meta-data/placement/region' "${SCRIPT}"
+    run grep -E 'imds_get placement/region' "${SCRIPT}"
     assert_success
 }
 
 @test "init_cesm: stub mode stages the baked setup_cesm.sh" {
-    run grep -E 'install -m 755 /opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
+    run grep -E 'install -m 755 .*/opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
     assert_success
 }
 
@@ -83,10 +83,31 @@ setup() {
     assert_success
 }
 
-@test "init_cesm: 'complete' is gated behind success; failure exits non-zero" {
-    # The failure gate that gates the 'complete!' message and exits 1.
+@test "init_cesm: 'complete' is gated behind success; failure is reported loudly" {
+    # The failure gate that gates the 'complete!' message.
     run grep -E "CESM_SETUP_FAILED:-0" "${SCRIPT}"
     assert_success
     run grep -E "initialization FAILED" "${SCRIPT}"
     assert_success
+}
+
+@test "stages setup_cesm.sh owned by the CESM user (AWS runs it as that user; its chown -R cannot take a root file)" {
+    run grep -E 'install -m 755 -o "\$\{CESM_USER\}" -g "\$\{CESM_USER\}" /opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
+    assert_success
+}
+
+@test "every AWS metadata read goes through imds_get (IMDSv2-only instances; fresh token per read)" {
+    run grep -E 'imds_get iam/security-credentials/' "${SCRIPT}"
+    assert_success
+    # No direct meta-data read besides the cloud-detection probe.
+    run grep -cE 'latest/meta-data/[a-z]' "${SCRIPT}"
+    assert_output "0"
+}
+
+@test "an incomplete CESM install leaves the sentinel but does not fail the node (AWS behaves like GCP)" {
+    # On AWS a non-zero OnNodeConfigured rolls back the whole cluster, logs included.
+    run grep -nE '^\s*exit 1\s*$' "${SCRIPT}"
+    assert_failure
+    run bash -c "awk '/CESM_SETUP_FAILED:-0/,/^fi/' '${SCRIPT}' | grep -cE '^\s*exit 0'"
+    assert_output "1"
 }

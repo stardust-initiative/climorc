@@ -112,6 +112,11 @@ packages = ["climorc"]
 # may ship. Module directories hold only .tf, so they ship whole.
 "aws/cost-monitoring/modules" = "climorc/_assets/aws/cost-monitoring/modules"
 "gcp/cost-monitoring/modules" = "climorc/_assets/gcp/cost-monitoring/modules"
+"aws/terraform/pcluster-api/region/backend.tf" = "climorc/_assets/aws/terraform/pcluster-api/region/backend.tf"
+"aws/terraform/pcluster-api/region/main.tf" = "climorc/_assets/aws/terraform/pcluster-api/region/main.tf"
+"aws/terraform/pcluster-api/region/outputs.tf" = "climorc/_assets/aws/terraform/pcluster-api/region/outputs.tf"
+"aws/terraform/pcluster-api/region/providers.tf" = "climorc/_assets/aws/terraform/pcluster-api/region/providers.tf"
+"aws/terraform/pcluster-api/region/variables.tf" = "climorc/_assets/aws/terraform/pcluster-api/region/variables.tf"
 "aws/cost-monitoring/deployments/cluster/backend.tf" = "climorc/_assets/aws/cost-monitoring/deployments/cluster/backend.tf"
 "aws/cost-monitoring/deployments/cluster/main.tf" = "climorc/_assets/aws/cost-monitoring/deployments/cluster/main.tf"
 "aws/cost-monitoring/deployments/cluster/providers.tf" = "climorc/_assets/aws/cost-monitoring/deployments/cluster/providers.tf"

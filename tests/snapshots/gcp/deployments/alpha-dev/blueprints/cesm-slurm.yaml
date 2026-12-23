@@ -11,7 +11,7 @@ vars:
   deployment_name: cesm-xxw1b-dev
   region: xx-west1
   zone: xx-west1-b
-  cesm_image_family: cesm-slurm-rocky9
+  cesm_image_family: cesm-slurm-rocky9-test
   labels:
     environment: dev
   h4d_machine_type: h4d-standard-192

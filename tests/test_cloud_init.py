@@ -10,6 +10,7 @@ def test_aws_init_writes_prefix_and_profile_and_reports_checks(runner, cli_app, 
     monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(path))
     probes = []
     monkeypatch.setattr(init, "_ok", lambda cmd, env=None: probes.append(cmd) or "head-bucket" not in cmd)
+    monkeypatch.setattr("climorc.aws.invoke_aws_cli.newest_cesm_ami", lambda region, env: "ami-1")
     r = runner.invoke(cli_app, ["aws", "init", "--prefix", "acme", "--profile", "acme", "--region", "xx-north-1"])
     assert r.exit_code == 0, r.output
     doc = yaml.safe_load(path.read_text())
@@ -46,3 +47,17 @@ def test_init_starts_a_new_registry_on_zonal_names_and_leaves_an_existing_one(ru
     monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(old))
     assert runner.invoke(cli_app, ["gcp", "init", "--project", "p"]).exit_code == 0
     assert "naming" not in yaml.safe_load(old.read_text())
+
+
+def test_aws_init_checks_the_regional_ami_and_deploy_keys(runner, cli_app, tmp_path, monkeypatch):
+    """AMIs and secrets are regional: a first cluster in a region needs its own copies."""
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(tmp_path / "clusters.yaml"))
+    monkeypatch.setattr(init, "_ok", lambda cmd, env=None: "describe-secret" not in cmd)
+    monkeypatch.setattr("climorc.aws.invoke_aws_cli.newest_cesm_ami", lambda region, env: "")
+    monkeypatch.setattr("climorc.aws.deploy_key.registry_deploy_key_names", lambda: ["mods-key"])
+    r = runner.invoke(cli_app, ["aws", "init", "--prefix", "acme", "--profile", "acme", "--region", "xx-west-1"])
+    assert r.exit_code == 0, r.output
+    out = " ".join(r.output.split())
+    assert "climorc aws image copy --to-region xx-west-1" in out
+    assert "Deploy key 'mods-key' in xx-west-1" in out
+    assert "climorc aws deploy-key replicate --to-region xx-west-1" in out

@@ -446,6 +446,11 @@ class TerraformSettings(BaseSettings):
     # Composed from `prefix` below; CLIMORC_TF_STATE_BUCKET overrides it for orgs
     # whose state bucket does not follow the {prefix}-tfstate convention.
     state_bucket: str | None = None
+    # The region the (S3) state bucket lives in. Unset: the default AWS cluster's
+    # region, which is where `climorc aws init` has you create the bucket. An S3
+    # backend pointed at any other region fails with a 301, so a cluster in a second
+    # region cannot use its own region for its state (CLIMORC_TF_STATE_REGION).
+    state_region: str | None = None
 
     @model_validator(mode="after")
     def _compose_prefixed_names(self) -> "TerraformSettings":

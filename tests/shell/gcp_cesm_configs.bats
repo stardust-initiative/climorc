@@ -67,7 +67,8 @@ setup() {
     for bp in ${blueprints}; do
         run grep -E "family: cesm-slurm$" "$bp"
         assert_failure   # no instance_image left on the legacy family
-        run grep -cE "family: cesm-slurm-rocky9$" "$bp"
+        # Prod boots the family, dev its test family (where builds land before promote).
+        run grep -cE "family: cesm-slurm-rocky9(-test)?$" "$bp"
         assert_success
         [ "${output}" -ge 1 ]
     done

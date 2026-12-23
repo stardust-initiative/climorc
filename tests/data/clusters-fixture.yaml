@@ -65,6 +65,9 @@ aws:
       # A bucket may be named explicitly instead of derived ({prefix}-model-data-{region}).
       bucket: myorg-cesm-data
       image: ami-xxxxxxxxxxxxxxxxx
+      # Created with a key pair, which ParallelCluster cannot remove later, so it is
+      # pinned. Without `key_name:` a cluster has none (access is SSM, keyless).
+      key_name: myorg-cesm-parallelcluster
       accounting: true
       # Secrets beside the derived ones (the cesm_mods deploy keys).
       secrets: [extra-mods-deploy-key]

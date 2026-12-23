@@ -82,3 +82,35 @@ def test_build_image_failure(mocker):
     result = runner.invoke(app, ["aws", "image", "build"])
     assert result.exit_code == 1
     assert "Image build failed" in result.output
+
+
+# --- copy ---
+
+
+def _copy_mocks(mocker, newest="ami-src"):
+    mocker.patch("climorc.aws.images.check_aws_authentication")
+    mocker.patch("climorc.aws.images.newest_cesm_ami", return_value=newest)
+    text = mocker.patch("climorc.aws.images._aws_text", side_effect=["cesm-parallelcluster-x", "ami-new"])
+    run_mock = mocker.patch("climorc.aws.images.run", return_value=mocker.Mock(returncode=0))
+    return text, run_mock
+
+
+def test_copy_the_newest_ami_and_wait_for_it(mocker):
+    text, run_mock = _copy_mocks(mocker)
+    result = runner.invoke(app, ["aws", "image", "copy", "--to-region", "xx-west-1", "--region", "xx-north-1"])
+    assert result.exit_code == 0, result.output
+    copy_cmd = text.call_args_list[1].args[0]
+    assert copy_cmd[:3] == ["aws", "ec2", "copy-image"]
+    assert copy_cmd[copy_cmd.index("--source-image-id") + 1] == "ami-src"
+    assert copy_cmd[copy_cmd.index("--name") + 1] == "cesm-parallelcluster-x"  # same name, so `add` finds it
+    assert copy_cmd[copy_cmd.index("--region") + 1] == "xx-west-1"
+    wait = run_mock.call_args.args[0]
+    assert wait[:4] == ["aws", "ec2", "wait", "image-available"] and "ami-new" in wait
+
+
+def test_copy_without_an_ami_says_how_to_build_one(mocker):
+    text, _ = _copy_mocks(mocker, newest="")
+    result = runner.invoke(app, ["aws", "image", "copy", "--to-region", "xx-west-1", "--region", "xx-north-1"])
+    assert result.exit_code == 1
+    assert "climorc aws image build --region xx-north-1" in " ".join(result.output.split())
+    text.assert_not_called()
