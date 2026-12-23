@@ -18,7 +18,7 @@ module "pcluster" {
   cluster_configs = {
     (var.cluster_name) = {
       configuration          = "${var.cluster_template_dir}/cluster-config.yaml.tftpl"
-      rollbackOnFailure      = true
+      rollbackOnFailure      = var.rollback_on_failure
       validationFailureLevel = "ERROR"
       suppressValidators     = local.use_custom_ami ? ["type:CustomAmiTagValidator"] : []
     }

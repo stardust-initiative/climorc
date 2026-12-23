@@ -161,6 +161,12 @@ variable "head_node_root_volume_size" {
   default     = 100
 }
 
+variable "rollback_on_failure" {
+  description = "Roll back (delete) a cluster whose create fails. False keeps the failed head node and its CloudWatch logs for debugging; the stack must then be deleted before the next deploy."
+  type        = bool
+  default     = true
+}
+
 variable "enable_dcv" {
   description = "Enable NICE DCV remote desktop on head node"
   type        = bool

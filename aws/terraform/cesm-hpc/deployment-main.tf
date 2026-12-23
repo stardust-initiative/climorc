@@ -263,6 +263,12 @@ variable "secret_names" {
   default     = []
 }
 
+variable "rollback_on_failure" {
+  description = "Roll back (delete) a cluster whose create fails. False keeps the failed head node and its CloudWatch logs for debugging; the stack must then be deleted before the next deploy."
+  type        = bool
+  default     = true
+}
+
 variable "create_key_pair" {
   description = "Create EC2 key pair"
   type        = bool
@@ -398,6 +404,7 @@ module "cluster" {
 
   # Shared resource control
   create_key_pair                = var.create_key_pair
+  rollback_on_failure            = var.rollback_on_failure
   create_ssm_document            = var.create_ssm_document
   analysis_workstation_role_name = var.analysis_workstation_role_name
   shared_ssm_kms_key_alias       = var.shared_ssm_kms_key_alias
