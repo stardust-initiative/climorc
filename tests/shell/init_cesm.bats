@@ -38,12 +38,12 @@ setup() {
     # a built-in fallback would name somebody's bucket or region.
     run grep -E 'model-data-|cesm-data|xx-north-1|xx-west1|xx-east1' "${SCRIPT}"
     assert_failure
-    run grep -E 'meta-data/placement/region' "${SCRIPT}"
+    run grep -E 'imds_get placement/region' "${SCRIPT}"
     assert_success
 }
 
 @test "init_cesm: stub mode stages the baked setup_cesm.sh" {
-    run grep -E 'install -m 755 /opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
+    run grep -E 'install -m 755 .*/opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
     assert_success
 }
 
@@ -89,4 +89,17 @@ setup() {
     assert_success
     run grep -E "initialization FAILED" "${SCRIPT}"
     assert_success
+}
+
+@test "stages setup_cesm.sh owned by the CESM user (AWS runs it as that user; its chown -R cannot take a root file)" {
+    run grep -E 'install -m 755 -o "\$\{CESM_USER\}" -g "\$\{CESM_USER\}" /opt/cesm/setup/setup_cesm.sh' "${SCRIPT}"
+    assert_success
+}
+
+@test "every AWS metadata read goes through imds_get (IMDSv2-only instances; fresh token per read)" {
+    run grep -E 'imds_get iam/security-credentials/' "${SCRIPT}"
+    assert_success
+    # No direct meta-data read besides the cloud-detection probe.
+    run grep -cE 'latest/meta-data/[a-z]' "${SCRIPT}"
+    assert_output "0"
 }

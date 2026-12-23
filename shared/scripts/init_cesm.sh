@@ -41,13 +41,19 @@ CLOUD_PROVIDER=$(detect_cloud_provider)
 # ======================================================================
 # Configuration
 # ======================================================================
+# One EC2 instance-metadata read, with a fresh IMDSv2 token each time (ParallelCluster
+# instances accept only v2, and a token outlives no CESM install); v1 if no token.
+imds_get() {
+    local token
+    token=$(curl -sf -X PUT --connect-timeout 2 -H "X-aws-ec2-metadata-token-ttl-seconds: 60" \
+        http://169.254.169.254/latest/api/token 2>/dev/null || true)
+    curl -sf --connect-timeout 2 ${token:+-H "X-aws-ec2-metadata-token: ${token}"} \
+        "http://169.254.169.254/latest/meta-data/$1" 2>/dev/null || true
+}
+
 if [[ "$CLOUD_PROVIDER" == "aws" ]]; then
     BUCKET="${1:-}"
-    # The instance's own region, from instance metadata (IMDSv2, else v1).
-    IMDS_TOKEN=$(curl -sf -X PUT --connect-timeout 2 -H "X-aws-ec2-metadata-token-ttl-seconds: 60" \
-        http://169.254.169.254/latest/api/token 2>/dev/null || true)
-    AWS_REGION=$(curl -sf --connect-timeout 2 ${IMDS_TOKEN:+-H "X-aws-ec2-metadata-token: ${IMDS_TOKEN}"} \
-        http://169.254.169.254/latest/meta-data/placement/region 2>/dev/null || true)
+    AWS_REGION=$(imds_get placement/region)
     CESM_MACHINE="aws-pcluster"
 elif [[ "$CLOUD_PROVIDER" == "gcp" ]]; then
     BUCKET="${1:-${GCS_SCRIPTS_BUCKET:-}}"
@@ -155,7 +161,10 @@ fi
 # image copy at /opt/cesm/setup/setup_cesm.sh.
 # ======================================================================
 if [ ! -f "${SCRIPTS_DIR}/setup_cesm.sh" ] && [ -f /opt/cesm/setup/setup_cesm.sh ]; then
-    install -m 755 /opt/cesm/setup/setup_cesm.sh "${SCRIPTS_DIR}/setup_cesm.sh"
+    # Owned by the CESM user: on AWS setup_cesm.sh runs as that user, and its final
+    # `chown -R` over CESM_DATA_ROOT cannot take a root-owned file (a fresh AWS
+    # cluster failed its create on exactly this file).
+    install -m 755 -o "${CESM_USER}" -g "${CESM_USER}" /opt/cesm/setup/setup_cesm.sh "${SCRIPTS_DIR}/setup_cesm.sh"
     echo "[$(date)] Staged setup_cesm.sh from baked image"
 fi
 
@@ -270,7 +279,7 @@ if [[ "$CLOUD_PROVIDER" == "aws" ]]; then
     if command -v s3fs &> /dev/null; then
         echo "[$(date)] s3fs is installed, mounting S3 bucket..."
 
-        IAM_ROLE=$(curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/)
+        IAM_ROLE=$(imds_get iam/security-credentials/)
         if [ -z "$IAM_ROLE" ]; then
             echo "[$(date)] WARNING: Could not get IAM role from instance metadata"
             IAM_ROLE="auto"
