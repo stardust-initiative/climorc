@@ -44,8 +44,8 @@ Every collector log entry has the attributes `cluster`, `cloud`, `role`
 | `cesm_casestatus` | `/shared/cesm/cases/*/CaseStatus` | `case_name`, `event` (`case.build`, `case.run`, …), `status` (`starting`, `success`, `error`), `details` |
 | `cesm_timing` | `cases/*/timing/cesm_timing.*` | `case_name`, `component`, `walltime`, `secs_per_mday`, `myears_wday` (throughput) |
 | `cesm_event` | archived run logs | `case_name`, `event`: `cam_history_write` (`sim_date`, `kind`, …), `cism_file_write`, `mem_high_water` (`rss_mb`) |
-| `cesm_progress` | **live** run directories, `cpl.log.*` | `case_name`, `cesm_version`, `lid` (the segment), `model_date`, `kind`: `tstamp` (`wall_clock`, `dt` = wall seconds for that model day, `avg_dt`) or `memory` (`highwater_mb`, `usage_mb`) |
-| `cesm_error` | **live** run directories | body = signature; `case_name`, `component`, `cesm_version`, `log.file.path`, `log_count` |
+| `cesm_progress` | **live** run directories, `cpl.log.*`; then each finished `cpl.log.*.gz` in full (run dir and archive) | `case_name`, `cesm_version`, `lid` (the segment), `model_date`, `kind`: `tstamp` (`wall_clock`, `dt` = wall seconds for that model day, `avg_dt`) or `memory` (`highwater_mb`, `usage_mb`) |
+| `cesm_error` | **live** run directories; then each failed run's `*.log.*.gz` in full | body = signature; `case_name`, `component`, `cesm_version`, `log.file.path`, `log_count` |
 | `cesm_build` | decompressed build logs | only the lines that explain a failure (`error`, `undefined reference`, `BUILD FAIL`, MPI library conflicts); `log.file.name`. Whether a build passed is `cesm_casestatus` |
 | `cesm` | `/shared/cesm/logs/*.log`, `cesm-init.log` | raw lines |
 | `darshan_io` | parsed Darshan profiles | raw lines |
@@ -65,6 +65,17 @@ they are already on Lustre and in the object store.
 `memory_write` line per model day. They give progress, throughput (SYPD = 86400 /
 `dt` / 365), ETA against the job's `start` record, and memory, while the run is
 going. Two short lines per simulated day: about 15 MB for 100 simulated years.
+
+**Finished runs are read twice, on purpose.** The moment the model ends, `case.run`
+gzips every run-directory log and deletes the plain file, so the lines written after
+the collector's last poll (the final model day; for a short run, all of it) exist only
+in the `.gz`. The collector reads each finished `.gz` once more, in full: coupler logs
+where a failed run leaves them and where `st_archive` puts them, and a failed run's
+component logs for error signatures. So a model day's progress lines usually arrive
+twice, and a log's signatures twice, the second time with `log.file.name` ending in
+`.gz`. Readers key progress by case, `lid`, `kind` and `model_date`, and for error
+counts take the `.gz` entry's (the whole file) over the live one's for the same log.
+This doubles the progress volume (about 30 MB per 100 simulated years).
 
 ### Job records
 

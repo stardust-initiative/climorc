@@ -83,7 +83,7 @@ def test_every_file_receiver_remembers_its_offset(config):
 def test_error_events_are_deduplicated(config):
     """A NaN storm is thousands of lines; it must stay one event per minute."""
     errors = config["service"]["pipelines"]["logs/errors"]
-    assert errors["receivers"] == ["filelog/cesm_errors"]
+    assert errors["receivers"] == ["filelog/cesm_errors", "filelog/cesm_errors_final"]
     assert errors["processors"][:2] == ["filter/too_old", "logdedup"]
 
 
@@ -126,7 +126,7 @@ def test_no_metric_carries_a_job_id(config):
 def test_progress_is_parsed_from_the_live_coupler_log(config):
     """Progress survives a lost cluster: shipped as it is written, two lines per model day."""
     rec = config["receivers"]["filelog/cesm_progress"]
-    assert rec["include"] == ["/shared/cesm/CESM2.*/output/*/run/cpl.log.*"]
+    assert rec["include"][0] == "/shared/cesm/CESM2.*/output/*/run/cpl.log.*"
     assert "filelog/cesm_progress" in config["service"]["pipelines"]["logs"]["receivers"]
     ops = {o.get("id"): o for o in rec["operators"]}
     tstamp = (
@@ -231,3 +231,53 @@ def test_build_logs_ship_only_their_error_lines(config):
     ]
     assert all(re.search(pattern, line) for line in shipped)
     assert not any(re.search(pattern, line) for line in dropped)
+
+
+@pytest.mark.parametrize("live", ["filelog/cesm_progress", "filelog/cesm_errors"])
+def test_each_finished_run_log_is_read_in_full_from_its_gz(live, config):
+    """case.run gzips every RUNDIR log the moment the model ends (success or failure),
+    so lines written after the last poll exist only in the .gz. A second receiver reads
+    each .gz in full; the live one leaves .gz alone, since filelog cannot resume a
+    plain file's offset inside a compressed one (tried: nothing was read)."""
+    final = config["receivers"][f"{live}_final"]
+    assert config["receivers"][live].get("exclude") == ["**/*.gz"]
+    assert final["compression"] == "gzip"
+    assert final["include"] and all(p.endswith(".gz") for p in final["include"])
+    # Same parsing, so a reader cannot tell the lines apart except by log.file.name.
+    assert final["operators"] == config["receivers"][live]["operators"]
+    pipelines = config["service"]["pipelines"]
+    assert [n for n, p in pipelines.items() if live in p["receivers"]] == [
+        n for n, p in pipelines.items() if f"{live}_final" in p["receivers"]
+    ]
+
+
+def test_the_archived_coupler_log_is_read_wherever_st_archive_puts_it(config):
+    """st_archive moves the .gz out of RUNDIR within seconds, and may run hours after the
+    model: read it in the archive too, and know it there as the file read in RUNDIR."""
+    rec = config["receivers"]["filelog/cesm_progress_final"]
+    assert "/shared/cesm/CESM2.*/archive/*/logs/cpl.log.*.gz" in rec["include"]
+    assert rec["polls_to_archive"] * int(rec["poll_interval"].rstrip("s")) >= 7 * 24 * 3600
+    assert rec["storage"] == "file_storage"
+
+
+def test_the_case_and_run_id_come_from_the_live_or_the_archived_path(config):
+    ops = {o.get("id"): o for o in config["receivers"]["filelog/cesm_progress"]["operators"]}
+    regex = ops["progress_case_from_path"]["regex"]
+    for path in (
+        "/shared/cesm/CESM2.1.5/output/c/run/cpl.log.261216-100000",
+        "/shared/cesm/CESM2.1.5/output/c/run/cpl.log.261216-100000.gz",
+        "/shared/cesm/CESM2.1.5/archive/c/logs/cpl.log.261216-100000.gz",
+    ):
+        got = re.search(regex, path).groupdict()
+        assert got == {"cesm_version": "CESM2.1.5", "case_name": "c", "lid": "261216-100000"}, path
+
+
+@pytest.mark.parametrize(
+    "receiver",
+    ["filelog/cesm_progress", "filelog/cesm_progress_final", "filelog/cesm_errors", "filelog/cesm_errors_final"],
+)
+def test_a_resubmitted_run_is_not_mistaken_for_the_last_one(receiver, config):
+    """Two runs of a case share their first ~6 KB; the run's DATE/TIME line comes at
+    5.5-6.4 KB. The fingerprint must reach past it, or a new run looks already read."""
+    size = config["receivers"][receiver]["fingerprint_size"]
+    assert size.endswith("KiB") and int(size[:-3]) * 1024 >= 2 * 6400
