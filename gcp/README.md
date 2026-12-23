@@ -328,6 +328,14 @@ Or use the climorc CLI:
 climorc gcp image build
 ```
 
+**Nodes never update their own packages.** The image masks Rocky's `dnf-makecache`
+and `dnf-automatic` timers, so the controller and every compute node run exactly the
+packages the image was built with, and nothing changes under a running job. The
+price is that **security fixes reach a cluster only through a new image**: rebuild it
+(`climorc gcp image build`) and redeploy the cluster onto it. A cluster keeps the
+packages of the image it was deployed from for as long as it lives. AWS behaves the
+same way: ParallelCluster turns off Ubuntu's unattended upgrades on its AMIs.
+
 ### 2. Register the Cluster and Deploy Base Infrastructure
 
 Clusters are entries in `clusters.yaml`; climorc renders each one's Terraform root

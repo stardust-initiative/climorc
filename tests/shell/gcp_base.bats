@@ -70,3 +70,31 @@ setup() {
     run grep -E 'grubby|dkms install' "${SCRIPT}"
     assert_failure
 }
+
+# --- No automatic package updates on any node ---
+
+@test "every dnf auto-update timer is masked, and the build fails if one is not" {
+    for timer in dnf-makecache.timer dnf-automatic.timer dnf-automatic-install.timer \
+                 dnf-automatic-download.timer dnf-automatic-notifyonly.timer; do
+        run grep -E "^AUTO_UPDATE_TIMERS=\".*${timer}" "${SCRIPT}"
+        assert_success
+    done
+    run grep -E 'systemctl mask "\$\{timer\}"' "${SCRIPT}"
+    assert_success
+    # Masked, not merely disabled: a dnf-automatic install or update re-enables a
+    # disabled timer through its preset.
+    run grep -E '"\$\{state\}" != "masked"' "${SCRIPT}"
+    assert_success
+}
+
+@test "the image does not enable sackd (login-only; slurm-gcp enables it there)" {
+    local pkr="${REPO_ROOT}/gcp/bakery/cesm-hpc/cesm-slurm.pkr.hcl"
+    run grep -E 'systemctl enable( --now)? sackd' "${pkr}"
+    # The only enable left is inside login_slurm_fixup.sh, which exits on any
+    # host that is not a login node.
+    assert_output --partial 'enable --now sackd'
+    run grep -cE '"sudo systemctl enable sackd' "${pkr}"
+    assert_output "0"
+    run grep -E '"sudo systemctl disable sackd' "${pkr}"
+    assert_success
+}
