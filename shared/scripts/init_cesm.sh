@@ -319,7 +319,11 @@ if [ "${CESM_SETUP_FAILED:-0}" -ne 0 ]; then
     echo "[$(date)] The controller still starts, but real (non-X) cases will not"
     echo "[$(date)] build until the CESM checkout is completed. See #138 / #141."
     echo "[$(date)] =============================================="
-    exit 1
+    # Exit 0 on purpose, on both clouds. On GCP the exit code is ignored; on AWS this
+    # is OnNodeConfigured, where non-zero fails and rolls back the whole cluster, and
+    # the rollback deletes the logs that say why. A cluster with a sentinel can be
+    # repaired in place (re-run setup_cesm.sh); a rolled-back one cannot.
+    exit 0
 fi
 echo "[$(date)] CESM initialization complete!"
 echo "[$(date)] =============================================="

@@ -26,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A new AWS cluster comes up.** Three faults failed every new AWS cluster's create
+  (existing ones predate them): the ParallelCluster API could not create the cluster's
+  IAM roles or tag its alarms (now granted by `aws-pcluster-api-<region>`); and
+  `setup_cesm.sh`, which AWS runs as `ubuntu`, aborted on a root-owned copy of itself
+  after a verified checkout. The S3 convenience mount (`~/cesm-output`) also never
+  mounted on AWS: the IAM-role lookup did not use IMDSv2. Syncing was unaffected; it
+  uses the AWS CLI.
+- **AWS starts like GCP when the CESM checkout is incomplete.** `init_cesm.sh` leaves the
+  `CESM_INSTALL_FAILED` sentinel and exits 0 on both clouds. On AWS it exited 1, which
+  rolled back the whole cluster and deleted the logs that said why.
+
 - **A new AWS cluster deploys on our AMI without overrides.** Compute nodes defaulted to
   a 50 GB root volume, smaller than the AMI's 100 GB, which ParallelCluster rejects; only
   clusters that set `compute_root_volume_size` in `tfvars` could deploy. The default is

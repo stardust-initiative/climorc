@@ -83,8 +83,8 @@ setup() {
     assert_success
 }
 
-@test "init_cesm: 'complete' is gated behind success; failure exits non-zero" {
-    # The failure gate that gates the 'complete!' message and exits 1.
+@test "init_cesm: 'complete' is gated behind success; failure is reported loudly" {
+    # The failure gate that gates the 'complete!' message.
     run grep -E "CESM_SETUP_FAILED:-0" "${SCRIPT}"
     assert_success
     run grep -E "initialization FAILED" "${SCRIPT}"
@@ -102,4 +102,12 @@ setup() {
     # No direct meta-data read besides the cloud-detection probe.
     run grep -cE 'latest/meta-data/[a-z]' "${SCRIPT}"
     assert_output "0"
+}
+
+@test "an incomplete CESM install leaves the sentinel but does not fail the node (AWS behaves like GCP)" {
+    # On AWS a non-zero OnNodeConfigured rolls back the whole cluster, logs included.
+    run grep -nE '^\s*exit 1\s*$' "${SCRIPT}"
+    assert_failure
+    run bash -c "awk '/CESM_SETUP_FAILED:-0/,/^fi/' '${SCRIPT}' | grep -cE '^\s*exit 0'"
+    assert_output "1"
 }
