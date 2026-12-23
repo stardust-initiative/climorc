@@ -21,11 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `climorc aws deploy-key replicate --to-region` replicates the cesm_mods deploy keys with
   Secrets Manager's own replication. `climorc aws init --region` checks both and prints
   the command, and the create-cluster skill leads them.
-
 - **The ParallelCluster API is a Terraform root.** `aws-pcluster-api-<region>`, one per
   region with an AWS cluster in clusters.yaml, creates the region's API stack (same
-  ParallelCluster version as the clusters and the AMI, IAM admin access off) with its
-  own state, so no cluster's destroy can take it away. `climorc aws init` points at it
+  ParallelCluster version as the clusters and the AMI) with its
+  own state, so no cluster's destroy can take it away. It grants the API the IAM access
+  ParallelCluster needs to create a cluster's roles (AWS's scoped policy, plus attaching
+  climorc's `cesm-*` policies and tagging `cesm-*` alarms); eu-north-1's hand-made stack
+  had an inline policy over every role instead. `climorc aws init` points at it
   instead of a hand-run CloudFormation command. A stack created by hand can be imported
   (aws/terraform/cesm-hpc/README.md).
 
@@ -36,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ParallelCluster cannot remove a running cluster's key: **an existing cluster created
   with one must pin it**, `key_name: <prefix>-cesm-parallelcluster` (the old default),
   before its next deploy, or the deploy fails.
+- **GCP nodes no longer update their own packages.** The image masks Rocky's
+  `dnf-makecache` and `dnf-automatic` timers, which ran on compute nodes in the middle
+  of jobs, with `apply_updates = yes`. Every node now runs exactly the packages of its
+  image, so security fixes arrive only with a rebuilt image and a redeploy. Takes effect
+  on clusters deployed from an image built with this release.
 
 ### Fixed
 
@@ -49,7 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AWS starts like GCP when the CESM checkout is incomplete.** `init_cesm.sh` leaves the
   `CESM_INSTALL_FAILED` sentinel and exits 0 on both clouds. On AWS it exited 1, which
   rolled back the whole cluster and deleted the logs that said why.
-
 - **A new AWS cluster deploys on our AMI without overrides.** Compute nodes defaulted to
   a 50 GB root volume, smaller than the AMI's 100 GB, which ParallelCluster rejects; only
   clusters that set `compute_root_volume_size` in `tfvars` could deploy. The default is
@@ -58,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the cluster's region, and S3 answers a request to the wrong region with a 301, so
   `terraform init` failed for any cluster outside the bucket's region. Init now passes
   the bucket's region: the default AWS cluster's, or `CLIMORC_TF_STATE_REGION`.
+- **sackd no longer fails in a loop on GCP nodes.** The image enabled `sackd`, which is
+  for login nodes only, on every node. Without a `--conf-server` it timed out and
+  restarted every ~90 s for the life of each node, about two-thirds of the syslog that
+  compute nodes shipped to Cloud Logging. slurm-gcp still enables it on login nodes.
+  Also takes effect only with a rebuilt image.
 
 - **Coupler memory reaches the cloud's logs.** CESM prints its memory highwater as
   `-0.00 MB` on our images, which the collector's pattern did not accept, so every

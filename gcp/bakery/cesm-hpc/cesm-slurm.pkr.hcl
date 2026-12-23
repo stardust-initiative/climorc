@@ -455,11 +455,14 @@ build {
     inline = [
       "echo '=== Phase 8: Cleanup ==='",
 
-      # Enable Slurm login node services (sackd for configless mode)
-      # These are installed by the Slurm image but not always enabled by default.
-      # On login nodes, sackd connects to the controller to fetch slurm.conf.
+      # sackd stays off in the image. It is only for login nodes, and slurm-gcp's
+      # setup.py enables it there itself, after writing its --conf-server. Enabled
+      # here, it also started on the controller and every compute node, where it has
+      # no --conf-server: it looked for a DNS SRV record that does not exist, timed
+      # out and restarted every ~90 s for the life of the node, and filled about
+      # two-thirds of compute-node syslog shipped to Cloud Logging.
       "sudo systemctl enable munge 2>/dev/null || true",
-      "sudo systemctl enable sackd 2>/dev/null || true",
+      "sudo systemctl disable sackd 2>/dev/null || true",
       "sudo systemctl enable slurmcmd.timer 2>/dev/null || true",
 
       # Install login node Slurm fixup service

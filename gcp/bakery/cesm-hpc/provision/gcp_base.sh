@@ -63,6 +63,32 @@ dnf clean all
 printf 'exclude=kernel kernel-core kernel-modules kernel-modules-core\n' >> /etc/dnf/dnf.conf
 
 # -----------------------------------------------------------------------------
+# No automatic package updates: a node's packages are the image's
+# -----------------------------------------------------------------------------
+# Rocky's dnf-makecache timer and the base image's dnf-automatic timer (with
+# apply_updates = yes) ran on compute nodes in the middle of CESM jobs: CPU and
+# disk spent on dnf, and packages that could change under a running model. Nobody
+# can tell whether a mid-job update changed a run's performance or results, so no
+# node updates itself: every node runs exactly the packages its image was built
+# with. The cost: security fixes reach a cluster only when the image is rebuilt
+# (`climorc gcp image build`) and the cluster redeployed onto it. Masked rather
+# than disabled, so installing or updating dnf-automatic cannot re-enable them.
+# AWS needs nothing: ParallelCluster already turns off Ubuntu's unattended upgrades.
+AUTO_UPDATE_TIMERS="dnf-makecache.timer dnf-automatic.timer dnf-automatic-install.timer dnf-automatic-download.timer dnf-automatic-notifyonly.timer"
+for timer in ${AUTO_UPDATE_TIMERS}; do
+    systemctl disable --now "${timer}" 2>/dev/null || true
+    systemctl mask "${timer}"
+done
+for timer in ${AUTO_UPDATE_TIMERS}; do
+    state=$(systemctl is-enabled "${timer}" 2>/dev/null || true)
+    if [ "${state}" != "masked" ]; then
+        echo "ERROR: ${timer} is '${state}', expected masked" >&2
+        exit 1
+    fi
+done
+echo "Automatic package updates masked: ${AUTO_UPDATE_TIMERS}"
+
+# -----------------------------------------------------------------------------
 # Install Base Packages
 # -----------------------------------------------------------------------------
 
@@ -341,4 +367,5 @@ echo "  - Slurm log monitoring"
 echo "  - GCP metadata utility (/usr/local/bin/gcp-metadata)"
 echo "  - HPC-optimized system limits"
 echo "  - Kernel upgrades excluded from dnf (pin follows in pin_boot_kernel.sh)"
+echo "  - Automatic package updates masked (security fixes come with a new image)"
 echo ""
