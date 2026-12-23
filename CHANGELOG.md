@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GCP images: build, test, promote.** `climorc gcp image build` publishes to
+  `<family>-test`, which dev clusters now boot by default; `climorc gcp image promote`
+  copies a tested image into `<family>`, which prod clusters boot. Prod instance
+  templates follow their family, so a build used to reach prod's next node untested.
+  An explicit `image_family:` on an entry still wins. **Upgrading:** a dev cluster with
+  no `image_family:` needs an image in the test family (build one) before its next
+  deploy.
+- **A first AWS cluster in a new region is guided.** `climorc aws image copy --to-region`
+  copies the CESM AMI (AMIs are regional; `clusters add` then picks it up), and
+  `climorc aws deploy-key replicate --to-region` replicates the cesm_mods deploy keys with
+  Secrets Manager's own replication. `climorc aws init --region` checks both and prints
+  the command, and the create-cluster skill leads them.
+
 - **The ParallelCluster API is a Terraform root.** `aws-pcluster-api-<region>`, one per
   region with an AWS cluster in clusters.yaml, creates the region's API stack (same
   ParallelCluster version as the clusters and the AMI, IAM admin access off) with its

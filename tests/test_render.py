@@ -431,3 +431,17 @@ def test_root_volumes_default_to_at_least_the_amis_own():
                 continue
             block = text[text.index(f'variable "{var}"') :].split("}", 1)[0]
             assert int(re.search(r"default\s*=\s*(\d+)", block).group(1)) >= ami_gb, (path, var)
+
+
+def test_gcp_dev_clusters_boot_the_test_family_and_prod_the_promoted_one():
+    """Prod instance templates follow their family: every new node boots its newest
+    image, so an untested build there would reach prod's next node."""
+    from climorc import registry
+
+    def family(alias, entry):
+        base = {"zone": "xx-west1-b", "partitions": {"h4d": {"default": True}}}
+        return registry.normalize_gcp(alias, {**base, **entry}, prefix="acme", project="p")["image_family"]
+
+    assert family("k", {}) == "cesm-slurm-rocky9"
+    assert family("k-dev", {}) == "cesm-slurm-rocky9-test"
+    assert family("k-dev", {"image_family": "pinned"}) == "pinned"

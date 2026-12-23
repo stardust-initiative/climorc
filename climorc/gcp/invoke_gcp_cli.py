@@ -310,6 +310,53 @@ def gcp_list_images(project_id: str, family: str, limit: int) -> str:
         raise ClimorcError(f"Failed to list images for family '{family}': {e}") from e
 
 
+def gcp_newest_image(project_id: str, family: str) -> str:
+    """Name of the newest READY image in ``family``, or ``""``."""
+    try:
+        result = subprocess.run(
+            [
+                "gcloud",
+                "compute",
+                "images",
+                "describe-from-family",
+                family,
+                f"--project={project_id}",
+                "--format=value(name,status)",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        return ""
+    fields = result.stdout.split()
+    return fields[0] if len(fields) == 2 and fields[1] == "READY" else ""
+
+
+def gcp_copy_image_to_family(project_id: str, source: str, name: str, family: str) -> None:
+    """Create image ``name`` in ``family`` from image ``source`` (same project)."""
+    try:
+        subprocess.run(
+            [
+                "gcloud",
+                "compute",
+                "images",
+                "create",
+                name,
+                f"--project={project_id}",
+                f"--source-image={source}",
+                f"--source-image-project={project_id}",
+                f"--family={family}",
+                f"--description=Promoted from {source} after testing (climorc gcp image promote)",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError as e:
+        raise ClimorcError(f"Failed to create image '{name}' in family '{family}': {e.stderr or e}") from e
+
+
 def gcp_list_slurm_base_images() -> tuple[str, str]:
     """List available Slurm HPC base images. Returns ``(output, error)``.
 

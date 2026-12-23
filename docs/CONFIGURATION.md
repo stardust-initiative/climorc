@@ -336,7 +336,7 @@ the common case short, not to become the only way to express a cluster:
 | --- | --- |
 | a different value for something climorc derives | the override key (`cluster_name:`, `bucket:`, `nodes:`, `controller:` …) |
 | a Terraform input the entry does not name | `tfvars:` — passed straight into `terraform.tfvars` |
-| a different custom image family on one cluster (e.g. to canary a new image on dev) | `image_family:` — overrides the cloud-wide `gcp.image_family` |
+| a different custom image family on one cluster | `image_family:` — overrides the default: `<gcp.image_family>-test` on a dev cluster (where builds land), `gcp.image_family` on prod (where `climorc gcp image promote` puts tested ones) |
 | a **gcluster blueprint** var: Lustre size or tier, machine or disk type, the RDMA CIDR | `blueprint_vars:` — applied last, so it overrides derived values too |
 | an extra Terraform file in the root (e.g. a one-time `import` block) | `extra_files:` — linked from `<cloud>/terraform/cesm-hpc/extras/` |
 | a vendored slurm-gcp fix, on this cluster only | `patches:` — see **Vendored slurm-gcp Patches** in [AGENTS.md](../AGENTS.md) |

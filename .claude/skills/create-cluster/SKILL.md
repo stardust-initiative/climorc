@@ -55,6 +55,16 @@ hand**: if the CLI cannot express something, say so.
    - A ✗ on the ParallelCluster API stack (AWS, one per region): it is the
      Terraform root `aws-pcluster-api-<region>`, which exists once clusters.yaml
      has a cluster in the region. Leave it for step 5.
+   - A ✗ on the CESM AMI (AWS; AMIs are regional): show
+     `climorc aws image copy --to-region <region>` and run it once the user agrees,
+     before step 4, so `clusters add` writes the copy into the entry. It waits until
+     the AMI is available (often 15–30 min).
+   - A ✗ on a deploy key (AWS; secrets are regional): show
+     `climorc aws deploy-key replicate --to-region <region>` and run it once the user
+     agrees. Without it the cluster deploys, but `apply-cesm-mods` cannot clone.
+
+   AWS checks the region only when given one: once the user has named a region or
+   zone, rerun `climorc aws init --region <region>`.
 
 3. **Choose the zone.** If the user named a zone, use it. If they named a
    region, run
@@ -108,6 +118,11 @@ hand**: if the CLI cannot express something, say so.
    it fails, report the step and the error, and stop. Don't destroy anything;
    offer `climorc <cloud> cluster destroy <alias>` only if the user asks to
    clean up.
+
+   A GCP dev cluster boots the test image family (`<family>-test`), where
+   `climorc gcp image build` publishes; a prod cluster boots the family itself, which
+   gets an image only through `climorc gcp image promote`. If the deploy finds no
+   image in the family, say so and stop: building (or promoting) is the user's call.
 
 7. **Done.** Tell the user the alias, and that commands without `--cluster`
    use the cloud's default cluster (`climorc clusters list` marks it).

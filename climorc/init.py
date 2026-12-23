@@ -265,6 +265,29 @@ def gcp_init(
     console.print("\nNext: climorc clusters zones <region>, then climorc clusters add --zone <zone> --write")
 
 
+def _region_has_what_a_cluster_needs(region: str, env: dict, where: str) -> None:
+    """AMIs and secrets are regional: a cluster in a new region needs its own copies."""
+    from climorc.aws.deploy_key import registry_deploy_key_names
+    from climorc.aws.invoke_aws_cli import newest_cesm_ami
+
+    try:
+        ami = newest_cesm_ami(region, env)
+    except Exception:  # noqa: BLE001 -- unreadable counts as missing; the hint says what to run
+        ami = ""
+    _check(
+        f"CESM AMI in {region}" + (f" ({ami})" if ami else ""),
+        bool(ami),
+        f"climorc aws image copy --to-region {region}{where}"
+        f"   (or build one there: climorc aws image build --region {region})",
+    )
+    for name in registry_deploy_key_names():
+        _check(
+            f"Deploy key '{name}' in {region}",
+            _ok(["aws", "secretsmanager", "describe-secret", "--secret-id", name, "--region", region], env),
+            f"climorc aws deploy-key replicate --to-region {region}{where}",
+        )
+
+
 def aws_init(
     prefix: str = typer.Option("", "--prefix", help="Your org's short name; buckets are named <prefix>-*"),
     profile: str = typer.Option("", "--profile", help="AWS profile (default: the current one, or $AWS_PROFILE)"),
@@ -310,6 +333,7 @@ def aws_init(
             f"once a cluster in {region} is in clusters.yaml: climorc tf apply aws-pcluster-api-{region} "
             "(one stack per region, shared by its clusters)",
         )
+        _region_has_what_a_cluster_needs(region, env, where)
     else:
         console.print("  [dim]-[/dim] ParallelCluster API stack: pass --region to check it")
     console.print(

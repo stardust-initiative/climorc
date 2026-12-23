@@ -1,11 +1,23 @@
-"""GCP image management commands: build, list."""
+"""GCP image management commands: build, promote, list.
+
+A build lands in ``<family>-test``, which dev clusters boot. Prod clusters boot
+``<family>``, and their instance templates follow it: every node they create boots its
+newest image. So an image reaches prod only through ``promote``, once a dev cluster
+has run it.
+"""
 
 import typer
 
 from climorc.config import settings
 from climorc.exceptions import ClimorcError
 from climorc.gcp.auth import check_gcp_authentication, get_gcp_project_id
-from climorc.gcp.invoke_gcp_cli import gcp_list_images, gcp_list_slurm_base_images
+from climorc.gcp.invoke_gcp_cli import (
+    gcp_copy_image_to_family,
+    gcp_list_images,
+    gcp_list_slurm_base_images,
+    gcp_newest_image,
+)
+from climorc.registry import gcp_test_family
 from climorc.utils.console import console
 from climorc.utils.paths import tool_root
 from climorc.utils.run import run
@@ -19,7 +31,12 @@ _BAKERY = "gcp/bakery/cesm-hpc"
 @app.command("build")
 def gcp_image_build(
     zone: str = typer.Option(settings.gcp.default_zone or ..., "--zone", "-z", help="Zone to build in"),
-    family: str = typer.Option(settings.gcp.image_family, "--family", "-f", help="Image family to publish to"),
+    family: str = typer.Option(
+        gcp_test_family(settings.gcp.image_family),
+        "--family",
+        "-f",
+        help="Image family to publish to (default: the test family dev clusters boot; prod gets it through promote)",
+    ),
     service_account: str | None = typer.Option(None, "--service-account", help="Builder service account email"),
     network: str | None = typer.Option(None, "--network", help="Builder VPC"),
     subnetwork: str | None = typer.Option(None, "--subnetwork", help="Builder regional subnet"),
@@ -60,6 +77,35 @@ def gcp_image_build(
     except ClimorcError as e:
         console.print(f"[red]Image build failed: {e}[/red]")
         raise typer.Exit(1)
+
+
+@app.command("promote")
+def gcp_image_promote(
+    image: str | None = typer.Argument(None, help="Image to promote (default: the newest in the test family)"),
+    family: str = typer.Option(settings.gcp.image_family, "--family", "-f", help="The prod family to promote into"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation"),
+) -> None:
+    """Copy a tested image into the prod family, which prod clusters' new nodes boot."""
+    check_gcp_authentication()
+    project = get_gcp_project_id()
+    test_family = gcp_test_family(family)
+    source = image or gcp_newest_image(project, test_family)
+    if not source:
+        console.print(f"[red]No READY image in '{test_family}'. Build one: climorc gcp image build[/red]")
+        raise typer.Exit(1)
+    name = f"{source}-promoted"
+    console.print(
+        f"Promote [bold]{source}[/bold] into [bold]{family}[/bold] as {name}. Every prod cluster that boots "
+        f"'{family}' gives it to its next new node."
+    )
+    if not yes and not typer.confirm("Promote?", default=False):
+        raise typer.Exit(1)
+    try:
+        gcp_copy_image_to_family(project, source, name, family)
+    except ClimorcError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]{name} is now the newest image in '{family}'.[/green]")
 
 
 @app.command("list")

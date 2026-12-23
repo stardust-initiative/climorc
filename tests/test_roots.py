@@ -333,7 +333,7 @@ def test_pcluster_api_creates_cluster_roles_but_only_attaches_climorcs_policies(
     assert ":role/parallelcluster/*" in main and ":policy/cesm-*" in main
     # Alarms carry the cluster's tags; CloudFormation needs explicit tag permission.
     assert '"cloudwatch:TagResource"' in main and ":alarm:cesm-*" in main
-    assert '"iam:CreateRole"' not in main and "Resource = \"*\"" not in main
+    assert '"iam:CreateRole"' not in main and 'Resource = "*"' not in main
 
 
 def test_pcluster_versions_agree():

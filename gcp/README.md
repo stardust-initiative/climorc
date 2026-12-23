@@ -328,6 +328,17 @@ Or use the climorc CLI:
 climorc gcp image build
 ```
 
+**Build, test, promote.** A build lands in `cesm-slurm-rocky9-test`, which dev
+clusters boot. Prod clusters boot `cesm-slurm-rocky9`, and their instance templates
+follow the family: every node they create boots its newest image. So an image
+reaches prod only once a dev cluster has run it:
+
+```bash
+climorc gcp image build                  # -> cesm-slurm-rocky9-test
+climorc gcp cluster deploy <alias>-dev   # then run docs/gcp-e2e-test.md on it
+climorc gcp image promote                # newest tested image -> cesm-slurm-rocky9 (asks first)
+```
+
 ### 2. Register the Cluster and Deploy Base Infrastructure
 
 Clusters are entries in `clusters.yaml`; climorc renders each one's Terraform root
