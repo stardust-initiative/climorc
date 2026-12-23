@@ -273,13 +273,20 @@ receivers:
   filelog/cesm_progress:
     include:
       - /shared/cesm/CESM2.*/output/*/run/cpl.log.*
+    # A finished run's .gz is cesm_progress_final's: this receiver's offsets cannot
+    # resume in a compressed file (it would read on from the plain file's offset).
     exclude: ["**/*.gz"]
+    # A file is known by its first bytes, and two runs of one case write the same
+    # first ~6 KB (the coupler's header); the run's own DATE/TIME line comes at
+    # 5.5-6.4 KB (X and QPC6, 96 to 384 ranks). With the default 1 KB a resubmitted
+    # run looked already read and was skipped.
+    fingerprint_size: 16KiB
     start_at: beginning
     exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
-    operators:
+    operators: &progress_operators
       - type: filter
         id: keep_progress_lines
         expr: 'not (body matches "(tStamp_write|memory_write): model date")'
@@ -296,10 +303,34 @@ receivers:
       - type: regex_parser
         id: progress_case_from_path
         parse_from: attributes["log.file.path"]
-        regex: '^/shared/cesm/(?P<cesm_version>CESM2\.[^/]+)/output/(?P<case_name>[^/]+)/run/cpl\.log\.(?P<lid>.+)$'
+        regex: '^/shared/cesm/(?P<cesm_version>CESM2\.[^/]+)/(?:output|archive)/(?P<case_name>[^/]+)/(?:run|logs)/cpl\.log\.(?P<lid>.+?)(?:\.gz)?$'
       - type: add
         field: attributes.stream
         value: cesm_progress
+
+  # --- CESM progress, the whole of each finished run ------------------------------
+  # The moment the model ends, case.run gzips every RUNDIR log and deletes the plain
+  # file, so what was written after the last poll (the final model day; for a short
+  # run, all of it) exists only in the .gz, which st_archive moves to
+  # archive/<case>/logs within seconds. This reads each finished coupler log once,
+  # in full, where a failed run leaves it (RUNDIR) and where st_archive puts it. Its
+  # lines repeat what cesm_progress shipped live (two short lines per model day);
+  # readers key them by case, lid, kind and model date, and log.file.name ends in .gz.
+  filelog/cesm_progress_final:
+    include:
+      - /shared/cesm/CESM2.*/output/*/run/cpl.log.*.gz
+      - /shared/cesm/CESM2.*/archive/*/logs/cpl.log.*.gz
+    compression: gzip
+    fingerprint_size: 16KiB
+    # A .gz read in RUNDIR and then moved to the archive is the same file: keep its
+    # fingerprint for a week of 30 s polls, as st_archive may run hours later.
+    polls_to_archive: 20160
+    start_at: beginning
+    exclude_older_than: 168h
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators: *progress_operators
 
   # --- CESM error signatures, from LIVE run directories -------------------------
   # A failed run is never archived, so its logs only ever exist in RUNDIR. One
@@ -316,12 +347,14 @@ receivers:
       - /shared/cesm/CESM2.*/output/*/run/ice.log.*
       - /shared/cesm/CESM2.*/output/*/run/ocn.log.*
     exclude: ["**/*.gz"]
+    # As cesm_progress: a run's first KB is its case's, not its own.
+    fingerprint_size: 16KiB
     start_at: beginning
     exclude_older_than: 168h
     storage: file_storage
     poll_interval: 30s
     include_file_path: true
-    operators:
+    operators: &error_operators
       - type: filter
         id: keep_error_lines
         expr: 'not (body matches "sanitize_state|SIGSEGV|Segmentation fault|SIGFPE|Floating point exception|MPI_Abort|BAD TERMINATION|KILLED BY SIGNAL|ENDRUN|endrun|oom-kill|Out of memory|FLDLST:.*not found|Backtrace for this error|forrtl: severe|slurmstepd: error|srun: error|DUE TO TIME LIMIT|NODE_FAIL|SUCCESSFUL TERMINATION")'
@@ -351,6 +384,28 @@ receivers:
       - type: add
         field: attributes.stream
         value: cesm_error
+
+  # --- CESM error signatures, the whole of each failed run ------------------------
+  # case.run gzips the RUNDIR logs on failure too, and a failed run is never
+  # archived: a crash's last lines, written after the last poll, are only in the
+  # .gz. Read each once, in full. Its signature counts cover the whole file, so
+  # readers take them over the live receiver's for the same log (name minus .gz).
+  filelog/cesm_errors_final:
+    include:
+      - /shared/cesm/CESM2.*/output/*/run/cesm.log.*.gz
+      - /shared/cesm/CESM2.*/output/*/run/atm.log.*.gz
+      - /shared/cesm/CESM2.*/output/*/run/cpl.log.*.gz
+      - /shared/cesm/CESM2.*/output/*/run/lnd.log.*.gz
+      - /shared/cesm/CESM2.*/output/*/run/ice.log.*.gz
+      - /shared/cesm/CESM2.*/output/*/run/ocn.log.*.gz
+    compression: gzip
+    fingerprint_size: 16KiB
+    start_at: beginning
+    exclude_older_than: 168h
+    storage: file_storage
+    poll_interval: 30s
+    include_file_path: true
+    operators: *error_operators
 
 processors:
   resource:
@@ -464,11 +519,11 @@ service:
 {% endif %}
   pipelines:
     logs:
-      receivers: [filelog/cesm_casestatus, filelog/cesm_logs, filelog/cesm_build, filelog/cesm_timing, filelog/darshan, filelog/cesm_event_cam_history, filelog/cesm_event_cism_write, filelog/cesm_event_mem, filelog/cesm_progress]
+      receivers: [filelog/cesm_casestatus, filelog/cesm_logs, filelog/cesm_build, filelog/cesm_timing, filelog/darshan, filelog/cesm_event_cam_history, filelog/cesm_event_cism_write, filelog/cesm_event_mem, filelog/cesm_progress, filelog/cesm_progress_final]
       processors: [filter/too_old, resource, batch]
       exporters: [{{ 'googlecloud/logs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/logs' }}]
     logs/errors:
-      receivers: [filelog/cesm_errors]
+      receivers: [filelog/cesm_errors, filelog/cesm_errors_final]
       processors: [filter/too_old, logdedup, resource, batch]
       exporters: [{{ 'googlecloud/logs' if otel_cloud == 'gcp' else 'awscloudwatchlogs/logs' }}]
     logs/jobs:

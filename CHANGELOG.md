@@ -69,6 +69,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restarted every ~90 s for the life of each node, about two-thirds of the syslog that
   compute nodes shipped to Cloud Logging. slurm-gcp still enables it on login nodes.
   Also takes effect only with a rebuilt image.
+- **A run's last progress and error lines reach the cloud.** The moment the model ends,
+  `case.run` gzips every run-directory log and deletes the plain file, so lines written
+  after the collector's last poll (the final model day; for a short run, all of it; a
+  crash's last error lines) were never shipped. The collector now also reads each
+  finished `.gz` in full: coupler logs in the run directory and the archive, and a
+  failed run's component logs. Those lines arrive twice (`log.file.name` ending in
+  `.gz` the second time); see docs/observability.md for how to count them. Progress
+  volume doubles, to about 30 MB per 100 simulated years.
+- **A resubmitted run's progress is no longer skipped.** Two runs of one case share their
+  first ~6 KB, and the collector told files apart by their first 1 KB, so a new run of a
+  case looked already read. It now uses 16 KiB.
 
 - **Coupler memory reaches the cloud's logs.** CESM prints its memory highwater as
   `-0.00 MB` on our images, which the collector's pattern did not accept, so every
