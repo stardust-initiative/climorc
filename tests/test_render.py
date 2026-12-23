@@ -412,3 +412,22 @@ def test_the_cluster_config_has_no_ssh_block_without_a_key():
 
     text = (tool_root() / "aws/terraform/cesm-hpc/templates/cluster-config.yaml.tftpl").read_text()
     assert '%{ if key_name != "" ~}\n  Ssh:\n    KeyName: ${key_name}\n%{ endif ~}' in text
+
+
+def test_root_volumes_default_to_at_least_the_amis_own():
+    """ParallelCluster rejects a root volume smaller than the AMI's ('Root volume size 50
+    GiB must be equal or greater than the volume size of the AMI: 100 GiB'), so a new
+    cluster on our AMI must not need a tfvars override to deploy."""
+    import re
+
+    from climorc.utils.paths import tool_root
+
+    pkr = (tool_root() / "aws/bakery/cesm-hpc/cesm-slurm.pkr.hcl").read_text()
+    ami_gb = int(re.search(r"^\s*volume_size\s*=\s*(\d+)", pkr, re.MULTILINE).group(1))
+    for path in ("aws/terraform/cesm-hpc/deployment-main.tf", "aws/terraform/cesm-hpc/modules/cluster/variables.tf"):
+        text = (tool_root() / path).read_text()
+        for var in ("compute_root_volume_size", "head_node_root_volume_size"):
+            if f'variable "{var}"' not in text:
+                continue
+            block = text[text.index(f'variable "{var}"') :].split("}", 1)[0]
+            assert int(re.search(r"default\s*=\s*(\d+)", block).group(1)) >= ami_gb, (path, var)

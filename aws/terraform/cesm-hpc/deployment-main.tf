@@ -216,9 +216,9 @@ variable "custom_ami_id" {
 }
 
 variable "compute_root_volume_size" {
-  description = "Root volume size in GB for compute nodes"
+  description = "Root volume size in GB for compute nodes. At least the AMI's own volume (100 GB, aws/bakery volume_size), or ParallelCluster rejects the cluster."
   type        = number
-  default     = 50
+  default     = 100
 }
 
 variable "enable_guardduty" {

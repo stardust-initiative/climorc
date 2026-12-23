@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A new AWS cluster deploys on our AMI without overrides.** Compute nodes defaulted to
+  a 50 GB root volume, smaller than the AMI's 100 GB, which ParallelCluster rejects; only
+  clusters that set `compute_root_volume_size` in `tfvars` could deploy. The default is
+  now 100 GB.
 - **AWS clusters outside the state bucket's region can deploy.** The S3 backend took
   the cluster's region, and S3 answers a request to the wrong region with a 301, so
   `terraform init` failed for any cluster outside the bucket's region. Init now passes
