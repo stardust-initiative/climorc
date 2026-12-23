@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of a hand-run CloudFormation command. A stack created by hand can be imported
   (aws/terraform/cesm-hpc/README.md).
 
+### Changed
+
+- **AWS clusters have no SSH key unless their entry names one.** Access is SSM, so a
+  new cluster gets no EC2 key pair and needs no public key on the operator's machine.
+  ParallelCluster cannot remove a running cluster's key: **an existing cluster created
+  with one must pin it**, `key_name: <prefix>-cesm-parallelcluster` (the old default),
+  before its next deploy, or the deploy fails.
+
 ### Fixed
 
 - **AWS clusters outside the state bucket's region can deploy.** The S3 backend took

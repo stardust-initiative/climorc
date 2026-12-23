@@ -743,7 +743,10 @@ def normalize_aws(
         or (f"cesm-hpc-{ident}" if zonal else ("cesm-hpc-dev" if dev else "cesm-hpc")),
         "scripts_checksums_secret_name": entry.get("scripts_checksums_secret_name")
         or f"{cluster_name}-scripts-checksums",
-        "key_name": entry.get("key_name") or f"{prefix}-cesm-parallelcluster",
+        # No key by default: every connection is SSM (keyless), and ParallelCluster
+        # needs no key pair. A cluster created with one keeps it (ParallelCluster cannot
+        # change a head node's key), so such an entry pins `key_name:`.
+        "key_name": entry.get("key_name") or "",
         # ParallelCluster state lives under the suffix-free key for prod; changing the
         # derivation would orphan existing clusters' state.
         "backend_key": entry.get("backend_key") or f"aws/cesm-hpc/{ident}/terraform.tfstate",

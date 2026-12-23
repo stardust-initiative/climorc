@@ -182,7 +182,7 @@ aws:
 | tasks per node | **Physical cores** of the default partition (GCP) or the compute instance type (AWS), from `climorc/machines.py`. Cores, not vCPUs: on an SMT family the two differ, and CESM wants one rank per core |
 | node ceilings | GCP prod 50/20/20, dev 5/5/5. AWS prod 50, dev 5, per queue |
 | AWS partitions | **Required**: set `partitions:`. There is no default, because which types to run is a capacity and cost choice; `clusters add` fills them from what the zone offers. Core counts come from `climorc/machines.py`; a type not listed there is an error (or, for the default partition only, set `tasks_per_node:`) |
-| AWS availability zone, project name, key pair, checksums secret | from `zone` and the naming conventions |
+| AWS availability zone, project name, checksums secret | from `zone` and the naming conventions (no key pair unless `key_name:` is set) |
 
 ### Prod and dev
 
@@ -297,7 +297,7 @@ passed through untouched, as before.
 | `lustre_size:` | `fsx_storage_capacity` | 1200 GiB (on GCP, `lustre_size_gib`) |
 | `accounting: true` | `create_accounting_db`, `enable_slurm_accounting` | off |
 
-**Two clusters in one account.** The key pair, the Session Manager document with its
+**Two clusters in one account.** The key pair (if `key_name:` is set), the Session Manager document with its
 KMS key and log group, and GuardDuty exist once per account and region; the workstation
 IAM role once per account. The first cluster creates them (the first prod cluster in
 registry order, else the first; "account" means AWS profile). Every later cluster in the
@@ -526,8 +526,8 @@ s3_data_bucket  = "{prefix}-model-data-<code>-dev"
 ```
 
 AWS additionally composes a conventional default when the variable is left empty:
-`key_name` → `{prefix}-cesm-parallelcluster`, `public_key_path` →
-`~/.ssh/{prefix}-cesm-parallelcluster.pub`, `s3_data_bucket` → `{prefix}-cesm-data`.
+`public_key_path` → `~/.ssh/{prefix}-cesm-parallelcluster.pub` and `s3_data_bucket` →
+`{prefix}-cesm-data`. An empty `key_name` means no key pair: access is SSM.
 Omit those lines entirely unless your deployment diverges from the convention.
 
 Running Terraform by hand, outside the CLI? `export TF_VAR_prefix=<your-org>`

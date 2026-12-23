@@ -134,8 +134,9 @@ variable "availability_zone_names" {
 # -----------------------------------------------------------------------------
 
 variable "key_name" {
-  description = "Name of the EC2 key pair for SSH access"
+  description = "Name of the EC2 key pair for SSH to the head node; empty for none (SSM only)"
   type        = string
+  default     = ""
 }
 
 variable "public_key_path" {

@@ -26,13 +26,13 @@ compute_queues                = [
     "max_count" = 50
   },
 ]
-key_name                      = "myorg-cesm-parallelcluster"
 s3_data_bucket                = "myorg-cesm-data"
 scripts_checksums_secret_name = "cesm-xxn1b-prod-scripts-checksums"
 secret_names                  = [
   "extra-mods-deploy-key",
 ]
 custom_ami_id                 = "ami-xxxxxxxxxxxxxxxxx"
+key_name                      = "myorg-cesm-parallelcluster"
 create_accounting_db          = true
 enable_slurm_accounting       = true
 compute_root_volume_size      = 100

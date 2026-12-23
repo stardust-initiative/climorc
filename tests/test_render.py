@@ -254,7 +254,7 @@ def test_aws_entry_needs_only_a_zone_to_derive_a_working_cluster():
     assert cfg["aws_queues"][0]["max_count"] == 5  # dev ceiling, mirroring GCP's
     assert cfg["partitions"] == ["hpc7a-96xl"]  # `compute:` is a one-queue shorthand
     assert cfg["project_name"] == "cesm-hpc-dev"
-    assert cfg["key_name"] == "acme-cesm-parallelcluster"
+    assert cfg["key_name"] == ""  # keyless: SSM only, no key pair to create
     assert cfg["scripts_checksums_secret_name"] == "cesm-xxn1c-dev-scripts-checksums"
     assert cfg["s3_bucket"] == "acme-model-data-xxn1-dev"
 
@@ -385,3 +385,30 @@ def test_a_named_but_missing_gcp_batch_file_is_not_linked():
     dep = workspace.render_deployment(cfg, prefix="p")
     assert not (dep / "configs" / "config_batch.xml").is_symlink()
     assert "config_batch_src" not in workspace._gcp_group_vars(cfg)
+
+
+def test_an_aws_cluster_is_keyless_unless_its_entry_names_a_key():
+    """Access is SSM; a key pair is only for a cluster created with one (and pinned)."""
+    from climorc import registry, workspace
+
+    keyless = registry.normalize_aws(
+        "k-dev", {"zone": "xx-north-1c", "partitions": ["hpc7a.96xlarge"]}, prefix="acme", profile="p"
+    )
+    values = workspace.aws_tfvars(keyless, prefix="acme")
+    assert "key_name" not in values and values["create_key_pair"] is False
+
+    keyed = registry.normalize_aws(
+        "k",
+        {"zone": "xx-north-1c", "partitions": ["hpc7a.96xlarge"], "key_name": "old-key"},
+        prefix="acme",
+        profile="p",
+    )
+    values = workspace.aws_tfvars(keyed, prefix="acme")
+    assert values["key_name"] == "old-key" and "create_key_pair" not in values
+
+
+def test_the_cluster_config_has_no_ssh_block_without_a_key():
+    from climorc.utils.paths import tool_root
+
+    text = (tool_root() / "aws/terraform/cesm-hpc/templates/cluster-config.yaml.tftpl").read_text()
+    assert '%{ if key_name != "" ~}\n  Ssh:\n    KeyName: ${key_name}\n%{ endif ~}' in text

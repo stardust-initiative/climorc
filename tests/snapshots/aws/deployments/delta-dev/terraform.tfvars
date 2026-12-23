@@ -19,15 +19,14 @@ compute_queues                 = [
     "max_count" = 5
   },
 ]
-key_name                       = "myorg-cesm-parallelcluster"
 s3_data_bucket                 = "myorg-model-data-xxn1-dev"
 scripts_checksums_secret_name  = "cesm-xxn1b-dev-scripts-checksums"
 secret_names                   = [
 ]
 head_node_instance_type        = "t3.xlarge"
 custom_ami_id                  = "ami-xxxxxxxxxxxxxxxxx"
-analysis_workstation_role_name = "ParallelClusterS3Access-dev"
 create_key_pair                = false
+analysis_workstation_role_name = "ParallelClusterS3Access-dev"
 create_ssm_document            = false
 enable_guardduty               = false
 shared_ssm_kms_key_alias       = "alias/cesm-hpc-ssm-session"

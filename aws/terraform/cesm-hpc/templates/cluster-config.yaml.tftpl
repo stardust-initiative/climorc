@@ -21,8 +21,10 @@ HeadNode:
       Throughput: 125
       Encrypted: true
       DeleteOnTermination: true
+%{ if key_name != "" ~}
   Ssh:
     KeyName: ${key_name}
+%{ endif ~}
 %{ if enable_dcv ~}
   Dcv:
     Enabled: true

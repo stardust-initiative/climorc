@@ -83,19 +83,13 @@ The `{prefix}-tfstate` S3 bucket must exist before the first deploy; see the
 one-time setup in [aws/README.md](../../README.md). The cluster's data bucket
 (`{prefix}-model-data-<alias>`) is created by Terraform.
 
-### 4. Create EC2 Key Pair
+### 4. No SSH key
 
-The key pair name derives from the prefix (`{prefix}-cesm-parallelcluster`; override
-with `key_name:` in the cluster's entry):
-
-```bash
-aws ec2 create-key-pair --region <region> \
-  --key-name <prefix>-cesm-parallelcluster \
-  --query 'KeyMaterial' \
-  --output text > ~/.ssh/<prefix>-cesm-parallelcluster
-
-chmod 400 ~/.ssh/<prefix>-cesm-parallelcluster
-```
+Access to the head node is SSM (`climorc aws cesm ssh`), so clusters have no EC2 key
+pair. For key-based SSH as well, set `key_name:` on the cluster's entry before its
+first deploy and put the public key at `~/.ssh/<key_name>.pub`; the deploy imports
+it. ParallelCluster cannot add or remove a running cluster's key, so a cluster
+created with one keeps `key_name:` for life.
 
 ## Deployment
 

@@ -143,7 +143,7 @@ variable "prefix" {
 }
 
 variable "key_name" {
-  description = "EC2 key-pair name for SSH access. Empty composes {prefix}-cesm-parallelcluster."
+  description = "EC2 key-pair name for SSH to the head node. Empty: no key (access is SSM, keyless). A literal {prefix} is resolved."
   type        = string
   default     = ""
 }
@@ -326,7 +326,7 @@ locals {
   # var.prefix — the same templating clusters.yaml and bucket-sync.yaml use — so a
   # deployment whose name does not fit the default convention (e.g. the dev data
   # bucket) can still be written without naming the org.
-  _key_name        = var.key_name != "" ? var.key_name : "${var.prefix}-cesm-parallelcluster"
+  _key_name        = var.key_name
   _public_key_path = var.public_key_path != "" ? var.public_key_path : "~/.ssh/${var.prefix}-cesm-parallelcluster.pub"
   _s3_data_bucket  = var.s3_data_bucket != "" ? var.s3_data_bucket : "${var.prefix}-cesm-data"
 
