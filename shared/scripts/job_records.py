@@ -59,8 +59,20 @@ OUTPUT = "/var/log/climorc/job-records.jsonl"
 STATE = "/var/lib/climorc/job-records.state"
 SPOOL = "/var/lib/climorc/job-history"
 
-# sacct and sacctmgr print times in the process's zone; every time here is UTC.
-UTC_ENV = dict(os.environ, TZ="UTC")
+# Where the CLIs live: ParallelCluster keeps Slurm in /opt/slurm/bin, slurm-gcp in
+# /usr/local/bin (as is the AWS CLI); gcloud is in /usr/bin. Set here, not only in the
+# cron line, because `sudo` (cluster-teardown-check's --flush) resets PATH.
+CLI_PATH = ["/opt/slurm/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+
+def _env():
+    """The environment for every CLI: the CLI directories first, and UTC: sacct and
+    sacctmgr print times in the process's zone, and every time here is UTC."""
+    path = os.environ.get("PATH", "").split(os.pathsep)
+    return dict(os.environ, TZ="UTC", PATH=os.pathsep.join(CLI_PATH + [p for p in path if p and p not in CLI_PATH]))
+
+
+UTC_ENV = _env()
 # `sacctmgr show event` fields kept per node event (it has no --json on 24.11/25.11).
 EVENT_FIELDS = [
     "Cluster",
@@ -407,9 +419,7 @@ def history_files(jobs, cluster, cloud, partitions=None):
             "submit": dt.datetime.fromtimestamp(first, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "case": case_settings(work_dir).get("case", ""),
             "attempts": len(attempts),
-            "instance_types": [
-                partitions.get((a.get("partition") or "").split(",")[0], "unknown") for a in attempts
-            ],
+            "instance_types": [partitions.get((a.get("partition") or "").split(",")[0], "unknown") for a in attempts],
             "sacct": attempts,
         }
         files[history_name(job_id, first)] = json.dumps(line, separators=(",", ":"), sort_keys=True)

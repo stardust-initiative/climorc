@@ -496,3 +496,12 @@ def test_gcp_upload_names_only_folders_with_files(tmp_path, monkeypatch):
     monkeypatch.setattr(jr, "_run", lambda cmd: cmds.append(cmd) or "")
     assert jr.upload(spool, "gcp", "gs://d/slurm/cluster=c") == 1
     assert [Path(p).name for p in cmds[0][5:-1]] == ["node-events"]
+
+
+def test_the_clis_are_found_under_sudos_reset_path(monkeypatch):
+    """sudo resets PATH to secure_path, which has neither /opt/slurm/bin nor (always)
+    /usr/local/bin: the writer must find sacct, aws and gcloud by itself."""
+    monkeypatch.setenv("PATH", "/usr/sbin:/usr/bin")
+    path = jr._env()["PATH"].split(":")
+    assert path[:2] == ["/opt/slurm/bin", "/usr/local/bin"]
+    assert "/usr/sbin" in path and jr._env()["TZ"] == "UTC"
