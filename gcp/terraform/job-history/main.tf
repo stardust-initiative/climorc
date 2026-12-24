@@ -44,6 +44,7 @@ locals {
     { name = "submit", type = "TIMESTAMP", description = "First submit" },
     { name = "case", type = "STRING", description = "CESM case (CASE in env_case.xml), if any" },
     { name = "attempts", type = "INT64", description = "Number of attempts (a requeue adds one)" },
+    { name = "instance_types", type = "STRING", mode = "REPEATED", description = "Each attempt's machine type, in sacct's order" },
     { name = "sacct", type = "JSON", description = "sacct --json job objects, one per attempt" },
   ]
   event_schema = [
@@ -110,6 +111,7 @@ resource "google_bigquery_table" "job_attempts" {
     use_legacy_sql = false
     query          = <<-SQL
       SELECT j.cluster, j.job_key, j.job_id, j.`case` AS case_name, j.cloud,
+             j.instance_types[SAFE_OFFSET(i)] AS instance_type,
              INT64(a.restart_cnt) AS restart_cnt,
              JSON_VALUE(a.partition) AS partition,
              JSON_VALUE(a.user) AS user_name,
@@ -125,7 +127,7 @@ resource "google_bigquery_table" "job_attempts" {
              JSON_VALUE(a.nodes) AS node_list,
              a AS attempt
       FROM `${var.project_id}.${each.value}.jobs` AS j,
-           UNNEST(JSON_QUERY_ARRAY(j.sacct)) AS a
+           UNNEST(JSON_QUERY_ARRAY(j.sacct)) AS a WITH OFFSET AS i
     SQL
   }
 

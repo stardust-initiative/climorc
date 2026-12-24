@@ -34,6 +34,7 @@ locals {
     { name = "submit", type = "string", comment = "First submit, ISO 8601 UTC" },
     { name = "case_name", type = "string", comment = "CESM case (CASE in env_case.xml), if any" },
     { name = "attempts", type = "int", comment = "Number of attempts (a requeue adds one)" },
+    { name = "instance_types", type = "string", comment = "JSON array: each attempt's machine type, in sacct's order" },
     { name = "sacct", type = "string", comment = "JSON array: sacct --json job objects, one per attempt" },
   ]
   event_columns = [
@@ -133,7 +134,7 @@ resource "aws_glue_partition" "this" {
 # -----------------------------------------------------------------------------
 locals {
   attempts_sql = <<-SQL
-    SELECT j.cluster, j.job_key, j.job_id, j.case_name, j.cloud,
+    SELECT j.cluster, j.job_key, j.job_id, j.case_name, j.cloud, t.instance_type,
            CAST(json_extract_scalar(a, '$.restart_cnt') AS bigint) AS restart_cnt,
            json_extract_scalar(a, '$.partition') AS partition,
            json_extract_scalar(a, '$.user') AS user_name,
@@ -150,7 +151,10 @@ locals {
            json_extract_scalar(a, '$.nodes') AS node_list,
            json_format(a) AS attempt
     FROM "${var.database_name}"."jobs" j
-    CROSS JOIN UNNEST(CAST(json_parse(j.sacct) AS array(json))) AS t(a)
+    CROSS JOIN UNNEST(
+      CAST(json_parse(j.sacct) AS array(json)),
+      CAST(json_parse(j.instance_types) AS array(varchar))
+    ) AS t(a, instance_type)
   SQL
   attempts_columns = [
     { name = "cluster", type = "varchar" },
@@ -158,6 +162,7 @@ locals {
     { name = "job_id", type = "varchar" },
     { name = "case_name", type = "varchar" },
     { name = "cloud", type = "varchar" },
+    { name = "instance_type", type = "varchar" },
     { name = "restart_cnt", type = "bigint" },
     { name = "partition", type = "varchar" },
     { name = "user_name", type = "varchar" },

@@ -253,8 +253,12 @@ def test_history_files_keep_every_attempt_under_the_first_submit(tmp_path):
     case = tmp_path / "case"
     case.mkdir()
     (case / "env_case.xml").write_text(CASE_XML["env_case.xml"])
-    jobs = [_attempt(7, 2000, working_directory=str(case)), _attempt(7, 1000), _attempt(8, 3000)]
-    files = jr.history_files(jobs, "cesm-x", "gcp")
+    jobs = [
+        _attempt(7, 2000, working_directory=str(case), partition="h4d"),
+        _attempt(7, 1000, partition="c2d,h4d"),
+        _attempt(8, 3000),
+    ]
+    files = jr.history_files(jobs, "cesm-x", "gcp", {"h4d": "h4d-standard-192", "c2d": "c2d-standard-112"})
     assert sorted(files) == [jr.history_name("7", 1000), jr.history_name("8", 3000)]
     line = json.loads(files[jr.history_name("7", 1000)])
     assert "\n" not in files[jr.history_name("7", 1000)]
@@ -262,6 +266,8 @@ def test_history_files_keep_every_attempt_under_the_first_submit(tmp_path):
     assert line["attempts"] == 2
     assert [a["time"]["submission"] for a in line["sacct"]] == [1000, 2000]  # verbatim, in order
     assert line["case"] == "b1850.f09"
+    assert line["instance_types"] == ["c2d-standard-112", "h4d-standard-192"]  # per attempt, in order
+    assert json.loads(files[jr.history_name("8", 3000)])["instance_types"] == ["unknown"]
     assert line["submit"] == "1970-01-01T00:16:40Z"
 
 

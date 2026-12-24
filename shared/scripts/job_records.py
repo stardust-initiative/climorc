@@ -26,9 +26,9 @@ accounting data in the cluster's data bucket, which outlives the cluster:
     <bucket>/slurm/cluster=<cluster>/jobs/<first submit UTC>_<job id>.json
     <bucket>/slurm/cluster=<cluster>/node-events/<YYYY-MM-DD>.json
 
-A job file is one JSON line: the identity fields, then `sacct`, the job's `sacct
---json` objects verbatim (every attempt, every step), so nothing is dropped and the
-schema follows the cluster's Slurm version. A later attempt rewrites the file. A
+A job file is one JSON line: the identity fields, `instance_types` (one per attempt),
+then `sacct`, the job's `sacct --json` objects verbatim (every attempt, every step),
+so nothing is dropped and the schema follows the cluster's Slurm version. A later attempt rewrites the file. A
 node-events file holds one line per `sacctmgr show event` row that started that day
 (UTC). Files are written to a local spool first and uploaded with the cloud's CLI; a
 failed upload stays in the spool and goes on the next run. `--flush` reconciles the
@@ -385,8 +385,12 @@ def _submission(attempt):
     return (attempt.get("time") or {}).get("submission") or 0
 
 
-def history_files(jobs, cluster, cloud):
-    """{file name: one JSON line} for sacct --json job objects, one file per job id."""
+def history_files(jobs, cluster, cloud, partitions=None):
+    """{file name: one JSON line} for sacct --json job objects, one file per job id.
+
+    `instance_types` lines up with `sacct`: the machine type of each attempt's
+    partition, so the history alone prices a job after its cluster is gone."""
+    partitions = partitions or {}
     by_id = {}
     for attempt in jobs:
         by_id.setdefault(str(attempt.get("job_id")), []).append(attempt)
@@ -403,6 +407,9 @@ def history_files(jobs, cluster, cloud):
             "submit": dt.datetime.fromtimestamp(first, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "case": case_settings(work_dir).get("case", ""),
             "attempts": len(attempts),
+            "instance_types": [
+                partitions.get((a.get("partition") or "").split(",")[0], "unknown") for a in attempts
+            ],
             "sacct": attempts,
         }
         files[history_name(job_id, first)] = json.dumps(line, separators=(",", ":"), sort_keys=True)
@@ -494,7 +501,7 @@ def spool_history(state, config, spool, ids):
     """Spool the history files of `ids` and the node-event days that changed."""
     cluster, cloud = config["cluster"], config["cloud"]
     if ids:
-        for name, text in history_files(sacct_json(ids), cluster, cloud).items():
+        for name, text in history_files(sacct_json(ids), cluster, cloud, config.get("partitions")).items():
             spool.write("jobs", name, text)
     since = state.get("events_since") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
@@ -542,7 +549,7 @@ def flush(config, spool, state):
         have = bucket_names(cloud, dest, "jobs")
         missing = [j for name, j in want.items() if name not in have]
         if missing:
-            for name, text in history_files(sacct_json(missing), cluster, cloud).items():
+            for name, text in history_files(sacct_json(missing), cluster, cloud, config.get("partitions")).items():
                 spool.write("jobs", name, text)
         days = event_days(run_events(ALL_TIME))
         have_days = bucket_names(cloud, dest, "node-events")
