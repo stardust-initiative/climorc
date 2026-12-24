@@ -57,6 +57,8 @@ CLUSTER_TEMPLATE = "cluster"
 
 #: The ParallelCluster API root: a template rendered once per AWS cluster region.
 PCLUSTER_API_TEMPLATE = "aws/terraform/pcluster-api/region"
+#: The job-history roots: query tables over the Slurm history in the data buckets.
+JOB_HISTORY = {"aws": "aws/terraform/job-history", "gcp": "gcp/terraform/job-history"}
 
 _SOURCE_RE = re.compile(r'^\s*source\s*=\s*"(\.{1,2}/[^"]+)"', re.MULTILINE)
 _BACKEND_RE = re.compile(r'^\s*backend\s+"(\w+)"', re.MULTILINE)
@@ -189,6 +191,50 @@ def _pcluster_api_roots() -> list[Root]:
     ]
 
 
+def _job_history_roots() -> list[Root]:
+    """``aws-job-history`` and ``gcp-job-history``: tables over every cluster's history.
+
+    Each cluster keeps its Slurm accounting data in its data bucket, which outlives it
+    (shared/scripts/job_records.py). These roots are long-lived, hold metadata only, and
+    list every cluster of the cloud in clusters.yaml, destroyed or not, so a cluster's
+    history stays queryable after it is gone. Re-apply after adding a cluster.
+    """
+    import climorc.config
+
+    found = []
+    s = climorc.config.settings
+    for cloud, path in JOB_HISTORY.items():
+        if not (tool_root() / path / "main.tf").is_file():
+            continue
+        configs = _cluster_configs(cloud)
+        if not configs:
+            continue
+        if cloud == "aws":
+            clusters = {
+                c["cluster_name"]: {"bucket": c["s3_bucket"]}
+                for c in configs.values()
+                if c.get("cluster_name") and c.get("s3_bucket")
+            }
+            auto = {"aws_region": s.aws.default_region, "aws_profile": s.aws.default_profile, "clusters": clusters}
+        else:
+            clusters = {
+                c["cluster_name"]: {"bucket": c["gcs_bucket"], "region": c["region"]}
+                for c in configs.values()
+                if c.get("cluster_name") and c.get("gcs_bucket") and c.get("region")
+            }
+            auto = {"project_id": s.gcp.project, "clusters": clusters}
+        found.append(
+            Root(
+                f"{cloud}-job-history",
+                path,
+                f"{cloud.upper()} job-history tables over every cluster's data bucket",
+                state_prefix=f"{cloud}/job-history",
+                auto=tuple((k, v) for k, v in auto.items() if v),
+            )
+        )
+    return found
+
+
 def roots() -> dict[str, Root]:
     """Every hand-applied root, by name.
 
@@ -199,6 +245,7 @@ def roots() -> dict[str, Root]:
     """
     found = {r.name: r for r in _fixed()}
     found.update({r.name: r for r in _pcluster_api_roots()})
+    found.update({r.name: r for r in _job_history_roots()})
     for cloud in ("aws", "gcp"):
         base = tool_root() / cloud / "cost-monitoring" / "deployments"
         if not base.is_dir():

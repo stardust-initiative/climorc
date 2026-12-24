@@ -9,6 +9,10 @@ otel_cloud: ""
 # Same value as observability-config's: the `cluster` label billing uses.
 job_records_cluster: "{{ cluster_label | default(cluster_name | default('')) }}"
 
+# The cluster's data bucket (gs://… or s3://…): job history goes to
+# <bucket>/slurm/cluster=<cluster>/. Empty: no job history is kept.
+job_records_bucket: "{{ cesm_output_bucket | default('') }}"
+
 # How often to ask Slurm accounting for newly finished jobs (cron minute field).
 job_records_schedule: "*/5"
 

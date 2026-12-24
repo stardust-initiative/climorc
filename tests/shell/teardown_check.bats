@@ -3,6 +3,7 @@
 setup() {
     load helpers
     SCRIPT="${REPO_ROOT}/shared/scripts/teardown_check.sh"
+    stub_job_records   # all history saved, unless a test says otherwise
 }
 
 # Mark the fixture's test_case as synced (so verify reports it synced).
@@ -400,4 +401,73 @@ print("OK")
         [ "$status" -eq 2 ]
         _assert_unknown unsynced
     done
+}
+
+# ---------------------------------------------------------------------------
+# Job history (Slurm accounting kept in the data bucket)
+# ---------------------------------------------------------------------------
+
+_clean() {
+    stub_cloud_detection aws
+    create_case_fixtures
+    _mark_synced
+    stub_squeue
+    stub_sync_cmd_real
+}
+
+@test "teardown_check: flushes the job history and passes when it is all in the bucket" {
+    _clean
+    run bash "${SCRIPT}"
+    assert_success
+    assert_output --partial "PASS: job history in the bucket (3 job(s))."
+    run cat "${BATS_TEST_TMPDIR}/bin/job_records_args"
+    assert_output "--flush"
+    run bash -c "bash '${SCRIPT}' --json"
+    assert_output --partial '"history_jobs":3'
+    assert_output --partial '"unsaved_jobs":0'
+}
+
+@test "teardown_check: job history missing from the bucket makes it unsafe (exit 1)" {
+    _clean
+    stub_job_records '{"accounting": true, "jobs": 3, "jobs_missing": 2, "event_days": 1, "event_days_missing": 1, "uploaded": 0, "errors": []}' 1
+    run bash "${SCRIPT}"
+    [ "$status" -eq 1 ]
+    assert_output --partial "FAIL: job history not in the bucket — 2 job(s), 1 day(s) of node events."
+    run bash -c "bash '${SCRIPT}' --json"
+    assert_output --partial '"safe":false'
+    assert_output --partial '"unsaved_jobs":2'
+}
+
+@test "teardown_check: an upload error is an error (exit 2), not a count" {
+    _clean
+    stub_job_records '{"accounting": true, "jobs": 0, "jobs_missing": 0, "event_days": 0, "event_days_missing": 0, "uploaded": 0, "errors": ["gcloud failed: denied"]}' 1
+    run bash "${SCRIPT}"
+    [ "$status" -eq 2 ]
+    assert_output --partial "could not save the job history — gcloud failed: denied"
+    run bash -c "bash '${SCRIPT}' --json"
+    assert_output --partial '"unsaved_jobs":null'
+}
+
+@test "teardown_check: no Slurm accounting is a WARN, not a FAIL" {
+    _clean
+    stub_job_records '{"accounting": false, "jobs": 0, "jobs_missing": 0, "event_days": 0, "event_days_missing": 0, "uploaded": 0, "errors": []}'
+    run bash "${SCRIPT}"
+    assert_success
+    assert_output --partial "WARN: no Slurm accounting on this cluster"
+}
+
+@test "teardown_check: a cluster without the job-record writer cannot pass (exit 2)" {
+    _clean
+    export JOB_RECORDS_CMD="/nonexistent/climorc-job-records"
+    run bash "${SCRIPT}"
+    [ "$status" -eq 2 ]
+    assert_output --partial "cluster configure <alias>"
+}
+
+@test "teardown_check: unreadable flush output is an error (exit 2)" {
+    _clean
+    stub_job_records 'Traceback (most recent call last):' 1
+    run bash "${SCRIPT}"
+    [ "$status" -eq 2 ]
+    assert_output --partial "output unreadable"
 }

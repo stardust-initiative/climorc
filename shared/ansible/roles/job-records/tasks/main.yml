@@ -1,9 +1,11 @@
 ---
 # job-records — write one JSON record per finished Slurm job to
 # /var/log/climorc/job-records.jsonl, which the collector ships to the cloud's
-# logging service. The raw material for per-job cost and performance; see
-# docs/observability.md. Needs Slurm accounting (slurmdbd): without it the writer
-# logs the sacct error and writes nothing.
+# logging service, and keep the full Slurm accounting data (every job, attempt and
+# step, plus node events) in the cluster's data bucket, which outlives the cluster.
+# The raw material for per-job cost and performance; see docs/observability.md.
+# Needs Slurm accounting (slurmdbd): without it the writer logs the sacct error and
+# writes nothing.
 
 - name: Ensure job-record directories exist
   ansible.builtin.file:
@@ -15,6 +17,7 @@
   loop:
     - /etc/climorc
     - /var/lib/climorc
+    - /var/lib/climorc/job-history
     - /var/log/climorc
 
 - name: Install the job-record writer
@@ -37,7 +40,10 @@
 - name: Render the job-record config
   ansible.builtin.copy:
     dest: /etc/climorc/job-records.json
-    content: "{{ {'cluster': job_records_cluster, 'cloud': otel_cloud, 'partitions': _job_records_partitions} | to_nice_json }}\n"
+    content: >-
+      {{ {'cluster': job_records_cluster, 'cloud': otel_cloud, 'partitions': _job_records_partitions,
+          'bucket': job_records_bucket} | to_nice_json }}
+
     mode: "0644"
     owner: root
     group: root

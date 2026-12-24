@@ -438,6 +438,12 @@ def add(
     nodes: int | None = typer.Option(None, "--nodes", min=1, help="Node ceiling for every partition"),
     controller: str = typer.Option("", "--controller", help="Controller / head-node machine type"),
     lustre_size: int | None = typer.Option(None, "--lustre-size", min=1, help="Lustre size in GiB"),
+    accounting: bool = typer.Option(
+        True,
+        "--accounting/--no-accounting",
+        help="AWS: Slurm accounting (an RDS database, ~$15/month while the cluster exists). "
+        "GCP always has it, on the controller.",
+    ),
     make_default: bool = typer.Option(False, "--default", help="Make it the cloud's default cluster"),
     write: bool = typer.Option(False, "--write", help="Write the entry into the registry"),
 ) -> None:
@@ -486,6 +492,12 @@ def add(
         entry["controller"] = controller
     if lustre_size:
         entry["lustre_size"] = lustre_size
+    # Job history (cost per job, steps, node events) comes from Slurm accounting.
+    # GCP keeps it on the controller; AWS needs a database, created and destroyed
+    # with the cluster. Written into the entry rather than made a renderer default,
+    # so an existing cluster never gains it (which stops its compute fleet) unasked.
+    if cloud == "aws" and accounting:
+        entry["accounting"] = True
     if cloud == "aws" and "image" not in entry:
         ami = _newest_aws_image(zone[:-1])
         if ami:

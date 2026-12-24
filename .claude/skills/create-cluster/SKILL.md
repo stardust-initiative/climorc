@@ -91,7 +91,11 @@ hand**: if the CLI cannot express something, say so.
    cluster `<code><zone-letter>[-dev]` (e.g. `usc1a`), which is also the cluster
    name after `cesm-`. The first cluster of a cloud becomes its default. If
    `add` fails (the slot is taken, nothing buildable), report its message,
-   which names the clash, and stop. If it suggests `climorc clusters pin-names`,
+   which names the clash, and stop. On AWS, `add` turns on Slurm accounting
+   (`accounting: true`): job history and per-job cost need it, and it is an RDS
+   database of about $15 a month while the cluster exists, nothing once it is
+   destroyed. Tell the user that; pass `--no-accounting` only if they ask.
+   If it suggests `climorc clusters pin-names`,
    tell the user what it does (pins the existing clusters' names, then names new
    ones by zone) and run it only if they agree.
 
@@ -125,4 +129,7 @@ hand**: if the CLI cannot express something, say so.
    image in the family, say so and stop: building (or promoting) is the user's call.
 
 7. **Done.** Tell the user the alias, and that commands without `--cluster`
-   use the cloud's default cluster (`climorc clusters list` marks it).
+   use the cloud's default cluster (`climorc clusters list` marks it). If
+   `climorc tf list` shows `<cloud>-job-history`, its tables do not cover the new
+   cluster yet: show `climorc tf apply <cloud>-job-history` and run it once the
+   user agrees (it creates query tables only; see docs/observability.md).

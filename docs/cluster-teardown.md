@@ -26,12 +26,19 @@ shared Lustre filesystem (`/shared`). Everything else is safe:
   no bucket. It is lost on destroy unless preserved first. The preflight **WARNs** when
   `custom-data/` is non-empty (`custom_data_present` / `custom_data_files` in the JSON) but
   **cannot tell whether it's backed up or reproducible** — that judgment is yours. See step 3b.
+- **Job history survives, once it is in the bucket.** Slurm accounting (every job,
+  attempt and step, and the node events) lives on the cluster and goes with it; its
+  copy in the data bucket (`slurm/cluster=<cluster>/`, see
+  [observability.md](observability.md#job-history-the-full-slurm-accounting-data-kept-for-good))
+  does not. The preflight runs `climorc-job-records --flush`, which uploads whatever
+  the bucket lacks, and fails while anything is still missing.
 - **Cross-cloud consolidation is not a teardown blocker.** The STS jobs that copy each
   cluster's bucket into the EU bucket run every ~3h; since the source bucket persists,
   they pick the run up later regardless of when you destroy. Do **not** wait on them.
 
-So "safe to destroy" reduces to: **are any jobs still running?** and **is any local case
-unsynced?** — both checked by the preflight gate — plus **is there un-backed-up
+So "safe to destroy" reduces to: **are any jobs still running?**, **is any local case
+unsynced?** and **is the job history all in the bucket?** — all checked by the preflight
+gate — plus **is there un-backed-up
 `custom-data`?**, which the preflight flags (`custom_data_present`) but you must judge (is it
 backed up / reproducible?) — see step 3b.
 
@@ -57,20 +64,23 @@ cluster-teardown-check          # human-readable PASS/FAIL/WARN + a JSON summary
 cluster-teardown-check --json   # JSON summary line only (for agents)
 ```
 
-It checks **active Slurm jobs** (`squeue`) and **unsynced cases** (each case's
-`.cesm-sync.json`, via `sync-cesm-data --verify --json`), reports other-user activity as a
-`WARN` (the operator's own session, `ssm-user`, and `root` are ignored), and exits:
+It checks **active Slurm jobs** (`squeue`), **unsynced cases** (each case's
+`.cesm-sync.json`, via `sync-cesm-data --verify --json`) and the **job history** (it
+runs `climorc-job-records --flush` with `sudo -n` unless it is root, then counts what
+the bucket still lacks), reports other-user activity as a `WARN` (the operator's own
+session, `ssm-user`, and `root` are ignored), and exits. A cluster without Slurm
+accounting has no history to keep: that is a `WARN`.
 
 | Exit | Meaning | Action |
 |---|---|---|
 | `0` | safe to destroy | go to step 4 |
-| `1` | active jobs and/or unsynced cases | resolve (steps 2 / 3), re-run |
-| `2` | error — a mandatory check could not run: `squeue` not found (you're not on a controller), `squeue` failed (e.g. slurmctld down), or `sync-cesm-data --verify --json` is missing, failed, or printed something that isn't a case list | read `error` in the JSON, fix the cause, re-run. **Never treat exit 2 as safe** — an unknown count is reported as `null`, not `0` |
+| `1` | active jobs, unsynced cases and/or job history not in the bucket | resolve (steps 2 / 3 / 3c), re-run |
+| `2` | error — a mandatory check could not run: `squeue` not found (you're not on a controller), `squeue` failed (e.g. slurmctld down), `sync-cesm-data --verify --json` is missing, failed, or printed something that isn't a case list, or `climorc-job-records --flush` is missing (run `climorc <cloud> cluster configure <alias>`), could not upload, or printed something unreadable | read `error` in the JSON, fix the cause, re-run. **Never treat exit 2 as safe** — an unknown count is reported as `null`, not `0` |
 
 The JSON summary (always the last stdout line) lets an agent branch without parsing prose:
 
 ```json
-{"safe":false,"error":null,"active_jobs":1,"unsynced":2,"unsynced_cases":["case_a","case_b"],"other_users":["alice"],"warnings":[]}
+{"safe":false,"error":null,"active_jobs":1,"unsynced":2,"unsynced_cases":["case_a","case_b"],"history_jobs":412,"unsaved_jobs":0,"unsaved_event_days":0,"other_users":["alice"],"warnings":[]}
 ```
 
 ## 2. If there are active jobs
@@ -117,6 +127,13 @@ aws s3 cp --recursive  /shared/cesm/custom-data s3://<data-bucket>/custom-data/ 
 Record which files were preserved (or deemed reproducible, with the recipe) as part of the
 teardown decision. **Agent rule:** if `custom-data/` is non-empty and not backed up, treat it
 like an unsynced case — do not destroy without an explicit human decision.
+
+## 3c. If the job history is not all in the bucket
+
+The preflight already tried to upload it. A count that stays above zero means the
+upload itself fails: run `sudo climorc-job-records --flush` on the controller and read
+its `errors` (usually the bucket's IAM), fix that, re-run the preflight. History is never
+optional: there is no escape hatch for it.
 
 ## 4. Destroy
 
@@ -191,7 +208,9 @@ Deterministic, keyed on exit codes — no prose interpretation needed:
         active_jobs > 0   -> wait (or scancel with consent); go to 1
         unsynced  > 0     -> sync each unsynced_cases[] (or get an explicit
                              human discard decision); go to 1
-   - exit 0  -> safe re: jobs + unsynced output
+        unsaved_jobs > 0 or unsaved_event_days > 0
+                          -> step 3c (fix the upload); go to 1
+   - exit 0  -> safe re: jobs, unsynced output and job history
 1b. Read custom_data_present from the JSON (preflight WARNs but does not gate on it):
    - true  -> not backed up? preserve it (step 3b) or get an explicit human decision
               that every file is reproducible; then continue
@@ -200,8 +219,8 @@ Deterministic, keyed on exit codes — no prose interpretation needed:
    - yes -> stop. Surface the JSON summary and require human confirmation
             (typed cluster name; ack any other_users). Do not destroy autonomously.
    - no  -> record the JSON, then run the dev-destroy target for the cloud (step 4).
-3. After destroy: confirm the data bucket still exists and the run is present
-   under output/runs/.
+3. After destroy: confirm the data bucket still exists, the run is present
+   under output/runs/, and the job history under slurm/cluster=<cluster>/.
 ```
 
 ## "I destroyed too early"
