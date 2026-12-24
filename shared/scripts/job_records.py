@@ -31,9 +31,10 @@ then `sacct`, the job's `sacct --json` objects verbatim (every attempt, every st
 so nothing is dropped and the schema follows the cluster's Slurm version. A later attempt rewrites the file. A
 node-events file holds one line per `sacctmgr show event` row that started that day
 (UTC). Files are written to a local spool first and uploaded with the cloud's CLI; a
-failed upload stays in the spool and goes on the next run. `--flush` reconciles the
-bucket with all of Slurm's history (it is also the backfill), prints a JSON summary,
-and exits 1 if anything is still missing: cluster-teardown-check gates on it.
+failed upload stays in the spool and goes on the next run. `--flush` first does the
+regular pass (so a job's newest attempt is in its file), then reconciles the bucket with
+all of Slurm's history (it is also the backfill), prints a JSON summary, and exits 1 if
+anything is still missing: cluster-teardown-check gates on it.
 
 State is a watermark per event (the newest Start / End written) plus the ids written
 at that second, so a run never writes an event twice and a missed run catches up.
@@ -526,6 +527,17 @@ def spool_history(state, config, spool, ids):
     state["events_since"] = now
 
 
+def history_increment(state, config, spool):
+    """Spool what ended since the history watermark (new jobs, and new attempts of jobs
+    already in the bucket) and the node-event days that changed; move the watermark.
+    Nothing moves if anything fails before it is spooled."""
+    since, seen = state["history"]
+    rows = parse_sacct(run_sacct(since, END_STATES), FIELDS)
+    fresh, new_since, new_seen = select_new(rows, since, seen, "End")
+    spool_history(state, config, spool, [r["JobID"] for r in fresh])
+    state["history"] = (new_since, new_seen)
+
+
 def history_dest(config):
     return "{}/slurm/cluster={}".format(config["bucket"].rstrip("/"), config["cluster"])
 
@@ -551,6 +563,10 @@ def flush(config, spool, state):
                 raise
             summary["accounting"] = False  # no slurmdbd: there is no history to keep
             return summary
+        # First what ended since the last run: a job already in the bucket may have a
+        # newer attempt, which a check of names alone would miss.
+        if "history" in state:
+            history_increment(state, config, spool)
         rows = parse_sacct(text, ["JobID", "Submit"])
         first = {}
         for row in rows:
@@ -652,12 +668,8 @@ def run(args, config):
             ]
             state[event] = (new_since, new_seen)
         if config.get("bucket"):
-            since, seen = state["history"]
-            rows = parse_sacct(run_sacct(since, END_STATES), FIELDS)
-            fresh, new_since, new_seen = select_new(rows, since, seen, "End")
             try:
-                spool_history(state, config, spool, [r["JobID"] for r in fresh])
-                state["history"] = (new_since, new_seen)
+                history_increment(state, config, spool)
                 upload(spool, config["cloud"], history_dest(config))
             except (OSError, RuntimeError, ValueError) as exc:
                 # Not spooled: the watermark stays and the next run asks again. Spooled

@@ -505,3 +505,20 @@ def test_the_clis_are_found_under_sudos_reset_path(monkeypatch):
     path = jr._env()["PATH"].split(":")
     assert path[:2] == ["/opt/slurm/bin", "/usr/local/bin"]
     assert "/usr/sbin" in path and jr._env()["TZ"] == "UTC"
+
+
+def test_flush_rewrites_a_job_whose_newest_attempt_ended_after_the_last_run(tmp_path, monkeypatch, capsys):
+    """Job 7's first attempt is in the bucket; its second ended after the last 5-minute
+    run. The name is there, so only the regular pass can bring the file up to date."""
+    args, asked = _flush_setup(
+        tmp_path, monkeypatch, {"20261216T080000Z_7.json", "20261216T093000Z_8.json"}, {"2026-12-16.json"}
+    )
+    state = Path(args[args.index("--state") + 1])
+    state.write_text(json.dumps({"since": "2026-12-16T09:00:00", "seen": [], "history_since": "2026-12-16T09:00:00"}))
+    ended = _line(_row("7", "2026-12-16T10:00:00", Start="2026-12-16T09:40:00"))
+    plain = "7|2026-12-16T09:00:00\n7|2026-12-16T08:00:00\n8|2026-12-16T09:30:00\n"
+    monkeypatch.setattr(jr, "run_sacct", lambda since, states=jr.END_STATES, fields=None: plain if fields else ended)
+    assert jr.main([*args, "--flush"]) == 0
+    assert asked == ["7"]  # rewritten with every attempt, though its name was listed
+    assert json.loads(state.read_text())["history_since"] == "2026-12-16T10:00:00"
+    assert json.loads(capsys.readouterr().out)["jobs_missing"] == 0
