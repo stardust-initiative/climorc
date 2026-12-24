@@ -133,17 +133,19 @@ resource "aws_glue_partition" "this" {
 # view's SQL and columns in Presto's encoding.
 # -----------------------------------------------------------------------------
 locals {
+  # Slurm writes 0, or 4294967294/5 (uint32 "unset"), for a time that never came:
+  # a job cancelled before it started has no start. Those read as NULL.
   attempts_sql = <<-SQL
     SELECT j.cluster, j.job_key, j.job_id, j.case_name, j.cloud, t.instance_type,
            CAST(json_extract_scalar(a, '$.restart_cnt') AS bigint) AS restart_cnt,
-           json_extract_scalar(a, '$.partition') AS partition,
+           json_extract_scalar(a, '$.partition') AS "partition",
            json_extract_scalar(a, '$.user') AS user_name,
            json_extract_scalar(a, '$.account') AS account,
            json_extract_scalar(a, '$.name') AS job_name,
            json_format(json_extract(a, '$.state.current')) AS state,
-           from_unixtime(CAST(json_extract_scalar(a, '$.time.submission') AS bigint)) AS submit_time,
-           from_unixtime(CAST(json_extract_scalar(a, '$.time.start') AS bigint)) AS start_time,
-           from_unixtime(CAST(json_extract_scalar(a, '$.time.end') AS bigint)) AS end_time,
+           IF(CAST(json_extract_scalar(a, '$.time.submission') AS bigint) BETWEEN 1 AND 4294967293, from_unixtime(CAST(json_extract_scalar(a, '$.time.submission') AS bigint))) AS submit_time,
+           IF(CAST(json_extract_scalar(a, '$.time.start') AS bigint) BETWEEN 1 AND 4294967293, from_unixtime(CAST(json_extract_scalar(a, '$.time.start') AS bigint))) AS start_time,
+           IF(CAST(json_extract_scalar(a, '$.time.end') AS bigint) BETWEEN 1 AND 4294967293, from_unixtime(CAST(json_extract_scalar(a, '$.time.end') AS bigint))) AS end_time,
            CAST(json_extract_scalar(a, '$.time.elapsed') AS bigint) AS elapsed_s,
            CAST(json_extract_scalar(a, '$.allocation_nodes') AS bigint) AS nodes,
            CAST(json_extract_scalar(a, '$.allocation_nodes') AS bigint)

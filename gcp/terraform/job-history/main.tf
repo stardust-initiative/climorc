@@ -109,18 +109,20 @@ resource "google_bigquery_table" "job_attempts" {
 
   view {
     use_legacy_sql = false
-    query          = <<-SQL
+    # Slurm writes 0, or 4294967294/5 (uint32 "unset"), for a time that never came:
+    # a job cancelled before it started has no start. Those read as NULL.
+    query = <<-SQL
       SELECT j.cluster, j.job_key, j.job_id, j.`case` AS case_name, j.cloud,
              j.instance_types[SAFE_OFFSET(i)] AS instance_type,
              INT64(a.restart_cnt) AS restart_cnt,
-             JSON_VALUE(a.partition) AS partition,
+             JSON_VALUE(a.`partition`) AS `partition`,
              JSON_VALUE(a.user) AS user_name,
              JSON_VALUE(a.account) AS account,
              JSON_VALUE(a.name) AS job_name,
              TO_JSON_STRING(a.state.current) AS state,
-             TIMESTAMP_SECONDS(INT64(a.time.submission)) AS submit_time,
-             TIMESTAMP_SECONDS(INT64(a.time.start)) AS start_time,
-             TIMESTAMP_SECONDS(INT64(a.time.`end`)) AS end_time,
+             IF(INT64(a.time.submission) BETWEEN 1 AND 4294967293, TIMESTAMP_SECONDS(INT64(a.time.submission)), NULL) AS submit_time,
+             IF(INT64(a.time.start) BETWEEN 1 AND 4294967293, TIMESTAMP_SECONDS(INT64(a.time.start)), NULL) AS start_time,
+             IF(INT64(a.time.`end`) BETWEEN 1 AND 4294967293, TIMESTAMP_SECONDS(INT64(a.time.`end`)), NULL) AS end_time,
              INT64(a.time.elapsed) AS elapsed_s,
              INT64(a.allocation_nodes) AS nodes,
              INT64(a.allocation_nodes) * INT64(a.time.elapsed) AS node_seconds,
