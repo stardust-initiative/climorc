@@ -467,8 +467,9 @@ def upload(spool, cloud, dest):
     if not files:
         return 0
     if cloud == "gcp":
-        kinds = [os.path.join(spool.root, k) for k in ("jobs", "node-events")]
-        kinds = [k for k in kinds if os.path.isdir(k)]
+        # Only the folders with something in them: gcloud fails the whole copy on an
+        # empty one ("matched no objects or files").
+        kinds = sorted({os.path.dirname(p) for p in files})
         _run(["gcloud", "storage", "cp", "-r", "--no-user-output-enabled"] + kinds + [dest + "/"])
     else:
         _run(["aws", "s3", "cp", "--recursive", "--only-show-errors", "--exclude", "*.tmp", spool.root, dest + "/"])

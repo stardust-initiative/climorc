@@ -485,3 +485,14 @@ def test_flush_on_a_cluster_without_accounting_has_nothing_to_keep(tmp_path, mon
     assert jr.main([*args, "--flush"]) == 0
     summary = json.loads(capsys.readouterr().out)
     assert summary["accounting"] is False and summary["jobs"] == 0
+
+
+def test_gcp_upload_names_only_folders_with_files(tmp_path, monkeypatch):
+    """gcloud storage cp fails the whole copy when one source folder is empty."""
+    spool = jr.Spool(str(tmp_path / "spool"))
+    spool.write("node-events", "2026-12-16.json", "{}")
+    (tmp_path / "spool" / "jobs").mkdir()  # emptied by an earlier upload
+    cmds = []
+    monkeypatch.setattr(jr, "_run", lambda cmd: cmds.append(cmd) or "")
+    assert jr.upload(spool, "gcp", "gs://d/slurm/cluster=c") == 1
+    assert [Path(p).name for p in cmds[0][5:-1]] == ["node-events"]
