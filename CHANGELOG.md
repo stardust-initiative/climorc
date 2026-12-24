@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Existing entries are not changed.
 - Job-record times are UTC on every controller.
 
+### Fixed
+
+- Redeploying a destroyed AWS dev cluster failed with `BucketAlreadyOwnedByYou`: the
+  bucket check before apply asked AWS without the cluster's profile (it read only
+  `AWS_PROFILE`, which climorc does not set), found nothing, and apply tried to create
+  the kept bucket. It now falls back to the deployment's `aws_profile`.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

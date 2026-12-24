@@ -32,12 +32,6 @@ set -euo pipefail
 ACTION="${1:?usage: dev_persistent_storage.sh <detach|reattach> <deployment_dir>}"
 DIR="${2:?usage: dev_persistent_storage.sh <detach|reattach> <deployment_dir>}"
 TFVARS="${DIR}/terraform.tfvars"
-# Empty = fall through to the default AWS credential chain (env/SSO/instance role),
-# matching the CLI's own profile handling. Only pass --profile when it is set.
-PROFILE="${AWS_PROFILE:-}"
-PROFILE_FLAG=()
-[ -n "${PROFILE}" ] && PROFILE_FLAG=(--profile "${PROFILE}")
-
 [ -f "${TFVARS}" ] || { echo "error: ${TFVARS} not found" >&2; exit 1; }
 
 # Pull a `key = "value"` string out of terraform.tfvars (ignores comments).
@@ -45,6 +39,15 @@ tfvar() {
     grep -E "^[[:space:]]*$1[[:space:]]*=" "${TFVARS}" \
         | sed -E 's/.*=[[:space:]]*"([^"]+)".*/\1/' | head -n1
 }
+
+# AWS_PROFILE, else the deployment's own aws_profile (what Terraform uses: climorc
+# renders it from clusters.yaml and does not export AWS_PROFILE). Empty = the default
+# credential chain (env/SSO/instance role). Without the profile, head-bucket fails
+# for want of credentials and an existing bucket reads as missing, so apply then
+# tries to create it and stops on BucketAlreadyOwnedByYou.
+PROFILE="${AWS_PROFILE:-$(tfvar aws_profile || true)}"
+PROFILE_FLAG=()
+[ -n "${PROFILE}" ] && PROFILE_FLAG=(--profile "${PROFILE}")
 
 BUCKET="$(tfvar s3_data_bucket)"
 REGION="$(tfvar aws_region)"

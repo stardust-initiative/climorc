@@ -127,3 +127,27 @@ EOF
     run grep -q '^IMPORT ' "${CALLS}"
     assert_failure
 }
+
+@test "reattach asks AWS with the deployment's aws_profile when AWS_PROFILE is unset" {
+    # climorc renders aws_profile from clusters.yaml and does not export AWS_PROFILE:
+    # without the profile, head-bucket has no credentials and an existing bucket
+    # reads as missing (then apply fails with BucketAlreadyOwnedByYou).
+    echo 'aws_profile    = "acme"' >> "${DEPLOY}/terraform.tfvars"
+    unset AWS_PROFILE
+    export TF_STATE_LIST_FILE="${BATS_TEST_TMPDIR}/empty.txt"
+    : > "${BATS_TEST_TMPDIR}/empty.txt"
+    run bash "${SCRIPT}" reattach "${DEPLOY}"
+    assert_success
+    grep -q "s3api head-bucket --bucket acme-model-data-delta-dev --profile acme --region xx-north-1" "${CALLS}"
+    grep -q "^IMPORT " "${CALLS}"
+}
+
+@test "reattach prefers AWS_PROFILE over the deployment's aws_profile" {
+    echo 'aws_profile    = "acme"' >> "${DEPLOY}/terraform.tfvars"
+    export AWS_PROFILE=other
+    export TF_STATE_LIST_FILE="${BATS_TEST_TMPDIR}/empty.txt"
+    : > "${BATS_TEST_TMPDIR}/empty.txt"
+    run bash "${SCRIPT}" reattach "${DEPLOY}"
+    assert_success
+    grep -q "head-bucket --bucket acme-model-data-delta-dev --profile other " "${CALLS}"
+}
