@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`cluster-teardown-check` fails until the job history is in the bucket** (it runs
   the flush first). A cluster without the new writer cannot pass: run `cluster
-  configure <alias> --tags observability` first.
+  configure <alias>` first.
 - A requeued job gets one `end` record per attempt, so per-job cost counts every
   attempt it was billed for.
 - `climorc clusters add` writes `accounting: true` for a new AWS cluster

@@ -461,7 +461,7 @@ _clean() {
     export JOB_RECORDS_CMD="/nonexistent/climorc-job-records"
     run bash "${SCRIPT}"
     [ "$status" -eq 2 ]
-    assert_output --partial "--tags observability"
+    assert_output --partial "cluster configure <alias>"
 }
 
 @test "teardown_check: unreadable flush output is an error (exit 2)" {

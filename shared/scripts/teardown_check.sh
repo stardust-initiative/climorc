@@ -222,7 +222,7 @@ UNSAVED_JOBS=""
 UNSAVED_EVENT_DAYS=""
 HISTORY_JOBS=""
 if ! command -v "$JOB_RECORDS_CMD" >/dev/null 2>&1; then
-    ERRORS+=("${JOB_RECORDS_CMD} not found (run: climorc <cloud> cluster configure <alias> --tags observability)")
+    ERRORS+=("${JOB_RECORDS_CMD} not found (run: climorc <cloud> cluster configure <alias>)")
     say "ERROR: cannot check the job history — ${JOB_RECORDS_CMD} not found."
 else
     if [ "$(id -u)" -eq 0 ] || [ -n "${JOB_RECORDS_NO_SUDO:-}" ]; then

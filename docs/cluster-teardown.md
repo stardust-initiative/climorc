@@ -75,7 +75,7 @@ accounting has no history to keep: that is a `WARN`.
 |---|---|---|
 | `0` | safe to destroy | go to step 4 |
 | `1` | active jobs, unsynced cases and/or job history not in the bucket | resolve (steps 2 / 3 / 3c), re-run |
-| `2` | error — a mandatory check could not run: `squeue` not found (you're not on a controller), `squeue` failed (e.g. slurmctld down), `sync-cesm-data --verify --json` is missing, failed, or printed something that isn't a case list, or `climorc-job-records --flush` is missing (run `climorc <cloud> cluster configure <alias> --tags observability`), could not upload, or printed something unreadable | read `error` in the JSON, fix the cause, re-run. **Never treat exit 2 as safe** — an unknown count is reported as `null`, not `0` |
+| `2` | error — a mandatory check could not run: `squeue` not found (you're not on a controller), `squeue` failed (e.g. slurmctld down), `sync-cesm-data --verify --json` is missing, failed, or printed something that isn't a case list, or `climorc-job-records --flush` is missing (run `climorc <cloud> cluster configure <alias>`), could not upload, or printed something unreadable | read `error` in the JSON, fix the cause, re-run. **Never treat exit 2 as safe** — an unknown count is reported as `null`, not `0` |
 
 The JSON summary (always the last stdout line) lets an agent branch without parsing prose:
 
