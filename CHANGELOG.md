@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Job history kept for good.** Every cluster's complete Slurm accounting data (every
+  job, attempt and step, and the node events) goes to its data bucket under
+  `slurm/cluster=<cluster>/`, which outlives the cluster. `climorc-job-records` writes
+  it on its 5-minute run; `--flush` uploads whatever the bucket lacks (also the
+  backfill).
+- **Query tables** over that history in two long-lived roots: `aws-job-history` (Glue
+  and Athena) and `gcp-job-history` (BigQuery), each with `jobs`, `job_attempts` and
+  `node_events`, covering every cluster in clusters.yaml.
+- Job records carry `job_key` (`<cluster>/<job id>/<first submit UTC>`), unique even
+  after a cluster is recreated; the `end` record carries `case`.
+
+### Changed
+
+- **`cluster-teardown-check` fails until the job history is in the bucket** (it runs
+  the flush first). A cluster without the new writer cannot pass: run `cluster
+  configure <alias> --tags observability` first.
+- A requeued job gets one `end` record per attempt, so per-job cost counts every
+  attempt it was billed for.
+- `climorc clusters add` writes `accounting: true` for a new AWS cluster
+  (`--no-accounting` to leave it out): ~$15 a month while it exists, nothing after.
+  Existing entries are not changed.
+- Job-record times are UTC on every controller.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

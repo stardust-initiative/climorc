@@ -295,7 +295,18 @@ passed through untouched, as before.
 | (derived) + `secrets:` | `secret_names` | the `cesm_mods` deploy keys, then `secrets:` |
 | `controller:` | `head_node_instance_type` | c5.2xlarge (GCP's `controller:` is the same idea) |
 | `lustre_size:` | `fsx_storage_capacity` | 1200 GiB (on GCP, `lustre_size_gib`) |
-| `accounting: true` | `create_accounting_db`, `enable_slurm_accounting` | off |
+| `accounting: true` | `create_accounting_db`, `enable_slurm_accounting` | off; `clusters add` writes `true` (`--no-accounting` to leave it out) |
+
+**Slurm accounting on AWS.** Job history (per-job cost, attempts, steps, node events;
+see [observability.md](observability.md#job-history-the-full-slurm-accounting-data-kept-for-good))
+comes from Slurm accounting, which on AWS needs a database: a `db.t4g.micro` RDS MySQL
+with 20 GB, about **$15 a month while the cluster exists** (≈$12 instance, ≈$2.50
+storage, $0.40 secret; the same idle or busy) and **nothing after it is destroyed**: it
+is in the cluster's own state and goes with it. What it held is already in the data
+bucket. GCP keeps its accounting database on the controller, at no extra cost.
+`clusters add` writes `accounting: true` for new AWS clusters; an existing entry is
+never changed, because enabling accounting on a running cluster needs its compute
+fleet stopped (`pcluster update-compute-fleet --status STOP_REQUESTED`, then deploy).
 
 **Two clusters in one account.** The key pair (if `key_name:` is set), the Session Manager document with its
 KMS key and log group, and GuardDuty exist once per account and region; the workstation

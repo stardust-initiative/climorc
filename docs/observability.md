@@ -79,13 +79,18 @@ This doubles the progress volume (about 30 MB per 100 simulated years).
 
 ### Job records
 
-Two JSON records per Slurm job, written every 5 minutes by `climorc-job-records` (cron,
-from `sacct`): `start` when the job is first seen running, `end` when it ends. The
-`start` record is what is left of a job whose cluster is lost mid-run; the `end`
-record is the raw material for per-job cost.
+JSON records per Slurm job, written every 5 minutes by `climorc-job-records` (cron,
+from `sacct`): `start` when the job is first seen running, `end` when an attempt ends
+(a requeued job has one per attempt). The `start` record is what is left of a job
+whose cluster is lost mid-run; the `end` records are the raw material for per-job
+cost. Every record carries `job_key` = `<cluster>/<job id>/<first submit, UTC>`,
+which is unique for good: Slurm job ids restart when a cluster is recreated. A
+job's CESM logs are named `<job id>.<yymmdd-hhmmss>` (CIME's LID), so the job id
+links a record to its progress lines.
 
 ```json
-{"event": "start", "job_id": "1234", "cluster": "cesm-usc1b", "cloud": "gcp",
+{"event": "start", "job_key": "cesm-usc1b/1234/20261223T101502Z", "job_id": "1234",
+ "cluster": "cesm-usc1b", "cloud": "gcp",
  "partition": "h4d", "instance_type": "h4d-standard-192", "user": "alice",
  "account": "climate", "job_name": "run.my_case", "submit": "...", "start": "...",
  "alloc_nodes": 4, "alloc_cpus": 768, "node_list": "cesmusc1b-h4d-[0-3]",
@@ -116,6 +121,40 @@ Job records need Slurm accounting (`slurmdbd`). GCP clusters have it. On AWS it 
 `accounting: true` in `clusters.yaml`. Without it the writer logs the `sacct` error to
 `/var/log/climorc/job-records.err` and writes nothing. History from before the writer
 was installed: `sudo climorc-job-records --since 2026-01-01T00:00:00` on the controller.
+
+### Job history (the full Slurm accounting data, kept for good)
+
+The log records above are a summary and expire with their log group. The complete
+accounting data (every job, every attempt, every step with its memory, CPU and disk
+use, and every node event) goes to the cluster's **data bucket**, which outlives the
+cluster, on the same 5-minute run:
+
+```
+<bucket>/slurm/cluster=<cluster>/jobs/<first submit UTC>_<job id>.json   one JSON line per job
+<bucket>/slurm/cluster=<cluster>/node-events/<YYYY-MM-DD>.json           one JSON line per event
+```
+
+A job file holds `job_key`, `cluster`, `cloud`, `job_id`, `submit`, `case`,
+`attempts`, and `sacct`: the job's `sacct --json` objects verbatim, one per attempt,
+steps included, so nothing is dropped and the schema follows the cluster's Slurm
+version. A later attempt rewrites the file. Node events are `sacctmgr show event`
+rows (power-ups and -downs, drains, failures with their reasons) by the day they
+started, with lower-case keys (`node_name`, `time_start`, `state`, `reason`, …) and
+`cluster`. A busy cluster's year is a few MB. Nothing expires.
+
+`cluster-teardown-check` runs `climorc-job-records --flush` (which uploads whatever
+the bucket lacks, and is also the backfill for history from before the writer) and
+fails while anything is missing, so a destroy never loses it.
+
+**Querying it.** Two long-lived Terraform roots hold the tables, metadata only:
+`climorc tf apply aws-job-history` (Glue/Athena, workgroup `climorc-job-history`)
+and `climorc tf apply gcp-job-history` (BigQuery, one dataset per bucket location,
+e.g. `climorc_job_history_eu`). Each has `jobs` (one row per job, `sacct` as JSON),
+`job_attempts` (a view: one row per attempt with state, start, end, `elapsed_s`,
+`nodes`, `node_seconds`, and the attempt as JSON) and `node_events`. They list every
+cluster in clusters.yaml, so re-apply after adding one; keeping a destroyed
+cluster's entry keeps its history in the tables. A query is billed by the bytes it
+reads, which here rounds to nothing.
 
 ### A cluster lost mid-run
 

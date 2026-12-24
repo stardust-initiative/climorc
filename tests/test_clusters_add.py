@@ -115,7 +115,25 @@ def test_aws_zone_with_flags(runner, cli_app, clouds, registry_of, tmp_path, mon
     assert entry["partitions"] == {"hpc7a.96xlarge": {"default": True}, "hpc6a.48xlarge": {}}
     assert entry["lustre_size"] == 2400 and entry["controller"] == "t3.xlarge"
     assert "dev" not in entry  # the -dev alias already says so
+    assert entry["accounting"] is True  # job history needs Slurm accounting; AWS keeps it in RDS
     assert "offered; the family's largest size is used" in plain(r.output)
+
+
+def test_aws_accounting_can_be_left_out(runner, cli_app, clouds, registry_of, tmp_path, monkeypatch):
+    registry_of({})
+    path = tmp_path / "clusters.yaml"
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(path))
+    r = runner.invoke(cli_app, ["clusters", "add", "-z", "xx-south-1b", "--no-accounting", "--write"])
+    assert r.exit_code == 0, r.output
+    assert "accounting" not in yaml.safe_load(path.read_text())["aws"]["clusters"]["xxs1b"]
+
+
+def test_gcp_entries_carry_no_accounting_key(runner, cli_app, clouds, registry_of, tmp_path, monkeypatch):
+    registry_of({})
+    path = tmp_path / "clusters.yaml"
+    monkeypatch.setenv("CLIMORC_CLUSTERS_FILE", str(path))
+    assert runner.invoke(cli_app, ["clusters", "add", "-z", "xx-mid1-b", "--write"]).exit_code == 0
+    assert "accounting" not in yaml.safe_load(path.read_text())["gcp"]["clusters"]["xxm1b"]
 
 
 def test_a_zone_nothing_can_be_built_in_says_what_it_offers(runner, cli_app, clouds, registry_of):

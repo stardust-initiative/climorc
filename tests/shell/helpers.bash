@@ -160,3 +160,22 @@ STUB
     chmod +x "${bin_dir}/sync-cesm-data"
     export SYNC_CMD="${bin_dir}/sync-cesm-data"
 }
+
+# Stub climorc-job-records: `--flush` prints the given JSON summary (default: all
+# history saved) and exits with the given status. Used by teardown_check.
+stub_job_records() {
+    local summary="${1:-{\"accounting\": true, \"jobs\": 3, \"jobs_missing\": 0, \"event_days\": 1, \"event_days_missing\": 0, \"uploaded\": 0, \"errors\": []\}}"
+    local rc="${2:-0}"
+    local bin_dir="${BATS_TEST_TMPDIR}/bin"
+    mkdir -p "${bin_dir}"
+    printf '%s\n' "${summary}" > "${bin_dir}/job_records_output"
+    cat > "${bin_dir}/climorc-job-records" << STUB
+#!/bin/bash
+echo "\$@" > "${bin_dir}/job_records_args"
+cat "${bin_dir}/job_records_output"
+exit ${rc}
+STUB
+    chmod +x "${bin_dir}/climorc-job-records"
+    export JOB_RECORDS_CMD="${bin_dir}/climorc-job-records"
+    export JOB_RECORDS_NO_SUDO=1
+}

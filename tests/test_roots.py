@@ -349,3 +349,54 @@ def test_pcluster_versions_agree():
     cluster = default("aws/terraform/cesm-hpc/deployment-main.tf", "pcluster_version")
     ami = default("aws/bakery/cesm-hpc/cesm-slurm.pkr.hcl", "parallelcluster_version")
     assert api == cluster == ami, (api, cluster, ami)
+
+
+# --- job history: one long-lived root per cloud ------------------------------------ #
+
+
+@pytest.mark.parametrize("cloud", ["aws", "gcp"])
+def test_job_history_root_lists_every_cluster_and_its_bucket(config_root, cloud):
+    """The tables must cover every cluster in clusters.yaml, so a destroyed cluster's
+    history stays queryable: the root is fed from the registry, not from what runs."""
+    import climorc.config
+
+    configs = getattr(climorc.config.settings, cloud).cluster_configs
+    dep = roots.render_root(f"{cloud}-job-history")
+    auto = _auto(dep)
+    bucket_key = "s3_bucket" if cloud == "aws" else "gcs_bucket"
+    for cfg in configs.values():
+        assert f'"{cfg["cluster_name"]}"' in auto, auto
+        assert f'"{cfg[bucket_key]}"' in auto, auto
+    backend = (dep / "climorc.backend.hcl").read_text()
+    if cloud == "aws":
+        assert 'key = "aws/job-history/terraform.tfstate"' in backend
+        assert re.search(r"^aws_region\s+= ", auto, re.MULTILINE)
+    else:
+        assert 'prefix = "gcp/job-history"' in backend
+        assert re.search(r"^project_id\s+= ", auto, re.MULTILINE)
+
+
+def test_job_history_tables_read_the_writers_layout():
+    """The writer's paths (job_records.py) and the tables' must agree."""
+    aws = (tool_root() / "aws/terraform/job-history/main.tf").read_text()
+    gcp = (tool_root() / "gcp/terraform/job-history/main.tf").read_text()
+    assert "/slurm/cluster=${each.value.cluster}/${local.tables[each.value.table].dir}/" in aws
+    assert 'dir = "jobs"' in aws and 'dir = "node-events"' in aws
+    assert "/slurm/cluster=${name}/jobs/*" in gcp and "/slurm/cluster=${name}/node-events/*" in gcp
+    script = (tool_root() / "shared/scripts/job_records.py").read_text()
+    assert '"{}/slurm/cluster={}".format' in script
+    assert 'spool.write("jobs"' in script and 'spool.write("node-events"' in script
+
+
+def test_job_history_event_columns_are_the_writers_keys():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("jr", tool_root() / "shared/scripts/job_records.py")
+    jr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(jr)
+    keys = set(jr.EVENT_KEYS.values())
+    for cloud in ("aws", "gcp"):
+        text = (tool_root() / f"{cloud}/terraform/job-history/main.tf").read_text()
+        block = text.split("event_columns = [" if cloud == "aws" else "event_schema = [", 1)[1].split("]", 1)[0]
+        names = set(re.findall(r'name = "([a-z_]+)"', block)) - {"cluster"}
+        assert names == keys, (cloud, names ^ keys)

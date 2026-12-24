@@ -14,7 +14,9 @@
 # filesystem — CESM output not yet pushed by sync-cesm-data, plus any hand-made
 # custom input under custom-data/ (see below). So this gate fails when:
 #   - any Slurm job is running/pending/completing (squeue is non-empty), or
-#   - any local case has not been synced (sync-cesm-data --verify says so).
+#   - any local case has not been synced (sync-cesm-data --verify says so), or
+#   - the job history (Slurm accounting: jobs, attempts, steps, node events) is
+#     not all in the data bucket after climorc-job-records --flush.
 #
 # It additionally WARNs (does not fail) when custom-data/ is non-empty: those
 # files (custom forcing/input .nc files) are NOT re-derivable by
@@ -29,7 +31,7 @@
 #
 # Exit codes:
 #   0  safe to destroy (no active jobs, no unsynced cases)
-#   1  unsafe (active jobs and/or unsynced cases)
+#   1  unsafe (active jobs, unsynced cases and/or job history not in the bucket)
 #   2  error: squeue unavailable (not a controller), or a mandatory check
 #      (squeue / sync-cesm-data --verify --json) failed or gave unreadable
 #      output. NEVER safe: an unknown count is reported as null, not 0, and
@@ -51,6 +53,7 @@ CASES_DIR="${CESM_DATA_ROOT}/cases"
 SYNC_CMD="${SYNC_CMD:-sync-cesm-data}"
 SQUEUE_CMD="${SQUEUE_CMD:-squeue}"
 WHO_CMD="${WHO_CMD:-who}"
+JOB_RECORDS_CMD="${JOB_RECORDS_CMD:-/usr/local/sbin/climorc-job-records}"
 
 JSON_ONLY=false
 
@@ -209,6 +212,58 @@ if [ "$CUSTOM_DATA_FILES" -gt 0 ]; then
 fi
 
 # -----------------------------------------------------------------------------
+# 2c. Job history. Slurm accounting dies with the cluster; its full content (every
+#     job, attempt and step, and the node events) must already be in the data
+#     bucket. climorc-job-records --flush puts whatever is missing there and
+#     reports what still is. Missing history FAILs; a cluster without Slurm
+#     accounting has none to keep (WARN).
+# -----------------------------------------------------------------------------
+UNSAVED_JOBS=""
+UNSAVED_EVENT_DAYS=""
+HISTORY_JOBS=""
+if ! command -v "$JOB_RECORDS_CMD" >/dev/null 2>&1; then
+    ERRORS+=("${JOB_RECORDS_CMD} not found (run: climorc <cloud> cluster configure <alias> --tags observability)")
+    say "ERROR: cannot check the job history — ${JOB_RECORDS_CMD} not found."
+else
+    if [ "$(id -u)" -eq 0 ] || [ -n "${JOB_RECORDS_NO_SUDO:-}" ]; then
+        FLUSH=("$JOB_RECORDS_CMD" --flush)
+    else
+        FLUSH=(sudo -n "$JOB_RECORDS_CMD" --flush)
+    fi
+    FLUSH_JSON="$("${FLUSH[@]}" 2>"$ERR_FILE" | tail -1)"
+    if HISTORY_OUT="$(python3 - "$FLUSH_JSON" <<'PY' 2>"$ERR_FILE"
+import json, sys
+s = json.loads(sys.argv[1])
+for key in ("accounting", "jobs", "jobs_missing", "event_days_missing", "errors"):
+    if key not in s:
+        raise SystemExit("missing %s" % key)
+print(s["accounting"], s["jobs"], s["jobs_missing"], s["event_days_missing"])
+for e in s["errors"]:
+    print("error " + str(e).replace("\n", " "))
+PY
+)"; then
+        read -r ACCOUNTING HISTORY_JOBS UNSAVED_JOBS UNSAVED_EVENT_DAYS <<<"$(head -1 <<<"$HISTORY_OUT")"
+        FLUSH_ERRORS="$(grep '^error ' <<<"$HISTORY_OUT" | sed 's/^error //' | head -3 | tr '\n' ';')"
+        if [ -n "$FLUSH_ERRORS" ]; then
+            ERRORS+=("${JOB_RECORDS_CMD} --flush failed: ${FLUSH_ERRORS}")
+            say "ERROR: could not save the job history — ${FLUSH_ERRORS}"
+            UNSAVED_JOBS=""
+            UNSAVED_EVENT_DAYS=""
+        elif [ "$ACCOUNTING" = "False" ]; then
+            WARNINGS+=("no Slurm accounting on this cluster: there is no job history to keep")
+            say "WARN: no Slurm accounting on this cluster — no job history to keep."
+        elif [ "$UNSAVED_JOBS" -gt 0 ] || [ "$UNSAVED_EVENT_DAYS" -gt 0 ]; then
+            say "FAIL: job history not in the bucket — ${UNSAVED_JOBS} job(s), ${UNSAVED_EVENT_DAYS} day(s) of node events."
+        else
+            say "PASS: job history in the bucket (${HISTORY_JOBS} job(s))."
+        fi
+    else
+        ERRORS+=("${JOB_RECORDS_CMD} --flush gave unreadable output: $(last_err_line)")
+        say "ERROR: cannot check the job history — ${JOB_RECORDS_CMD} --flush output unreadable."
+    fi
+fi
+
+# -----------------------------------------------------------------------------
 # 3. Other-user activity (informational WARN only — never flips the exit code).
 #    The runbook's prod guardrail requires a human ack of these on shared
 #    clusters before destroying.
@@ -262,6 +317,8 @@ SAFE=true
 [ ${#ERRORS[@]} -gt 0 ] && SAFE=false
 [ -n "$ACTIVE_JOBS" ] && [ "$ACTIVE_JOBS" -gt 0 ] && SAFE=false
 [ -n "$UNSYNCED" ] && [ "$UNSYNCED" -gt 0 ] && SAFE=false
+[ -n "$UNSAVED_JOBS" ] && [ "$UNSAVED_JOBS" -gt 0 ] && SAFE=false
+[ -n "$UNSAVED_EVENT_DAYS" ] && [ "$UNSAVED_EVENT_DAYS" -gt 0 ] && SAFE=false
 
 if [ ${#ERRORS[@]} -gt 0 ]; then
     say ""
@@ -277,6 +334,7 @@ fi
 # Emit the JSON summary as the final line (robust escaping via python3).
 # Counts are null when their check could not run: unknown is not zero.
 SAFE="$SAFE" ACTIVE_JOBS="$ACTIVE_JOBS" UNSYNCED="$UNSYNCED" \
+HISTORY_JOBS="$HISTORY_JOBS" UNSAVED_JOBS="$UNSAVED_JOBS" UNSAVED_EVENT_DAYS="$UNSAVED_EVENT_DAYS" \
 CUSTOM_DATA_FILES="$CUSTOM_DATA_FILES" CUSTOM_DATA_DIR="$CUSTOM_DATA_DIR" \
 UNSYNCED_LIST="$(printf '%s\n' "${UNSYNCED_CASES[@]+"${UNSYNCED_CASES[@]}"}")" \
 OTHER_LIST="$(printf '%s\n' "${OTHER_USERS[@]+"${OTHER_USERS[@]}"}")" \
@@ -301,6 +359,9 @@ print(json.dumps({
     "active_jobs": count("ACTIVE_JOBS"),
     "unsynced": count("UNSYNCED"),
     "unsynced_cases": lines("UNSYNCED_LIST"),
+    "history_jobs": count("HISTORY_JOBS"),
+    "unsaved_jobs": count("UNSAVED_JOBS"),
+    "unsaved_event_days": count("UNSAVED_EVENT_DAYS"),
     "custom_data_present": custom_files > 0,
     "custom_data_files": custom_files,
     "custom_data_dir": os.environ.get("CUSTOM_DATA_DIR", ""),
