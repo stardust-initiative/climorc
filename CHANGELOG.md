@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Cost documentation.** `docs/cost.md` (was `docs/native-cost-guide.md`) explains how
+  a job's cost and a cluster's cost are worked out: the formulas, where the rates come
+  from on each cloud, worked examples of a requeued job and of a cluster's fixed
+  resources, what each estimate leaves out, which resources carry the cluster
+  tag/label, how to read the bill against the estimate, and Athena and BigQuery
+  queries that price the job history.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added
