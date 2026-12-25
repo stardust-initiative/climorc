@@ -22,6 +22,7 @@ re-derive it:
 - [aws/terraform/cesm-hpc/README.md](aws/terraform/cesm-hpc/README.md) — AWS infra deep dive
 - [gcp/terraform/cesm-hpc/README.md](gcp/terraform/cesm-hpc/README.md) — GCP infra deep dive
 - [docs/observability.md](docs/observability.md) — what every cluster emits (logs, metrics, job records) and where
+- [docs/cost.md](docs/cost.md) — how a job's and a cluster's cost is worked out from those signals, and the bill
 
 Admin operations (image builds, cluster lifecycle, deploy keys) are `climorc`
 sub-commands — `climorc {aws,gcp} cluster`, `climorc {aws,gcp} image`, and

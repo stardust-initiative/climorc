@@ -114,8 +114,8 @@ directory, so they are present for CESM `case.run` jobs only.
 
 There is no price in either. **Per-job compute cost = `node_seconds / 3600` × the instance
 type's hourly rate**, priced when you read it, so nothing goes stale when prices
-change. It is an estimate: compute only, on-demand rates. Spend as billed is in the
-billing console.
+change. It is an estimate: compute only, on-demand rates. How it is worked out, per
+job and per cluster, and how it compares with the bill: [cost.md](cost.md).
 
 Job records need Slurm accounting (`slurmdbd`). GCP clusters have it. On AWS it is
 `accounting: true` in `clusters.yaml`. Without it the writer logs the `sacct` error to
@@ -183,12 +183,13 @@ of series is fixed by the cluster's shape, whatever the number of jobs.
 |---|---|
 | What did this cluster cost (billed, incl. storage and network)? | GCP **Billing → Reports**, group by label `cluster`. AWS **Cost Explorer**, group by tag `Cluster` (activate the tag once under Billing → Cost allocation tags) |
 | Alert me before it overspends | Per-cluster budget: `climorc tf apply <cloud>-cost-<alias>` (`{aws,gcp}/cost-monitoring/deployments/cluster`) |
-| What did each job / user / case cost? | Job records × instance rates (above) |
+| What did each job / user / case cost? | Job history × instance rates: [cost.md](cost.md#job-cost) |
+| What does the cluster cost with no jobs running? | Its fixed resources × their rates: [cost.md](cost.md#cluster-cost) |
 
 Billing is always on and needs nothing from climorc beyond the label/tag, so it is the
 dashboard for a long-running cluster's spend. It lags by about a day. Job records fill
-in who and what, within minutes. Details and caveats (storage attribution):
-[native-cost-guide.md](native-cost-guide.md).
+in who and what, within minutes. The formulas, worked examples, which resources
+carry the tag/label, and how to read billed against estimated: [cost.md](cost.md).
 
 **What it costs to emit.** Logs are kept 30 days, so their cost follows throughput,
 not history. Job records are about 1 KB per event and kept 400 days in their own small
@@ -254,9 +255,10 @@ Template variables: make `cluster` a variable everywhere, since every source car
   image nor ParallelCluster runs a collector there. EC2's own CPU/network/disk metrics
   exist per instance, and OOM kills reach CloudWatch through syslog. This was already
   the case before; closing it means baking the collector into the AMI.
-- **Storage attribution is incomplete**: not every bucket or file system carries the
-  label/tag, so part of it shows up unattributed in billing
-  ([native-cost-guide.md](native-cost-guide.md)).
+- **Not everything carries the cluster tag/label**: the data bucket and (on AWS) the
+  head node do, but the AWS accounting database, a Terraform-managed FSx, GCP Lustre
+  and the GCP controller do not, so they show up unattributed in billing
+  ([cost.md](cost.md#the-bill)).
 - CESM events (`cesm_event`) come from archived logs, so they appear after a
   successful run is archived. Errors come from the live run directory.
 

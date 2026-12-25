@@ -99,7 +99,7 @@ their inputs are yours:
 | Root (`climorc tf list`) | What it creates |
 |---|---|
 | `bucket-sync` | cross-cloud transfer jobs ([bucket-sync/README.md](../bucket-sync/README.md)) |
-| `aws-cost-*`, `gcp-cost-*` | cost export ([native-cost-guide.md](native-cost-guide.md)) |
+| `aws-cost-*`, `gcp-cost-*` | per-cluster budget ([cost.md](cost.md#budgets)) |
 | `gcp-workstations` | analysis workstations |
 
 Put each root's `terraform.tfvars` (and a `backend.hcl`, only if it must diverge from
