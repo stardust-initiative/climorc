@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Every resource is labelled with its cluster and component.** AWS: the cluster
+  root's `default_tags` add `Cluster` to everything it creates (VPC, NAT gateway,
+  addresses, FSx, the accounting database, buckets, log groups, keys...), and each
+  module adds a `Component`; the other roots, Packer images and their snapshots are
+  tagged too. GCP: `default_labels` add `cluster`, and every nodeset and the Lustre
+  instance carry `cluster`, `component`, `environment`, `project` and `managed-by`.
+  A GCP controller keeps the labels it has, because a label change replaces a
+  running controller; the Toolkit's `ghpc_deployment` names its cluster. The scheme
+  and where each label comes from: `docs/cost.md#labels`. Existing clusters get the
+  labels at their next deploy, in place (on GCP the compute node templates are
+  replaced, which affects only nodes created after).
+
 ### Changed
 
 - **Cost documentation.** `docs/cost.md` (was `docs/native-cost-guide.md`) explains how

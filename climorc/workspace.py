@@ -267,6 +267,26 @@ def _add_c4d_partition(blueprint: dict, cfg: dict) -> None:
 RENDERED = "(rendered)"
 
 
+#: What each labelled gcluster module is, as its `component` label (docs/cost.md#labels).
+#: Not the controller: a label is part of its instance template, and a new template
+#: replaces the controller of a running cluster. The Toolkit's own `ghpc_deployment`
+#: and slurm-gcp's `slurm_instance_role` already name its cluster and role.
+COMPONENT_OF_MODULE = {
+    "schedmd-slurm-gcp-v6-nodeset": "compute",
+    "managed-lustre": "storage",
+}
+
+
+def cluster_labels(cfg: dict) -> dict:
+    """The labels climorc adds to a GCP cluster's resources (docs/cost.md#labels)."""
+    return {
+        "cluster": cfg["cluster_name"],
+        "environment": cfg["environment"],
+        "project": "cesm-hpc",
+        "managed-by": "terraform",
+    }
+
+
 def render_blueprint(cfg: dict) -> dict:
     """The gcluster blueprint for a GCP cluster: a shape template with its vars replaced.
 
@@ -288,6 +308,9 @@ def render_blueprint(cfg: dict) -> dict:
             "deployment_name": cfg["cluster_name"],
             "region": cfg["region"],
             "zone": cfg["zone"],
+            # The Toolkit merges these into every module, the controller included, so
+            # they stay as they were: changing them would replace a running cluster's
+            # controller. The full set goes on each labelled module instead (below).
             "labels": {"environment": cfg["environment"]},
             "network_name": cfg["network_name"],
             "subnetwork_name": cfg["subnetwork_name"],
@@ -335,6 +358,8 @@ def render_blueprint(cfg: dict) -> dict:
                     settings["bucket_viewers"] = [f"serviceAccount:{email}"]
                 if controller:
                     settings["slurm_cluster_name"] = cfg["slurm_label"]
+            if component := COMPONENT_OF_MODULE.get(source.rsplit("/", 1)[-1]):
+                settings["labels"] = {**settings.get("labels", {}), **cluster_labels(cfg), "component": component}
             if cfg.get("image") and (node or controller):
                 settings["instance_image"] = {"name": cfg["image"], "project": cfg["project"]}
     return blueprint

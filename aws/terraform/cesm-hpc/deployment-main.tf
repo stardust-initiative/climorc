@@ -39,8 +39,12 @@ provider "aws" {
   region  = var.aws_region
   profile = var.aws_profile
 
+  # Every resource of the cluster carries its name: the cost-allocation tag Cost
+  # Explorer and the CUR group by (docs/cost.md#labels). ParallelCluster's own
+  # resources get the same set from the cluster config's `Tags`.
   default_tags {
     tags = {
+      Cluster     = var.cluster_name
       Project     = "cesm-hpc"
       Environment = var.environment
       ManagedBy   = "terraform"

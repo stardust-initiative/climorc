@@ -29,7 +29,8 @@ resource "aws_guardduty_detector" "main" {
   }
 
   tags = merge(var.additional_tags, {
-    Name = "${var.project_name}-guardduty"
+    Component = "security"
+    Name      = "${var.project_name}-guardduty"
   })
 }
 
@@ -43,7 +44,8 @@ resource "aws_sns_topic" "guardduty_alerts" {
   name = "${var.project_name}-guardduty-alerts"
 
   tags = merge(var.additional_tags, {
-    Name = "${var.project_name}-guardduty-alerts"
+    Component = "security"
+    Name      = "${var.project_name}-guardduty-alerts"
   })
 }
 
@@ -87,7 +89,8 @@ resource "aws_cloudwatch_event_rule" "guardduty_findings" {
   })
 
   tags = merge(var.additional_tags, {
-    Name = "${var.project_name}-guardduty-findings"
+    Component = "security"
+    Name      = "${var.project_name}-guardduty-findings"
   })
 }
 
@@ -124,7 +127,8 @@ resource "aws_iam_role" "chatbot_guardduty" {
   assume_role_policy = data.aws_iam_policy_document.chatbot_assume_role[0].json
 
   tags = merge(var.additional_tags, {
-    Name = "${var.project_name}-chatbot-guardduty"
+    Component = "security"
+    Name      = "${var.project_name}-chatbot-guardduty"
   })
 }
 
@@ -178,6 +182,7 @@ resource "aws_chatbot_slack_channel_configuration" "guardduty" {
   logging_level = "ERROR"
 
   tags = merge(var.additional_tags, {
-    Name = "${var.project_name}-guardduty-alerts"
+    Component = "security"
+    Name      = "${var.project_name}-guardduty-alerts"
   })
 }

@@ -75,6 +75,8 @@ locals {
     Name        = local.ami_name
     Environment = "hpc"
     Purpose     = "cesm"
+    Project     = "cesm-hpc"
+    Component   = "image"
     BuildDate   = local.timestamp
     ManagedBy   = "packer"
   }
@@ -126,7 +128,8 @@ source "amazon-ebs" "cesm" {
   sriov_support = true
 
   # Tags
-  tags = local.common_tags
+  tags          = local.common_tags
+  snapshot_tags = local.common_tags
 
   run_tags = merge(local.common_tags, {
     Name = "packer-build-${local.ami_name}"
@@ -182,8 +185,8 @@ build {
       "  environment-modules \\",
       "  gfortran gcc g++ \\",
       "  libopenblas-dev liblapack-dev \\",
-      "  acl \\",  # setfacl/getfacl for multi-user default ACLs on /shared/cesm (issue #95)
-      "  s3fs",  # For mounting S3 output bucket
+      "  acl \\", # setfacl/getfacl for multi-user default ACLs on /shared/cesm (issue #95)
+      "  s3fs",   # For mounting S3 output bucket
 
       # Install Python packages needed for CESM case management
       "sudo pip3 install lxml numpy",

@@ -131,6 +131,7 @@ resource "aws_cloudformation_stack" "pcluster_ui" {
     Name        = var.pcluster_ui_stack_name
     Project     = var.project_name
     Environment = var.environment
+    Component   = "ui"
   }
 
   timeouts {

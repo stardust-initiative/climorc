@@ -11,4 +11,8 @@ terraform {
 provider "aws" {
   region  = var.aws_region
   profile = var.aws_profile
+
+  default_tags {
+    tags = { Cluster = var.cluster, Project = "cesm-hpc", Component = "cost", ManagedBy = "terraform" }
+  }
 }
