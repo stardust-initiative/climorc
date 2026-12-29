@@ -377,5 +377,5 @@ def my_command(
 - [gcp/terraform/cesm-hpc/ARCHITECTURE.md](gcp/terraform/cesm-hpc/ARCHITECTURE.md) - GCP infrastructure architecture
 - [shared/ansible/README.md](shared/ansible/README.md) - Ansible config-management layer (provisioning)
 - [docs/observability.md](docs/observability.md) - What every cluster emits (logs, metrics, job records) and where
-- [docs/native-cost-guide.md](docs/native-cost-guide.md) - Cluster spend in the native billing consoles
+- [docs/cost.md](docs/cost.md) - How a job's and a cluster's cost is worked out, and the bill by cluster
 - [AGENTS.md](AGENTS.md) - Guide for working on the repo (humans & AI assistants)
