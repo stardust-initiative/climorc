@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI no longer depends on Ansible Galaxy being up.** If Galaxy fails, the Ansible
+  jobs take the same collections from the `ansible` package on PyPI, and either way
+  every collection is checked against its range in `requirements.yml` (#31).
+
+## [0.7.1] - 2026-12-29
+
+### Changed
+
 - **Cost documentation.** `docs/cost.md` (was `docs/native-cost-guide.md`) explains how
   a job's cost and a cluster's cost are worked out: the formulas, where the rates come
   from on each cloud, worked examples of a requeued job and of a cluster's fixed
