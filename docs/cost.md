@@ -222,20 +222,50 @@ anyone submits a job.
 ## The bill
 
 The billed cost is the cloud's own number. Nothing in climorc computes it; climorc
-tags what it creates so the bill can be filtered by cluster.
+labels what it creates so the bill can be filtered by cluster.
 
-| Resource | AWS tag `Cluster` | GCP label `cluster` |
-|---|---|---|
-| Compute nodes | ✅ ParallelCluster `Tags:` | ✅ every nodeset |
-| Controller / head node and its disk | ✅ ParallelCluster `Tags:` | ❌ slurm-gcp labels it `slurm_cluster_name` instead |
-| Data bucket | ✅ | ✅ |
-| Lustre | ✅ when ParallelCluster creates it; ❌ when Terraform does (`manage_fsx_externally`) | ❌ |
-| Slurm accounting DB | ❌ | (on the controller) |
-| NAT, public IPs, VPC | ❌ shared network, per region | ❌ shared network, per region |
-| Log groups | ✅ | n/a (project-level) |
+### Labels
 
-What is not tagged lands in "No Cluster" (AWS) or unlabelled (GCP). Treat the
-shared network as regional overhead, not one cluster's cost.
+Every resource climorc creates carries the same set, on both clouds (AWS tags are
+capitalised, GCP labels lower-case):
+
+| AWS tag | GCP label | Value | Set on |
+|---|---|---|---|
+| `Cluster` | `cluster` | the cluster name, e.g. `cesm-euw4b` | everything that belongs to one cluster (GCP's controller: `ghpc_deployment`, below) |
+| `Component` | `component` | what it is: `compute`, `controller`, `storage`, `network`, `accounting`, `observability`, `access`, `iam`, `security`, `ui`, `image`, `job-history`, `cost`, `pcluster-api`, `workstation` | every resource that has a component |
+| `Environment` | `environment` | `prod` or `dev` | cluster resources |
+| `Project` | `project` | `cesm-hpc` (`climorc-job-history`, `workstations` for those roots) | everything |
+| `ManagedBy` | `managed-by` | `terraform` (`packer` on images) | everything |
+
+Where each comes from:
+
+- **AWS, Terraform:** the cluster root's provider `default_tags` (`Cluster`,
+  `Project`, `Environment`, `ManagedBy`) reach every resource it creates, and each
+  module adds its `Component`. The other roots (`job-history`, `pcluster-api`,
+  `aws-cost-*`) set their own `default_tags`.
+- **AWS, ParallelCluster:** the cluster config's `Tags:` (`Cluster`, `Project`,
+  `Environment`, `ManagedBy`) reach the head node, compute nodes, their volumes and
+  a ParallelCluster-created FSx. ParallelCluster adds `parallelcluster:node-type`
+  (`HeadNode`, `Compute`), which serves as their component. A tag change there needs
+  a cluster update, so its set is kept as it is.
+- **GCP, Terraform:** the cluster root's provider `default_labels`.
+- **GCP, gcluster:** climorc renders the full set, with its `component`, onto every
+  nodeset (compute nodes) and the Lustre instance. The **controller** is the
+  exception: its labels are part of its instance template, and a new template
+  replaces the controller of a running cluster, so climorc leaves them as they
+  are. It is named by the labels the Toolkit puts on everything it deploys,
+  `ghpc_deployment` (the cluster name) and `ghpc_role`, and by slurm-gcp's
+  `slurm_cluster_name` and `slurm_instance_role=controller`. **To group GCP cost by
+  cluster, take `cluster`, else `ghpc_deployment`.**
+- **Images:** Packer tags the AMI and its snapshots, or labels the GCP image, with
+  `Component=image`.
+
+What cannot carry a label is billed unattributed. That is GCP's VPC, router, Cloud
+NAT and firewall rules, and AWS's IAM roles, which cost nothing. The shared
+per-region network of GCP is regional overhead, not one cluster's cost. On AWS a
+cluster's VPC, NAT gateway and addresses are its own and carry its `Cluster` tag.
+A resource created before these labels were added gets them at its cluster's next
+deploy.
 
 ### AWS: Cost Explorer
 
@@ -264,7 +294,7 @@ Billing export): it is the only place GCP exports a resource-level bill.
 `climorc tf apply <cloud>-cost-<alias>` deploys a budget on the cluster's tag or
 label that emails at its thresholds (`{aws,gcp}/cost-monitoring/deployments/cluster`,
 amount and recipients in `terraform/<cloud>-cost/terraform.tfvars`). Because it
-filters on the tag/label, it sees what the table above marks ✅.
+filters on the tag/label, it sees everything that carries it (see [Labels](#labels)).
 
 ## Reading billed against estimated
 

@@ -40,7 +40,11 @@ provider "google" {
   project = var.project_id
   region  = var.region
 
+  # Every resource of the cluster carries its name: the key billing reports group
+  # by (docs/cost.md#labels). gcluster's own resources get the same set from the
+  # blueprint's `labels` var.
   default_labels = {
+    cluster     = var.deployment_name
     project     = "cesm-hpc"
     environment = var.environment
     managed-by  = "terraform"
@@ -51,7 +55,11 @@ provider "google-beta" {
   project = var.project_id
   region  = var.region
 
+  # Every resource of the cluster carries its name: the key billing reports group
+  # by (docs/cost.md#labels). gcluster's own resources get the same set from the
+  # blueprint's `labels` var.
   default_labels = {
+    cluster     = var.deployment_name
     project     = "cesm-hpc"
     environment = var.environment
     managed-by  = "terraform"

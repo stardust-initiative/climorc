@@ -255,10 +255,9 @@ Template variables: make `cluster` a variable everywhere, since every source car
   image nor ParallelCluster runs a collector there. EC2's own CPU/network/disk metrics
   exist per instance, and OOM kills reach CloudWatch through syslog. This was already
   the case before; closing it means baking the collector into the AMI.
-- **Not everything carries the cluster tag/label**: the data bucket and (on AWS) the
-  head node do, but the AWS accounting database, a Terraform-managed FSx, GCP Lustre
-  and the GCP controller do not, so they show up unattributed in billing
-  ([cost.md](cost.md#the-bill)).
+- **Some resources cannot carry a label** (GCP's VPC, router, Cloud NAT and firewall
+  rules), so they show up unattributed in billing; everything else carries the
+  cluster's ([cost.md](cost.md#labels)).
 - CESM events (`cesm_event`) come from archived logs, so they appear after a
   successful run is archived. Errors come from the live run directory.
 

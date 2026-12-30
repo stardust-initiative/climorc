@@ -13,6 +13,6 @@ provider "aws" {
   profile = var.aws_profile
 
   default_tags {
-    tags = { Project = "climorc-job-history" }
+    tags = { Project = "climorc-job-history", Component = "job-history", ManagedBy = "terraform" }
   }
 }

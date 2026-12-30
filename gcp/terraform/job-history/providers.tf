@@ -12,6 +12,8 @@ provider "google" {
   project = var.project_id
 
   default_labels = {
-    project = "climorc-job-history"
+    project    = "climorc-job-history"
+    component  = "job-history"
+    managed-by = "terraform"
   }
 }

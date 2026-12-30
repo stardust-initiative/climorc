@@ -78,7 +78,7 @@ module "storage" {
   gcs_data_bucket = var.gcs_data_bucket
   # `cluster` label = the compute nodesets' label, so native Billing Reports attribute
   # bucket (storage) spend to the cluster instead of leaving it unattributed.
-  additional_labels = merge(var.additional_labels, { cluster = var.deployment_name })
+  additional_labels = merge(var.additional_labels, { cluster = var.deployment_name, component = "storage" })
 
   cluster_service_account_email     = module.iam.cluster_service_account_email
   workstation_service_account_email = module.iam.analysis_workstation_service_account_email

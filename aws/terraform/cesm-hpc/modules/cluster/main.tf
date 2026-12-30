@@ -23,7 +23,7 @@ module "networking" {
   single_nat_gateway        = var.single_nat_gateway
   compute_availability_zone = var.compute_availability_zone
   availability_zone_names   = var.availability_zone_names
-  additional_tags           = var.additional_tags
+  additional_tags           = merge(var.additional_tags, { Component = "network" })
 }
 
 # -----------------------------------------------------------------------------
@@ -37,7 +37,7 @@ module "security_groups" {
   vpc_id          = module.networking.vpc_id
   vpc_cidr        = var.vpc_cidr
   enable_dcv      = var.enable_dcv
-  additional_tags = var.additional_tags
+  additional_tags = merge(var.additional_tags, { Component = "network" })
 }
 
 # -----------------------------------------------------------------------------
@@ -51,7 +51,7 @@ module "ssm" {
   aws_region          = var.aws_region
   account_id          = var.account_id
   create_ssm_document = var.create_ssm_document
-  additional_tags     = var.additional_tags
+  additional_tags     = merge(var.additional_tags, { Component = "access" })
 }
 
 # -----------------------------------------------------------------------------
@@ -95,7 +95,7 @@ module "iam" {
     data.aws_cloudwatch_log_group.shared_ssm[0].arn
   ] : []
 
-  additional_tags = var.additional_tags
+  additional_tags = merge(var.additional_tags, { Component = "iam" })
 }
 
 # -----------------------------------------------------------------------------
@@ -106,7 +106,7 @@ module "observability" {
   source = "../observability"
 
   cluster_name = var.cluster_name
-  tags         = merge(var.additional_tags, { Cluster = var.cluster_name })
+  tags         = merge(var.additional_tags, { Cluster = var.cluster_name, Component = "observability" })
 }
 
 # -----------------------------------------------------------------------------
@@ -125,7 +125,7 @@ module "slurm_accounting" {
   private_subnet_ids     = module.networking.private_subnet_ids
   private_route_table_id = module.networking.private_route_table_ids[0]
   allowed_cidr           = var.vpc_cidr
-  tags                   = var.additional_tags
+  tags                   = merge(var.additional_tags, { Cluster = var.cluster_name, Component = "accounting" })
 }
 
 module "storage" {
@@ -138,7 +138,7 @@ module "storage" {
   create_storage = var.create_storage
   # `Cluster` tag = the ParallelCluster compute tag, so native Cost Explorer attributes
   # bucket (storage) spend to the cluster instead of leaving it "No Cluster".
-  additional_tags = merge(var.additional_tags, { Cluster = var.cluster_name })
+  additional_tags = merge(var.additional_tags, { Cluster = var.cluster_name, Component = "storage" })
 
   repo_shared_scripts_dir = var.repo_shared_scripts_dir
 }

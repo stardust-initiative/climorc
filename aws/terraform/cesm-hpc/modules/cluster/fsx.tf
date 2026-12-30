@@ -41,6 +41,8 @@ resource "aws_fsx_lustre_file_system" "cesm" {
 
   tags = merge(var.additional_tags, {
     Name        = "${var.project_name}-fsx"
+    Cluster     = var.cluster_name
+    Component   = "storage"
     Project     = var.project_name
     Environment = var.environment
     ManagedBy   = "terraform"
@@ -79,8 +81,9 @@ resource "aws_fsx_data_repository_association" "cesm_input" {
   }
 
   tags = merge(var.additional_tags, {
-    Name    = "${var.project_name}-dra-input"
-    Project = var.project_name
+    Name      = "${var.project_name}-dra-input"
+    Project   = var.project_name
+    Component = "storage"
   })
 }
 
@@ -107,7 +110,8 @@ resource "aws_fsx_data_repository_association" "cesm_output" {
   }
 
   tags = merge(var.additional_tags, {
-    Name    = "${var.project_name}-dra-output"
-    Project = var.project_name
+    Name      = "${var.project_name}-dra-output"
+    Project   = var.project_name
+    Component = "storage"
   })
 }

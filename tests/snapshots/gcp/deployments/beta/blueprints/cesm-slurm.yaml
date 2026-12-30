@@ -61,6 +61,12 @@ deployment_groups:
       local_mount: /shared
       remote_mount: lustrefs
       private_vpc_connection_peering: servicenetworking-googleapis-com
+      labels:
+        cluster: cesm-xxe1b
+        environment: prod
+        project: cesm-hpc
+        managed-by: terraform
+        component: storage
   - id: h4d_startup
     source: modules/scripts/startup-script
     settings:
@@ -87,7 +93,11 @@ deployment_groups:
       instance_image_custom: true
       disk_size_gb: 200
       labels:
-        cluster: $(vars.deployment_name)
+        cluster: cesm-xxe1b
+        environment: prod
+        project: cesm-hpc
+        managed-by: terraform
+        component: compute
       tags:
       - $(vars.deployment_name)
   - id: h4d_partition

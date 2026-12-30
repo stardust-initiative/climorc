@@ -445,3 +445,20 @@ def test_gcp_dev_clusters_boot_the_test_family_and_prod_the_promoted_one():
     assert family("k", {}) == "cesm-slurm-rocky9"
     assert family("k-dev", {}) == "cesm-slurm-rocky9-test"
     assert family("k-dev", {"image_family": "pinned"}) == "pinned"
+
+
+@pytest.mark.parametrize("alias", [a for c, a in CLUSTERS if c == "gcp"])
+def test_gcp_labels_every_labelled_module_but_never_touch_the_controller_template(alias):
+    """Labels name a resource's cluster and component (docs/cost.md#labels), but the
+    controller's are part of its instance template: changing them replaces the
+    controller of a running cluster. The Toolkit's `ghpc_deployment` names it instead."""
+    cfg = cfg_for("gcp", alias)
+    bp = workspace.render_blueprint(cfg)
+    assert bp["vars"]["labels"] == {"environment": cfg["environment"]}
+    modules = [m for g in bp["deployment_groups"] for m in g["modules"]]
+    for m in modules:
+        labels = (m.get("settings") or {}).get("labels")
+        if m["source"].endswith("schedmd-slurm-gcp-v6-controller"):
+            assert labels is None, "a controller label replaces the running controller"
+        elif m["source"].endswith(("schedmd-slurm-gcp-v6-nodeset", "managed-lustre")):
+            assert labels["cluster"] == cfg["cluster_name"] and labels["component"] in ("compute", "storage")

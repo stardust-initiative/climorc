@@ -10,7 +10,8 @@ resource "aws_key_pair" "cesm" {
   public_key = file(pathexpand(var.public_key_path))
 
   tags = merge(var.additional_tags, {
-    Name    = var.key_name
-    Project = var.project_name
+    Name      = var.key_name
+    Project   = var.project_name
+    Component = "access"
   })
 }

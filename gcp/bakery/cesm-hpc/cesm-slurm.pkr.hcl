@@ -156,6 +156,8 @@ source "googlecompute" "cesm" {
   image_labels = {
     environment = "hpc"
     purpose     = "cesm"
+    project     = "cesm-hpc"
+    component   = "image"
     build_date  = local.timestamp
     managed_by  = "packer"
   }
@@ -163,6 +165,8 @@ source "googlecompute" "cesm" {
   # Instance labels during build
   labels = {
     packer_build = "cesm-slurm"
+    project      = "cesm-hpc"
+    component    = "image"
   }
 
   # Metadata

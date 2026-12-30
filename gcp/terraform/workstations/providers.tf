@@ -14,6 +14,7 @@ provider "google" {
 
   default_labels = {
     project    = "workstations"
+    component  = "workstation"
     managed-by = "terraform"
   }
 }
