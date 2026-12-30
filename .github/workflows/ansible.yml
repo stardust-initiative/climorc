@@ -33,7 +33,7 @@ jobs:
           python-version: "3.12"
       - run: uv sync
       - name: Install Ansible collections
-        run: uv run ansible-galaxy collection install -r shared/ansible/collections/requirements.yml -p shared/ansible/collections
+        run: .github/scripts/install-collections.sh
       - name: ansible-lint
         run: uv run ansible-lint shared/ansible aws/ansible gcp/ansible
 
@@ -60,7 +60,7 @@ jobs:
           python-version: "3.12"
       - run: uv sync
       - name: Install Ansible collections
-        run: uv run ansible-galaxy collection install -r shared/ansible/collections/requirements.yml -p shared/ansible/collections
+        run: .github/scripts/install-collections.sh
       - name: molecule test (${{ matrix.scenario }})
         working-directory: shared/ansible
         run: uv run molecule test -s ${{ matrix.scenario }}
