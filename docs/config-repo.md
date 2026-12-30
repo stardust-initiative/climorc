@@ -63,7 +63,7 @@ uv run climorc doctor
   package = false
 
   [tool.uv.sources]
-  climorc = { git = "https://github.com/stardust-initiative/climorc", tag = "v0.7.1" }
+  climorc = { git = "https://github.com/stardust-initiative/climorc", tag = "v0.8.0" }
   ```
 
   `uv sync` installs that climorc into `.venv`, and `uv.lock` records the exact
